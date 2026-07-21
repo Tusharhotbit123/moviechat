@@ -1,0 +1,69 @@
+@media (max-width: 760px) {
+  .header-label {
+    @apply hidden;
+  }
+  .app-header {
+    @apply px-3.5 pl-14;
+  }
+  .mobile-menu {
+    @apply fixed top-3 left-3 z-30 grid;
+  }
+  .sidebar-scrim {
+    @apply fixed inset-0 z-[39] block border-0 bg-black/60;
+  }
+  .sidebar {
+    @apply fixed inset-y-0 left-0 z-40 w-[min(290px,86vw)] -translate-x-[102%] shadow-2xl transition-transform;
+  }
+  .sidebar.open {
+    @apply translate-x-0;
+  }
+  .close-sidebar {
+    @apply flex shrink-0;
+  }
+  .chat-header {
+    @apply px-3.5;
+  }
+  .message-column {
+    @apply w-[calc(100%-24px)] pt-6;
+  }
+  .message-avatar {
+    @apply hidden;
+  }
+  .user-message {
+    @apply max-w-[88%];
+  }
+  .composer-area {
+    @apply px-2.5 pt-2;
+    padding-bottom: calc(7px + env(safe-area-inset-bottom));
+  }
+  .message-actions {
+    @apply opacity-100;
+  }
+  .delete-chat {
+    @apply opacity-100;
+  }
+  .empty-state {
+    @apply mt-[5vh];
+  }
+  .empty-state > div {
+    @apply grid-cols-1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+@media (forced-colors: active) {
+  button,
+  .composer,
+  .movie-card,
+  .message-avatar {
+    border: 1px solid CanvasText;
+  }
+}

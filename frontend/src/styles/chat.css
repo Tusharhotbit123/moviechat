@@ -1,0 +1,231 @@
+@layer components {
+  .chat-workspace {
+    @apply relative flex min-h-0 flex-1 overflow-hidden;
+  }
+  .sidebar {
+    @apply min-h-0 w-[250px] shrink-0 overflow-y-auto border-r border-[#252a34] bg-[#0c0e12e8] p-3;
+  }
+  .sidebar-top {
+    @apply flex gap-2;
+  }
+  .new-chat {
+    @apply min-h-10 w-full border-[#303642] bg-[#171b22] text-[11px] font-semibold;
+  }
+  .eyebrow {
+    @apply mx-2.5 mt-6 mb-2 block text-[8px] font-bold tracking-[.14em] text-[#5e6674];
+  }
+  .sidebar nav {
+    @apply grid gap-0.5;
+  }
+  .sidebar nav > div {
+    @apply flex min-w-0 items-center rounded-lg text-[#858d9b] hover:bg-[#181c23] hover:text-[#e4e7ed];
+  }
+  .sidebar nav > div.selected {
+    @apply bg-[#181c23] text-[#e4e7ed] shadow-[inset_2px_0_#f07850];
+  }
+  .conversation-link {
+    @apply flex min-w-0 flex-1 items-center gap-2 border-0 bg-transparent px-2.5 py-2 text-left text-[10px] text-inherit;
+  }
+  .sidebar nav .conversation-link svg {
+    @apply w-3.5 shrink-0;
+  }
+  .conversation-link span {
+    @apply overflow-hidden text-ellipsis whitespace-nowrap;
+  }
+  .delete-chat {
+    @apply mr-1 grid size-7 shrink-0 place-items-center rounded-md border-0 bg-transparent text-[#656d79] opacity-0 hover:bg-[#292e37] hover:text-[#ef8d7a];
+  }
+  .sidebar nav > div:hover .delete-chat,
+  .delete-chat:focus-visible {
+    @apply opacity-100;
+  }
+  .delete-chat svg {
+    @apply w-3.5;
+  }
+  .close-sidebar,
+  .mobile-menu,
+  .sidebar-scrim {
+    @apply hidden;
+  }
+  .chat-panel {
+    @apply relative flex min-h-0 min-w-0 flex-1 flex-col;
+  }
+  .chat-header {
+    @apply flex h-[60px] shrink-0 items-center justify-between border-b border-[#20242d] bg-[#0a0c10b8] px-6;
+  }
+  .chat-header > div {
+    @apply flex items-center gap-2.5;
+  }
+  .assistant-mark,
+  .message-avatar {
+    @apply size-8 bg-[#252039] text-[#a99af5];
+  }
+  .assistant-mark svg,
+  .message-avatar svg {
+    @apply w-4;
+  }
+  .chat-header > div > div {
+    @apply grid;
+  }
+  .chat-header b {
+    @apply font-display text-[11px] font-semibold;
+  }
+  .chat-header small {
+    @apply text-[8px] text-[#707887];
+  }
+  .chat-header i {
+    @apply mr-1.5 inline-block size-[5px] rounded-full bg-[#54ce8c];
+  }
+  .chat-header i.working {
+    @apply bg-[#f0a65d] animate-pulse;
+  }
+  .messages {
+    @apply min-h-0 flex-1 overflow-y-auto overscroll-contain scroll-smooth;
+    scrollbar-gutter: stable;
+  }
+  .message-column {
+    @apply mx-auto w-[min(820px,calc(100%-40px))] py-9;
+  }
+  .message {
+    @apply mb-8 flex;
+    content-visibility: auto;
+    contain-intrinsic-size: auto 150px;
+    animation: enter 0.25s ease-out both;
+  }
+  .message.user {
+    @apply justify-end;
+  }
+  .user-message {
+    @apply max-w-[min(75%,610px)] whitespace-pre-wrap rounded-[18px_18px_4px_18px] border border-[#292e39] bg-[#1a1e25] px-4 py-2.5 text-[13px] leading-relaxed text-[#e5e8ed];
+  }
+  .message.assistant {
+    @apply items-start gap-3;
+  }
+  .message-avatar {
+    @apply size-[29px];
+  }
+  .assistant-response {
+    @apply w-[min(100%,740px)] min-w-0 text-[#d9dde5];
+  }
+  .message.failed .assistant-response {
+    @apply text-[#efb0a8];
+  }
+  .typing {
+    @apply flex h-7 items-center gap-1;
+  }
+  .typing i {
+    @apply size-1.5 rounded-full bg-[#8f82da];
+    animation: bounce 1.1s infinite;
+  }
+  .typing i:nth-child(2) {
+    animation-delay: 0.15s;
+  }
+  .typing i:nth-child(3) {
+    animation-delay: 0.3s;
+  }
+  .stream-cursor {
+    @apply ml-1 inline-block h-4 w-1.5 bg-[#a99af5] align-[-2px];
+    animation: blink 0.8s infinite;
+  }
+  .message-actions {
+    @apply mt-3 flex min-h-[30px] items-center gap-0.5 opacity-0 transition-opacity;
+  }
+  .message:hover .message-actions,
+  .message-actions:focus-within {
+    @apply opacity-100;
+  }
+  .message-actions > span {
+    @apply flex-1;
+  }
+  .message-actions .active {
+    @apply bg-[#1a1e25] text-[#d6dbe3];
+  }
+  .citation-panel {
+    @apply mt-3.5;
+  }
+  .citation-panel > button {
+    @apply flex items-center gap-1 rounded-2xl border border-[#2e3440] bg-[#12161c] px-2 py-1.5 text-[9px] text-[#8d96a6];
+  }
+  .citation-panel svg {
+    @apply w-3;
+  }
+  .citation-panel > div {
+    @apply mt-2 grid gap-1;
+  }
+  .citation-panel a {
+    @apply flex items-center gap-2 text-[10px] text-[#9ea6b4] no-underline;
+  }
+  .citation-panel a span {
+    @apply grid size-[18px] place-items-center rounded-full bg-[#20242d] text-[8px];
+  }
+  .new-messages {
+    @apply absolute bottom-[104px] left-1/2 z-[6] flex -translate-x-1/2 items-center gap-1.5 rounded-2xl border border-[#3c4350] bg-[#20252ed9] px-3 py-2 text-[10px] text-[#e4e8ef] shadow-xl backdrop-blur;
+  }
+  .new-messages svg {
+    @apply w-3.5;
+  }
+  .composer-area {
+    @apply shrink-0 px-[max(20px,calc((100%-820px)/2))] pt-2.5 pb-2;
+    background: linear-gradient(transparent, #090a0d 18%);
+  }
+  .composer {
+    @apply flex items-end gap-2 rounded-[17px] border border-[#353b47] bg-[#14171d] p-2 pl-3.5 shadow-xl transition focus-within:border-[#59526f];
+  }
+  .composer textarea {
+    @apply h-6 max-h-48 min-w-0 flex-1 resize-none overflow-y-auto border-0 bg-transparent py-1.5 text-[13px] leading-6 text-[#f0f2f5] outline-none placeholder:text-[#666e7c] disabled:opacity-70;
+  }
+  .send-button {
+    @apply size-[38px] shrink-0 rounded-xl bg-gradient-to-br from-[#ef7952] to-[#d95a36] p-0 text-white;
+  }
+  .send-button.stop {
+    @apply bg-none bg-[#ebeef3] text-[#17191e];
+  }
+  .composer-area > small {
+    @apply block pt-2 text-center text-[8px] text-[#555d6a];
+  }
+  .empty-state {
+    @apply mx-auto mt-[8vh] max-w-[630px] text-center;
+  }
+  .empty-state > span {
+    @apply mx-auto grid size-[54px] place-items-center rounded-2xl border border-[#322b3d] bg-[#211919] text-[#f07850];
+  }
+  .empty-state h1 {
+    @apply mt-5 mb-2 font-display text-3xl font-bold tracking-[-.04em];
+  }
+  .empty-state p {
+    @apply text-xs text-[#858d9b];
+  }
+  .empty-state > div {
+    @apply mt-6 grid grid-cols-2 gap-2;
+  }
+  .empty-state button {
+    @apply rounded-xl border border-[#2b303a] bg-[#11141a] px-3.5 py-3 text-left text-[10px] text-[#9ba3b1] hover:border-[#454c59] hover:text-[#e1e4ea];
+  }
+}
+@keyframes enter {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes blink {
+  50% {
+    opacity: 0;
+  }
+}
+@keyframes bounce {
+  0%,
+  60%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.5;
+  }
+  30% {
+    transform: translateY(-4px);
+    opacity: 1;
+  }
+}
