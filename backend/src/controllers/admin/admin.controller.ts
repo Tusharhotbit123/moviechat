@@ -1,0 +1,99 @@
+import type { Request, Response } from 'express';
+import {
+  csvMappingSchema,
+  type CsvMappingDto,
+  type EnqueueJobDto,
+  type LiveSyncDto,
+  type SchedulerDto,
+} from '@/dto/admin';
+import { BadRequestException } from '@/exceptions';
+import { AdminService } from '@/services/admin';
+import { success } from '@/utils';
+
+export class AdminController {
+  static async enqueue(req: Request, res: Response) {
+    return success(res, await AdminService.enqueue(req.body as EnqueueJobDto), 202);
+  }
+
+  static async overview(_req: Request, res: Response) {
+    return success(res, await AdminService.overview());
+  }
+
+  static async jobs(req: Request, res: Response) {
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 20));
+    const result = await AdminService.jobs(page, limit);
+
+    return success(res, result.items, 200, { page, limit, total: result.total });
+  }
+
+  static async documents(req: Request, res: Response) {
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 20));
+    const result = await AdminService.documents(page, limit);
+
+    return success(res, result.items, 200, { page, limit, total: result.total });
+  }
+
+  static async importCsv(req: Request, res: Response) {
+    if (!req.file) throw new BadRequestException('A CSV file is required');
+
+    let mapping: CsvMappingDto = {};
+    if (req.body.mapping) {
+      try {
+        mapping = csvMappingSchema.parse(JSON.parse(String(req.body.mapping)));
+      } catch {
+        throw new BadRequestException('Mapping must be valid JSON with column names');
+      }
+    }
+
+    return success(res, await AdminService.importCsv(req.file, mapping), 202);
+  }
+
+  static async liveSync(req: Request, res: Response) {
+    return success(res, await AdminService.liveSync(req.body as LiveSyncDto), 202);
+  }
+
+  static async schedulers(_req: Request, res: Response) {
+    return success(res, await AdminService.schedulers());
+  }
+
+  static async updateTmdbScheduler(req: Request, res: Response) {
+    return success(res, await AdminService.updateTmdbScheduler(req.body as SchedulerDto));
+  }
+
+  static async retryJob(req: Request, res: Response) {
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    if (!id) throw new BadRequestException('Job ID is required');
+
+    return success(res, await AdminService.retryJob(id), 202);
+  }
+
+  static async jobLogs(req: Request, res: Response) {
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    if (!id) throw new BadRequestException('Job ID is required');
+
+    return success(res, await AdminService.jobLogs(id));
+  }
+
+  static async pauseJob(req: Request, res: Response) {
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    if (!id) throw new BadRequestException('Job ID is required');
+
+    return success(res, await AdminService.pauseJob(id));
+  }
+
+  static async resumeJob(req: Request, res: Response) {
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    if (!id) throw new BadRequestException('Job ID is required');
+
+    return success(res, await AdminService.resumeJob(id));
+  }
+
+  static async deleteJob(req: Request, res: Response) {
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    if (!id) throw new BadRequestException('Job ID is required');
+
+    return success(res, await AdminService.deleteJob(id));
+  }
+}
