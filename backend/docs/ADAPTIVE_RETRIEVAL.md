@@ -1,16 +1,13 @@
 # Adaptive Retrieval Engine
 
-MovieChat retrieves context incrementally. Every chat request starts with local PostgreSQL hybrid search and stops as soon as the result is sufficient for the classified intent.
+MovieChat retrieves grounded context from persisted PostgreSQL knowledge chunks using the unified query plan.
 
 ## Flow
 
-1. `IntentClassifierService` classifies the request without making a network call.
-2. `AdaptiveRetrievalService` runs Layer 1 (`LocalKnowledgeProvider`).
-3. A knowledge request stops when merged confidence is at least `0.85`.
-4. Metadata requests, deep research, or insufficient local results add Layer 2 (`TmdbProvider`).
-5. Live/deep requests, or context still below `0.90`, add Layer 3 (`SearxngProvider`).
-6. Explicit supported asset requests use Layer 4 (`TmdbAssetsProvider`).
-7. `ContextMergerService` ranks, deduplicates, truncates, and merges the provider results before the prompt is built.
+1. `QueryUnderstandingService` applies deterministic local heuristics, then invokes the lightweight Groq JSON planner when planning is still needed.
+2. The resulting Zod-validated `QueryPlan` supplies the rewritten query, intent, entities, section, filters, and retrieval strategy.
+3. `AdaptiveRetrievalService` maps the plan to the retrieval contract and runs `LocalKnowledgeProvider` with `rewrittenQuery`.
+4. `ContextMergerService` ranks, deduplicates, truncates, and merges persisted results before the grounded response prompt is built.
 
 Provider failures are isolated: the engine logs the failure and continues with context already collected. The retrieval trace records intent, providers called, final confidence, and the stopping layer.
 
@@ -24,7 +21,7 @@ Providers implement `RetrievalProvider` and return:
 - compressed text chunks
 - citations
 
-Register another provider with `AdaptiveRetrievalService.register(provider)`. The engine orders it by layer, so adding a provider does not require changing orchestration code.
+External retrieval-provider registration is currently disabled so grounded answers remain closed over persisted Wikipedia chunks.
 
 ## Configuration
 

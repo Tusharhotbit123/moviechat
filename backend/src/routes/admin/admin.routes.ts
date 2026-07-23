@@ -5,8 +5,6 @@ import {
   adminPaginationSchema,
   enqueueJobSchema,
   jobIdSchema,
-  liveSyncSchema,
-  schedulerSchema,
 } from '@/dto/admin';
 import { validate } from '@/middleware';
 import { authenticate, authorize } from '@/middleware/auth';
@@ -36,6 +34,14 @@ export const adminRoutes = (): Router => {
     asyncHandler((req, res) => AdminController.enqueue(req, res)),
   );
   router.get(
+    '/etl/history',
+    asyncHandler((req, res) => AdminController.ingestionHistory(req, res)),
+  );
+  router.get(
+    '/etl/cache-status',
+    asyncHandler((req, res) => AdminController.cacheStatus(req, res)),
+  );
+  router.get(
     '/jobs',
     validate({ query: adminPaginationSchema }),
     asyncHandler((req, res) => AdminController.jobs(req, res)),
@@ -51,20 +57,6 @@ export const adminRoutes = (): Router => {
     asyncHandler((req, res) => AdminController.importCsv(req, res)),
   );
   router.post(
-    '/etl/live-sync',
-    validate({ body: liveSyncSchema }),
-    asyncHandler((req, res) => AdminController.liveSync(req, res)),
-  );
-  router.get(
-    '/etl/schedulers',
-    asyncHandler((req, res) => AdminController.schedulers(req, res)),
-  );
-  router.put(
-    '/etl/schedulers/tmdb',
-    validate({ body: schedulerSchema }),
-    asyncHandler((req, res) => AdminController.updateTmdbScheduler(req, res)),
-  );
-  router.post(
     '/jobs/:id/retry',
     validate({ params: jobIdSchema }),
     asyncHandler((req, res) => AdminController.retryJob(req, res)),
@@ -73,6 +65,11 @@ export const adminRoutes = (): Router => {
     '/jobs/:id/logs',
     validate({ params: jobIdSchema }),
     asyncHandler((req, res) => AdminController.jobLogs(req, res)),
+  );
+  router.get(
+    '/jobs/:id/logs/download',
+    validate({ params: jobIdSchema }),
+    asyncHandler((req, res) => AdminController.downloadJobLogs(req, res)),
   );
   router.post(
     '/jobs/:id/pause',

@@ -1,6 +1,7 @@
 export interface RetrievalFilter {
   sourceTypes?: string[];
-  tmdbId?: number;
+  movieIds?: string[];
+  sections?: string[];
 }
 export interface RetrievedChunk {
   id: string;

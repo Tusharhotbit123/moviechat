@@ -52,6 +52,118 @@ enum MovieMediaType {
   PERSON
 }
 
+enum MoviePersonRole {
+  DIRECTOR
+  ACTOR
+  WRITER
+  PRODUCER
+  EDITOR
+  COMPOSER
+  CINEMATOGRAPHER
+}
+
+model Movie {
+  id             String              @id @default(uuid()) @db.Uuid
+  title          String              @db.VarChar(500)
+  originalTitle  String?             @map("original_title") @db.VarChar(500)
+  overview       String?
+  releaseDate    DateTime?           @map("release_date") @db.Date
+  releaseYear    Int?                @map("release_year")
+  runtimeMinutes Int?                @map("runtime_minutes")
+  language       String?             @db.VarChar(120)
+  country        String?             @db.VarChar(120)
+  certification  String?             @db.VarChar(50)
+  collection     String?             @db.VarChar(255)
+  budget         BigInt?
+  boxOffice      BigInt?             @map("box_office")
+  wikipediaUrl   String              @unique @map("wikipedia_url")
+  createdAt      DateTime            @default(now()) @map("created_at")
+  updatedAt      DateTime            @updatedAt @map("updated_at")
+  genres         MovieGenre[]
+  people         MoviePerson[]
+  awards         MovieAward[]
+  aliases        MovieAlias[]
+  documents      KnowledgeDocument[]
+
+  @@index([title])
+  @@index([releaseYear])
+  @@index([language])
+  @@index([country])
+  @@index([collection])
+  @@map("movies")
+}
+
+model MovieAlias {
+  id        String @id @default(uuid()) @db.Uuid
+  movieId   String @map("movie_id") @db.Uuid
+  alias     String @db.VarChar(500)
+  movie     Movie  @relation(fields: [movieId], references: [id], onDelete: Cascade)
+
+  @@unique([movieId, alias])
+  @@index([alias])
+  @@map("movie_aliases")
+}
+
+model Genre {
+  id     String       @id @default(uuid()) @db.Uuid
+  name   String       @unique @db.VarChar(120)
+  movies MovieGenre[]
+
+  @@map("genres")
+}
+
+model MovieGenre {
+  movieId String @map("movie_id") @db.Uuid
+  genreId String @map("genre_id") @db.Uuid
+  movie   Movie  @relation(fields: [movieId], references: [id], onDelete: Cascade)
+  genre   Genre  @relation(fields: [genreId], references: [id], onDelete: Cascade)
+
+  @@id([movieId, genreId])
+  @@index([genreId])
+  @@map("movie_genres")
+}
+
+model Person {
+  id     String        @id @default(uuid()) @db.Uuid
+  name   String        @unique @db.VarChar(255)
+  movies MoviePerson[]
+
+  @@map("people")
+}
+
+model MoviePerson {
+  movieId  String          @map("movie_id") @db.Uuid
+  personId String          @map("person_id") @db.Uuid
+  role     MoviePersonRole
+  movie    Movie           @relation(fields: [movieId], references: [id], onDelete: Cascade)
+  person   Person          @relation(fields: [personId], references: [id], onDelete: Cascade)
+
+  @@id([movieId, personId, role])
+  @@index([personId, role])
+  @@map("movie_people")
+}
+
+model Award {
+  id     String       @id @default(uuid()) @db.Uuid
+  name   String       @unique @db.VarChar(255)
+  movies MovieAward[]
+
+  @@map("awards")
+}
+
+model MovieAward {
+  movieId  String  @map("movie_id") @db.Uuid
+  awardId  String  @map("award_id") @db.Uuid
+  category String  @db.VarChar(255)
+  won      Boolean @default(false)
+  movie    Movie   @relation(fields: [movieId], references: [id], onDelete: Cascade)
+  award    Award   @relation(fields: [awardId], references: [id], onDelete: Cascade)
+
+  @@id([movieId, awardId, category])
+  @@index([awardId])
+  @@map("movie_awards")
+}
+
 model User {
   id              String         @id @default(uuid()) @db.Uuid
   email           String         @unique @db.VarChar(320)
@@ -156,21 +268,31 @@ model RefreshToken {
 }
 
 model Conversation {
-  id            String             @id @default(uuid()) @db.Uuid
-  userId        String             @map("user_id") @db.Uuid
-  title         String             @default("New conversation") @db.VarChar(200)
-  status        ConversationStatus @default(ACTIVE)
-  summary       String?
-  metadata      Json               @default("{}")
-  lastMessageAt DateTime?          @map("last_message_at")
-  deletedAt     DateTime?          @map("deleted_at")
-  createdAt     DateTime           @default(now()) @map("created_at")
-  updatedAt     DateTime           @updatedAt @map("updated_at")
-  user          User               @relation(fields: [userId], references: [id], onDelete: Cascade)
-  messages      Message[]
+  id                String                   @id @default(uuid()) @db.Uuid
+  userId            String                   @map("user_id") @db.Uuid
+  title             String                   @default("New conversation") @db.VarChar(200)
+  status            ConversationStatus       @default(ACTIVE)
+  summary           String?
+  metadata          Json                     @default("{}")
+  lastMessageAt     DateTime?                @map("last_message_at")
+  deletedAt         DateTime?                @map("deleted_at")
+  createdAt         DateTime                 @default(now()) @map("created_at")
+  updatedAt         DateTime                 @updatedAt @map("updated_at")
+  user              User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages          Message[]
+  conversationState ConversationStateRecord?
 
   @@index([userId, status, updatedAt(sort: Desc)])
   @@map("conversations")
+}
+
+model ConversationStateRecord {
+  conversationId String       @id @map("conversation_id") @db.Uuid
+  data           Json         @default("{}")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@map("conversation_states")
 }
 
 model Message {
@@ -233,9 +355,12 @@ model KnowledgeDocument {
   createdAt   DateTime         @default(now()) @map("created_at")
   updatedAt   DateTime         @updatedAt @map("updated_at")
   chunks      KnowledgeChunk[]
+  movieId     String?          @map("movie_id") @db.Uuid
+  movie       Movie?           @relation(fields: [movieId], references: [id], onDelete: SetNull)
 
   @@unique([sourceType, sourceUri])
   @@index([status])
+  @@index([movieId])
   @@map("knowledge_documents")
 }
 
@@ -253,6 +378,16 @@ model KnowledgeChunk {
 
   @@unique([documentId, chunkIndex])
   @@map("knowledge_chunks")
+}
+
+model MediaWikiApiCache {
+  key       String   @id @db.Char(64)
+  response  Json
+  expiresAt DateTime @map("expires_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([expiresAt])
+  @@map("mediawiki_api_cache")
 }
 
 model Job {

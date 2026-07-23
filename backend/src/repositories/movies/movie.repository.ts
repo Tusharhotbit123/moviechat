@@ -5,13 +5,20 @@ type MediaType = 'movie' | 'tv';
 type MovieRecord = Record<string, unknown>;
 
 export class MovieRepository {
-  static async suggestTitle(value: string): Promise<string | null> {
-    const rows = await prisma.$queryRaw<Array<{ title: string; score: number }>>`
+  static async suggestTitles(value: string, minimumScore = 0.25, limit = 1): Promise<Array<{ title: string; score: number }>> {
+    const boundedLimit = Math.min(10, Math.max(1, Math.trunc(limit)));
+    const boundedScore = Math.min(1, Math.max(0.25, minimumScore));
+
+    return prisma.$queryRaw<Array<{ title: string; score: number }>>`
       SELECT title, similarity(title, ${value})::float AS score
       FROM knowledge_documents
-      WHERE status = 'READY'::"DocumentStatus" AND similarity(title, ${value}) > 0.25
+      WHERE status = 'READY'::"DocumentStatus" AND similarity(title, ${value}) >= ${boundedScore}
       ORDER BY score DESC, updated_at DESC
-      LIMIT 1`;
+      LIMIT ${boundedLimit}`;
+  }
+
+  static async suggestTitle(value: string): Promise<string | null> {
+    const rows = await MovieRepository.suggestTitles(value);
 
     return rows[0]?.title ?? null;
   }

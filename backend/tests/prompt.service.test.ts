@@ -22,6 +22,8 @@ describe('PromptService', () => {
     expect(messages[0]?.content).toContain('<source id="1" title="Film"');
     expect(messages[0]?.content).toContain('Never mention "context"');
     expect(messages[0]?.content).toContain('Never add bracket citations');
+    expect(messages[0]?.content).toContain('never claim personal feelings');
+    expect(messages[0]?.content).toContain('You may recommend, rate, compare');
     expect(messages.at(-1)).toEqual({ role: 'user', content: 'Who directed it?' });
   });
 });

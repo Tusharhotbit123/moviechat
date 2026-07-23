@@ -4,12 +4,17 @@ import { env } from '@/config/env.js';
 import { connectDatabase, disconnectDatabase } from '@/config';
 import { redis } from '@/config';
 import { logger } from '@/logger';
+import { LlmFactory } from '@/services/llm';
 
 await connectDatabase();
 await redis.ping();
+await LlmFactory.initialize();
+
 const server = createServer(createApp());
+
 server.listen(env.PORT, () => logger.info({ port: env.PORT }, 'MovieChat API listening'));
 let shuttingDown = false;
+
 const shutdown = (signal: string) => {
   if (shuttingDown) return;
   shuttingDown = true;
@@ -19,6 +24,8 @@ const shutdown = (signal: string) => {
   });
   setTimeout(() => process.exit(1), 10_000).unref();
 };
+
+
 process.on('SIGTERM', () => shutdown('SIGTERM'));
 process.on('SIGINT', () => shutdown('SIGINT'));
 process.on('uncaughtException', (error) => {

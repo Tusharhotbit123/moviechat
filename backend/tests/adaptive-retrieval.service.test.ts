@@ -1,124 +1,60 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type {
-  RetrievalLayer,
-  RetrievalProvider,
-  RetrievalResult,
-} from '@/interfaces/rag';
-import { AdaptiveRetrievalService, IntentClassifierService } from '@/services/rag';
+import { AdaptiveRetrievalService, RetrievalService } from '@/services/rag';
+import { Intent } from '@/services/query-understanding';
 
-const result = (
-  provider: string,
-  layer: RetrievalLayer,
-  confidence: number,
-): RetrievalResult => ({
-  provider,
-  layer,
-  confidence,
-  freshness: 0.9,
-  relevance: confidence,
-  structuredData: null,
-  textChunks: confidence
-    ? [
-        {
-          id: `${provider}-1`,
-          documentId: `${provider}-document`,
-          title: 'Interstellar',
-          content: `${provider} facts`,
-          sourceUri: `${provider}:1`,
-          score: confidence,
-          metadata: {},
-        },
-      ]
-    : [],
-  citations: [],
-});
-
-const provider = (
-  id: string,
-  layer: RetrievalLayer,
-  confidence: number,
-): RetrievalProvider & { search: ReturnType<typeof vi.fn> } => ({
-  id,
-  layer,
-  supports: () => true,
-  search: vi.fn(async () => result(id, layer, confidence)),
-});
-
-afterEach(() => AdaptiveRetrievalService.resetProviders());
-
-describe('IntentClassifierService', () => {
-  it.each([
-    ['Explain the ending of Interstellar', 'knowledge'],
-    ['What was the budget of Interstellar?', 'metadata'],
-    ['Latest news about the next Dune movie', 'live_information'],
-    ['Show me the official trailer for Arrival', 'assets'],
-    ['Give me a complete production history and deep analysis', 'deep_research'],
-  ])('classifies %s as %s', (query, expected) => {
-    expect(IntentClassifierService.classify(query).type).toBe(expected);
-  });
-});
+afterEach(() => vi.restoreAllMocks());
 
 describe('AdaptiveRetrievalService', () => {
-  it('stops after sufficient local knowledge', async () => {
-    const local = provider('local', 1, 0.96);
-    const tmdb = provider('tmdb', 2, 0.96);
-    const web = provider('web', 3, 0.96);
-    AdaptiveRetrievalService.resetProviders([local, tmdb, web]);
-
-    const outcome = await AdaptiveRetrievalService.retrieve(
-      'Explain the ending of Interstellar',
-    );
-
-    expect(outcome.stoppedAfterLayer).toBe(1);
-    expect(local.search).toHaveBeenCalledOnce();
-    expect(tmdb.search).not.toHaveBeenCalled();
-    expect(web.search).not.toHaveBeenCalled();
-  });
-
-  it('uses TMDB for structured metadata even when local confidence is high', async () => {
-    const local = provider('local', 1, 0.96);
-    const tmdb = provider('tmdb', 2, 0.96);
-    const web = provider('web', 3, 0.96);
-    AdaptiveRetrievalService.resetProviders([local, tmdb, web]);
-
-    const outcome = await AdaptiveRetrievalService.retrieve(
-      'What was the budget of Interstellar?',
-    );
-
-    expect(outcome.stoppedAfterLayer).toBe(2);
-    expect(tmdb.search).toHaveBeenCalledOnce();
-    expect(web.search).not.toHaveBeenCalled();
-  });
-
-  it('uses web search for live information without an unnecessary TMDB call', async () => {
-    const local = provider('local', 1, 0.96);
-    const tmdb = provider('tmdb', 2, 0.96);
-    const web = provider('web', 3, 0.96);
-    AdaptiveRetrievalService.resetProviders([local, tmdb, web]);
-
-    const outcome = await AdaptiveRetrievalService.retrieve(
-      'Latest news about Interstellar',
-    );
-
-    expect(outcome.stoppedAfterLayer).toBe(3);
-    expect(tmdb.search).not.toHaveBeenCalled();
-    expect(web.search).toHaveBeenCalledOnce();
-  });
-
-  it('progressively runs all research layers for deep research', async () => {
-    const local = provider('local', 1, 0.96);
-    const tmdb = provider('tmdb', 2, 0.96);
-    const web = provider('web', 3, 0.96);
-    AdaptiveRetrievalService.resetProviders([local, tmdb, web]);
-
-    const outcome = await AdaptiveRetrievalService.retrieve(
-      'Give me a complete deep analysis of Interstellar',
-    );
-
-    expect(outcome.results.map(({ provider }) => provider)).toEqual([
-      'local',
-      'tmdb',
-      'web',
+  it('retrieves only through the persisted local knowledge provider', async () => {
+    const retrieve = vi.spyOn(RetrievalService, 'retrieve').mockResolvedValue([
+      {
+        id: 'chunk-1',
+        documentId: 'document-1',
+        title: 'Arrival',
+        content: 'Arrival is a film.',
+        sourceUri: 'https://en.wikipedia.org/?curid=1',
+        score: 0.95,
+        metadata: { section: 'Lead' },
+      },
     ]);
+
+    const outcome = await AdaptiveRetrievalService.retrieve({
+      intent: Intent.MOVIE_FACT,
+      entities: ['Arrival'],
+      section: null,
+      filters: {},
+      retrievalStrategy: 'HYBRID',
+      needsClarification: false,
+      rewrittenQuery: 'Tell me about Arrival',
+      executionPlan: {
+        operations: [{ type: 'ENTITY_LOOKUP', entity: 'Arrival' }],
+      },
+    });
+
+    expect(retrieve).toHaveBeenCalledOnce();
+    expect(retrieve).toHaveBeenCalledWith('Tell me about Arrival', { topK: 10 });
+    expect(outcome.stoppedAfterLayer).toBe(1);
+    expect(outcome.results.map(({ provider }) => provider)).toEqual(['local-knowledge']);
+    expect(outcome.chunks).toHaveLength(1);
+  });
+
+  it('rejects registration of external retrieval providers', () => {
+    expect(() =>
+      AdaptiveRetrievalService.register({
+        id: 'external',
+        layer: 2,
+        supports: () => true,
+        search: async () => ({
+          provider: 'external',
+          layer: 2,
+          confidence: 1,
+          freshness: 1,
+          relevance: 1,
+          structuredData: null,
+          textChunks: [],
+          citations: [],
+        }),
+      }),
+    ).toThrow(/External retrieval providers are disabled/);
   });
 });

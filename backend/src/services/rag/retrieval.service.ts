@@ -3,6 +3,8 @@ import { VectorRepository } from '@/repositories/rag';
 import { LocalEmbeddingService } from '@/services/embeddings';
 
 export class RetrievalService {
+
+
   static async retrieve(
     query: string,
     options: { topK?: number; filter?: RetrievalFilter } = {},
@@ -14,7 +16,7 @@ export class RetrievalService {
       embedding,
       normalized,
       Math.min(options.topK ?? 8, 20),
-      options.filter,
+      { ...options.filter, sourceTypes: ['wikipedia'] },
     );
 
     return results.filter((item) => item.score > 0.15);

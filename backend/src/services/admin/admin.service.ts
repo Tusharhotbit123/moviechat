@@ -7,6 +7,7 @@ import type {
 } from '@/dto/admin';
 import { BadRequestException, NotFoundException } from '@/exceptions';
 import { queues } from '@/queues';
+import { CsvIngestionService } from '@/services/wikipedia';
 
 export class AdminService {
   private static controlKey(id: string) {
@@ -63,11 +64,20 @@ export class AdminService {
   }
 
   static async importCsv(file: Express.Multer.File, mapping: CsvMappingDto) {
+    void mapping;
+    const movies = CsvIngestionService.parse(file.buffer.toString('utf8'));
+    const active = await prisma.job.findFirst({
+      where: { queue: 'knowledge-etl', status: { in: ['WAITING', 'ACTIVE', 'PAUSED', 'DELAYED'] } },
+      orderBy: { createdAt: 'desc' },
+    });
+    if (active)
+      throw new BadRequestException(`Ingestion job ${active.id} is already ${active.status.toLowerCase()}`);
     const record = await prisma.job.create({
       data: {
         queue: 'knowledge-etl',
         name: 'csv-import',
-        payload: { fileName: file.originalname, size: file.size, mapping },
+        payload: { fileName: file.originalname, size: file.size, totalMovies: movies.length },
+        result: { total: movies.length, completed: 0, imported: 0, failed: 0, skipped: 0, currentStage: 'queued', movies: [] },
       },
     });
 
@@ -101,35 +111,17 @@ export class AdminService {
   }
 
   static async liveSync(input: LiveSyncDto) {
-    const record = await prisma.job.create({
-      data: { queue: 'movie-sync', name: `tmdb-${input.mode}`, payload: input },
-    });
-    const job = await queues.movieSync.add(`tmdb-${input.mode}`, {
-      ...input,
-      dbJobId: record.id,
-    });
-    if (!job.id) throw new Error('BullMQ did not return a job ID');
-    await prisma.job.update({ where: { id: record.id }, data: { bullJobId: job.id } });
-
-    return { id: record.id, bullJobId: job.id };
+    void input;
+    throw new BadRequestException('Live external-source synchronization is disabled; import a movie CSV instead');
   }
 
-  static schedulers() {
-    return queues.movieSync.getJobSchedulers(0, 100, true);
+  static async schedulers() {
+    return Promise.resolve([]);
   }
 
   static async updateTmdbScheduler(input: SchedulerDto) {
-    const job = await queues.movieSync.upsertJobScheduler(
-      'tmdb-live-feed',
-      { pattern: input.pattern },
-      {
-        name: 'scheduled-live-feed',
-        data: { mode: 'feed', pages: input.pages },
-        opts: { attempts: 3, backoff: { type: 'exponential', delay: 10_000 } },
-      },
-    );
-
-    return { schedulerId: 'tmdb-live-feed', nextJobId: job.id };
+    void input;
+    throw new BadRequestException('External-source schedulers are disabled');
   }
 
   static async retryJob(id: string) {
@@ -174,6 +166,49 @@ export class AdminService {
       count: currentLogs.length,
       historyCount: result.logs.length - currentLogs.length,
       progress: typeof job?.progress === 'number' ? job.progress : 0,
+    };
+  }
+
+  static async ingestionHistory() {
+    return prisma.job.findMany({
+      where: { queue: 'knowledge-etl' },
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+    });
+  }
+
+  static async cacheStatus() {
+    const [articles, cachedPages, latest, lastIngestion] = await Promise.all([
+      prisma.knowledgeDocument.count({ where: { sourceType: 'wikipedia' } }),
+      prisma.mediaWikiApiCache.count({ where: { expiresAt: { gt: new Date() } } }),
+      prisma.knowledgeDocument.findMany({
+        where: { sourceType: 'wikipedia' },
+        orderBy: { updatedAt: 'desc' },
+        take: 50,
+        select: { id: true, title: true, metadata: true, updatedAt: true },
+      }),
+      prisma.job.findFirst({
+        where: { queue: 'knowledge-etl', status: 'COMPLETED' },
+        orderBy: { completedAt: 'desc' },
+        select: { completedAt: true },
+      }),
+    ]);
+
+    return {
+      articles,
+      cachedPages,
+      lastIngestionAt: lastIngestion?.completedAt ?? null,
+      revisions: latest.map((document) => {
+        const metadata = document.metadata as Record<string, unknown>;
+
+        return {
+          id: document.id,
+          title: document.title,
+          revisionId: metadata.revisionId ?? null,
+          pageId: metadata.pageId ?? null,
+          updatedAt: document.updatedAt,
+        };
+      }),
     };
   }
 

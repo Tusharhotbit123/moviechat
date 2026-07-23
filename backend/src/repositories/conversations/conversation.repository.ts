@@ -49,7 +49,11 @@ export class ConversationRepository {
     conversationId: string,
     role: MessageRole,
     content: string,
-    extra: { sources?: Prisma.InputJsonValue; model?: string } = {},
+    extra: {
+      sources?: Prisma.InputJsonValue;
+      metadata?: Prisma.InputJsonValue;
+      model?: string;
+    } = {},
   ) {
     return prisma.$transaction(async (tx) => {
       const message = await tx.message.create({
@@ -66,5 +70,17 @@ export class ConversationRepository {
 
   static updateSummary(id: string, summary: string) {
     return prisma.conversation.update({ where: { id }, data: { summary } });
+  }
+
+  static async getState(conversationId: string): Promise<unknown> {
+    return (await prisma.conversationStateRecord.findUnique({ where: { conversationId }, select: { data: true } }))?.data ?? null;
+  }
+
+  static saveState(conversationId: string, data: Prisma.InputJsonValue) {
+    return prisma.conversationStateRecord.upsert({
+      where: { conversationId },
+      create: { conversationId, data },
+      update: { data },
+    });
   }
 }

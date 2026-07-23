@@ -21,7 +21,7 @@ export const schedulerSchema = z.object({
 });
 
 export const enqueueJobSchema = z.object({
-  queue: z.enum(['embeddings', 'knowledgeEtl', 'movieSync', 'cleanup', 'summary']),
+  queue: z.enum(['embeddings', 'knowledgeEtl', 'cleanup', 'summary']),
   name: z.string().min(1).max(100),
   payload: z.record(z.unknown()).default({}),
 });
@@ -30,9 +30,8 @@ export const jobIdSchema = z.object({ id: z.string().uuid() });
 
 export const csvMappingSchema = z.object({
   title: z.string().min(1).optional(),
-  content: z.string().min(1).optional(),
-  sourceUri: z.string().min(1).optional(),
-  externalId: z.string().min(1).optional(),
+  year: z.string().min(1).optional(),
+  imdbId: z.string().min(1).optional(),
 });
 
 export type AdminPaginationDto = z.infer<typeof adminPaginationSchema>;

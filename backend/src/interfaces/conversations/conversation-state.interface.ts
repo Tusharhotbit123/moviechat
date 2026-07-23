@@ -1,0 +1,26 @@
+import type { QueryPlan } from '@/interfaces/query-understanding';
+
+export const CONVERSATION_TOPICS = [
+  'ENDING', 'PLOT', 'THEMES', 'CAST', 'CHARACTERS', 'MUSIC', 'RECEPTION',
+  'AWARDS', 'LEGACY', 'DIRECTOR', 'MOVIE_QUALITY', 'PRODUCTION', 'GENERAL',
+] as const;
+
+export type ConversationTopic = typeof CONVERSATION_TOPICS[number];
+
+export const EVIDENCE_SECTIONS = [
+  'SUMMARY', 'PLOT', 'CAST', 'PRODUCTION', 'MUSIC', 'THEMES', 'RECEPTION',
+  'AWARDS', 'LEGACY',
+] as const;
+
+export type EvidenceSection = typeof EVIDENCE_SECTIONS[number];
+
+export interface ConversationState {
+  activeEntities: string[];
+  activeMovie: string | null;
+  activeTopic: ConversationTopic;
+  lastEvidenceSections: EvidenceSection[];
+  lastRecommendation: string[];
+  lastAssistantMovies: string[];
+  lastComparedMovies: string[];
+  lastQueryPlan: QueryPlan | null;
+}

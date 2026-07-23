@@ -23,10 +23,13 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
+    "evaluate": "node run-evaluation.mjs",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "prisma:deploy": "prisma migrate deploy",
     "prisma:studio": "prisma studio",
+    "catalog:backfill": "tsx prisma/backfill-catalog.ts",
+    "seed:admin": "tsx prisma/seed-admin.ts",
     "worker": "tsx src/workers/bullmq/runner.ts",
     "prepare": "husky 2>/dev/null || true"
   },

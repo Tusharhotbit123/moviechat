@@ -6,17 +6,42 @@ import { QUEUES } from '@/constants';
 import { BadRequestException } from '@/exceptions';
 import { logger } from '@/logger';
 import { LocalEmbeddingService } from '@/services/embeddings';
-import { EtlService, LiveMovieSyncService } from '@/services/embeddings';
-import { GroqChatService } from '@/services/chat';
+import { EtlService } from '@/services/embeddings';
+import type { IngestionEvent } from '@/services/wikipedia';
+import { LlmChatService } from '@/services/chat';
 import { queues } from '@/queues';
 
 await connectDatabase();
 const workers: Worker[] = [];
+const controlKey = (id: string) => `job-control:${id}`;
+
+const isPaused = (id?: string) =>
+  id
+    ? redis.get(controlKey(id)).then((value) => value === 'paused')
+    : Promise.resolve(false);
+
+const waitWhilePaused = async (id: string, job: BullJob, processed?: number) => {
+  if (!(await isPaused(id))) return;
+  await prisma.job.updateMany({
+    where: { id, status: { in: ['WAITING', 'ACTIVE'] } },
+    data: { status: 'PAUSED' },
+  });
+  await job.log(
+    `${new Date().toISOString()}  Import paused${processed === undefined ? '' : ` at document ${processed.toLocaleString()}`}`,
+  );
+  while (await isPaused(id)) await new Promise((resolve) => setTimeout(resolve, 1000));
+  await prisma.job.updateMany({
+    where: { id, status: 'PAUSED' },
+    data: { status: 'ACTIVE' },
+  });
+  await job.log(`${new Date().toISOString()}  Import resumed`);
+};
 
 const work = (
   queue: string,
   processor: (data: Record<string, unknown>, job: BullJob) => Promise<unknown>,
   persistUnlinked = false,
+  concurrency = 4,
 ) => {
   const worker = new Worker(
     queue,
@@ -37,16 +62,19 @@ const work = (
           });
           dbJobId = record.id;
         }
-        if (dbJobId)
+
+        if (dbJobId) {
+          const paused = await isPaused(dbJobId);
           await prisma.job.update({
             where: { id: dbJobId },
             data: {
-              status: 'ACTIVE',
+              status: paused ? 'PAUSED' : 'ACTIVE',
               startedAt: new Date(),
               attempts: { increment: 1 },
               error: null,
             },
           });
+        }
         const result = await processor(data, job);
         await job.log(`${new Date().toISOString()}  Completed ${job.name}`);
         if (dbJobId) await redis.del(`job-control:${dbJobId}`);
@@ -82,7 +110,7 @@ const work = (
         throw error;
       }
     },
-    { connection: bullConnection, concurrency: 4 },
+    { connection: bullConnection, concurrency },
   );
   workers.push(worker);
 };
@@ -90,50 +118,79 @@ const work = (
 work(QUEUES.embeddings, async ({ texts }) =>
   LocalEmbeddingService.embed(texts as string[]),
 );
-work(QUEUES.knowledgeEtl, async ({ type, input, dbJobId }, job) => {
-  let lastLoggedPercent = -1;
-  const linkedJobId = typeof dbJobId === 'string' ? dbJobId : undefined;
-
-  return EtlService.ingest(
-    String(type),
-    input,
-    async (processed, total) => {
-      const progress = (processed / total) * 100;
-      if (processed === 1 || processed % 250 === 0 || processed === total) {
-        await job.updateProgress(Number(progress.toFixed(2)));
-        if (linkedJobId && (await redis.get(`job-control:${linkedJobId}`)) === 'paused') {
-          await job.log(
-            `${new Date().toISOString()}  Import paused at document ${processed.toLocaleString()}`,
-          );
-          while ((await redis.get(`job-control:${linkedJobId}`)) === 'paused')
-            await new Promise((resolve) => setTimeout(resolve, 1000));
-          await job.log(`${new Date().toISOString()}  Import resumed`);
-        }
-      }
-      const wholePercent = Math.floor(progress);
-      if (wholePercent <= lastLoggedPercent && processed !== total) return;
-      lastLoggedPercent = wholePercent;
-      await job.log(
-        `${new Date().toISOString()}  Indexed ${processed.toLocaleString()} / ${total.toLocaleString()} documents (${progress.toFixed(1)}%)`,
-      );
-    },
-    async (message) => {
-      await job.log(`${new Date().toISOString()}  Warning: ${message}`);
-    },
-  );
-});
 work(
-  QUEUES.movieSync,
-  async (data, job) =>
-    LiveMovieSyncService.sync(
-      {
-        mode: data.mode === 'search' ? 'search' : 'feed',
-        ...(typeof data.query === 'string' ? { query: data.query } : {}),
-        pages: typeof data.pages === 'number' ? data.pages : env.ETL_LIVE_SYNC_PAGES,
+  QUEUES.knowledgeEtl,
+  async ({ type, input, dbJobId }, job) => {
+    let lastLoggedPercent = -1;
+    const linkedJobId = typeof dbJobId === 'string' ? dbJobId : undefined;
+    const startedAt = Date.now();
+    const movies = new Map<number, IngestionEvent>();
+    let snapshot: Record<string, unknown> = {
+      total: 0,
+      completed: 0,
+      failed: 0,
+      skipped: 0,
+      imported: 0,
+      totalChunks: 0,
+      totalEmbeddings: 0,
+      movies: [],
+      startedAt: new Date(startedAt).toISOString(),
+    };
+    if (linkedJobId) await waitWhilePaused(linkedJobId, job);
+
+    await EtlService.ingest(
+      String(type),
+      input,
+      async (processed, total) => {
+        const progress = (processed / total) * 100;
+        if (processed === 1 || processed % 250 === 0 || processed === total) {
+          await job.updateProgress(Number(progress.toFixed(2)));
+          if (linkedJobId) await waitWhilePaused(linkedJobId, job, processed);
+        }
+        const wholePercent = Math.floor(progress);
+        if (wholePercent <= lastLoggedPercent && processed !== total) return;
+        lastLoggedPercent = wholePercent;
+        await job.log(
+          `${new Date().toISOString()}  Indexed ${processed.toLocaleString()} / ${total.toLocaleString()} documents (${progress.toFixed(1)}%)`,
+        );
       },
-      async (progress) => job.updateProgress(progress),
-    ),
-  true,
+      async (message) => {
+        await job.log(`${new Date().toISOString()}  ${message}`);
+      },
+      async (event) => {
+        movies.set(event.index, event);
+        const values = [...movies.values()].sort((a, b) => a.index - b.index);
+        const imported = values.filter((item) => item.stage === 'completed').length;
+        const failed = values.filter((item) => item.stage === 'failed').length;
+        const skipped = values.filter((item) => item.stage === 'skipped').length;
+        const processed = imported + failed + skipped;
+        const elapsedMs = Date.now() - startedAt;
+        snapshot = {
+          total: event.total,
+          completed: processed,
+          imported,
+          failed,
+          skipped,
+          currentMovie: ['completed', 'failed', 'skipped'].includes(event.stage)
+            ? null
+            : `${event.movie} (${event.year})`,
+          currentStage: event.stage,
+          totalChunks: values.reduce((sum, item) => sum + (item.stage === 'completed' ? item.chunks ?? 0 : 0), 0),
+          totalEmbeddings: values.reduce((sum, item) => sum + (item.stage === 'completed' ? item.chunks ?? 0 : 0), 0),
+          elapsedMs,
+          estimatedRemainingMs: processed ? Math.max(0, Math.round((elapsedMs / processed) * (event.total - processed))) : null,
+          movies: values,
+          startedAt: new Date(startedAt).toISOString(),
+        };
+        if (linkedJobId)
+          await prisma.job.update({ where: { id: linkedJobId }, data: { result: snapshot as never } });
+      },
+    );
+
+    return { ...snapshot, elapsedMs: Date.now() - startedAt };
+  },
+  false,
+  env.ETL_WORKER_CONCURRENCY,
 );
 work(QUEUES.cleanup, async () => {
   const now = new Date();
@@ -157,7 +214,7 @@ work(QUEUES.summary, async ({ conversationId }) => {
     include: { messages: { orderBy: { createdAt: 'asc' }, take: 100 } },
   });
   if (!conversation) return null;
-  const summary = await GroqChatService.complete([
+  const summary = await LlmChatService.chat([
     {
       role: 'system',
       content: 'Summarize this movie conversation faithfully in under 300 words.',
@@ -189,19 +246,4 @@ const shutdown = async (signal: string) => {
 };
 process.on('SIGINT', () => void shutdown('SIGINT'));
 process.on('SIGTERM', () => void shutdown('SIGTERM'));
-if (env.ETL_LIVE_SYNC_ENABLED && env.TMDB_API_TOKEN) {
-  await queues.movieSync.upsertJobScheduler(
-    'tmdb-live-feed',
-    { pattern: env.ETL_LIVE_SYNC_CRON },
-    {
-      name: 'scheduled-live-feed',
-      data: {
-        mode: 'feed',
-        pages: env.ETL_LIVE_SYNC_PAGES,
-      },
-      opts: { attempts: 3, backoff: { type: 'exponential', delay: 10_000 } },
-    },
-  );
-  logger.info({ pattern: env.ETL_LIVE_SYNC_CRON }, 'TMDB live-feed scheduler ready');
-}
 logger.info({ queues: Object.values(QUEUES) }, 'Workers running');

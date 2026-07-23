@@ -76,6 +76,24 @@ export class AdminController {
     return success(res, await AdminService.jobLogs(id));
   }
 
+  static async downloadJobLogs(req: Request, res: Response) {
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    if (!id) throw new BadRequestException('Job ID is required');
+    const result = await AdminService.jobLogs(id);
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="wikipedia-ingestion-${id}.log"`);
+
+    return res.send(result.logs.join('\n'));
+  }
+
+  static async ingestionHistory(_req: Request, res: Response) {
+    return success(res, await AdminService.ingestionHistory());
+  }
+
+  static async cacheStatus(_req: Request, res: Response) {
+    return success(res, await AdminService.cacheStatus());
+  }
+
   static async pauseJob(req: Request, res: Response) {
     const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
     if (!id) throw new BadRequestException('Job ID is required');

@@ -12,7 +12,6 @@ const applicationClasses = [
   'TokenService',
   'RedisCacheService',
   'ChatService',
-  'GroqChatService',
   'PromptService',
   'ConversationService',
   'LocalEmbeddingService',
