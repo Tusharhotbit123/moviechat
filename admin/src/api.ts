@@ -16,6 +16,41 @@ export type Job = {
   error?: string;
   createdAt: string;
   completedAt?: string;
+  startedAt?: string;
+  result?: IngestionSnapshot;
+  payload?: { fileName?: string; totalMovies?: number };
+};
+export type MovieIngestionStatus = {
+  index: number;
+  total: number;
+  movie: string;
+  year: number;
+  stage: 'queued' | 'resolving' | 'fetching' | 'extracting' | 'chunking' | 'embedding' | 'persisting' | 'completed' | 'failed' | 'skipped';
+  article?: string;
+  sourceUrl?: string;
+  chunks?: number;
+  durationMs?: number;
+  reason?: string;
+};
+export type IngestionSnapshot = {
+  total: number;
+  completed: number;
+  imported: number;
+  failed: number;
+  skipped: number;
+  currentMovie?: string | null;
+  currentStage?: MovieIngestionStatus['stage'];
+  totalChunks?: number;
+  totalEmbeddings?: number;
+  elapsedMs?: number;
+  estimatedRemainingMs?: number | null;
+  movies: MovieIngestionStatus[];
+};
+export type CacheStatus = {
+  articles: number;
+  cachedPages: number;
+  lastIngestionAt: string | null;
+  revisions: Array<{ id: string; title: string; pageId: number | null; revisionId: number | null; updatedAt: string }>;
 };
 export type Document = {
   id: string;
@@ -118,10 +153,30 @@ export const api = {
     request<{ logs: string[]; count: number; historyCount: number; progress: number }>(
       `/admin/jobs/${id}/logs`,
     ).then((r) => r.data),
+  ingestionHistory: () =>
+    request<Job[]>('/admin/etl/history').then((r) => r.data),
+  cacheStatus: () =>
+    request<CacheStatus>('/admin/etl/cache-status').then((r) => r.data),
+  downloadLogs: async (id: string) => {
+    const response = await fetch(`${API_URL}/admin/jobs/${id}/logs/download`, {
+      headers: { Authorization: `Bearer ${localStorage.getItem(tokenKey) ?? ''}` },
+    });
+    if (!response.ok) throw new Error(`Log download failed (${response.status})`);
+    const url = URL.createObjectURL(await response.blob());
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `wikipedia-ingestion-${id}.log`;
+    link.click();
+    URL.revokeObjectURL(url);
+  },
   pauseJob: (id: string) =>
-    request(`/admin/jobs/${id}/pause`, { method: 'POST' }).then((r) => r.data),
+    request<{ id: string; status: 'PAUSED' }>(`/admin/jobs/${id}/pause`, {
+      method: 'POST',
+    }).then((r) => r.data),
   resumeJob: (id: string) =>
-    request(`/admin/jobs/${id}/resume`, { method: 'POST' }).then((r) => r.data),
+    request<{ id: string; status: 'ACTIVE' }>(`/admin/jobs/${id}/resume`, {
+      method: 'POST',
+    }).then((r) => r.data),
   deleteJob: (id: string) =>
     request<{ id: string; deleted: true }>(`/admin/jobs/${id}`, {
       method: 'DELETE',

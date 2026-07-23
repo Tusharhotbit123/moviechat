@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -8,8 +8,12 @@ import {
   Clapperboard,
   Compass,
   Database,
+  Download,
+  ExternalLink,
   FileText,
   Film,
+  History,
+  HardDrive,
   Layers3,
   LogOut,
   MessageCircle,
@@ -27,17 +31,20 @@ import {
 import {
   api,
   type Document,
+  type CacheStatus,
+  type IngestionSnapshot,
   type Job,
   type MediaType,
   type Movie,
   type Overview,
 } from './api';
 
-type Page = 'overview' | 'import' | 'jobs' | 'documents' | 'movies' | 'chat';
+type Page = 'overview' | 'ingestion' | 'history' | 'cache' | 'documents' | 'movies' | 'chat';
 const labels: Record<Page, string> = {
   overview: 'Overview',
-  import: 'Import data',
-  jobs: 'Pipeline jobs',
+  ingestion: 'Wikipedia Movie Ingestion',
+  history: 'Ingestion history',
+  cache: 'Wikipedia cache',
   documents: 'Knowledge base',
   movies: 'Movie explorer',
   chat: 'Chat playground',
@@ -55,6 +62,12 @@ export function App() {
       ? 'movies'
       : initialPath.startsWith('/chat')
         ? 'chat'
+        : initialPath.startsWith('/ingestion')
+          ? 'ingestion'
+          : initialPath.startsWith('/history')
+            ? 'history'
+            : initialPath.startsWith('/cache')
+              ? 'cache'
         : 'overview',
   );
   const setPage = (next: Page) => {
@@ -70,6 +83,12 @@ export function App() {
           ? 'movies'
           : path.startsWith('/chat')
             ? 'chat'
+            : path.startsWith('/ingestion')
+              ? 'ingestion'
+              : path.startsWith('/history')
+                ? 'history'
+                : path.startsWith('/cache')
+                  ? 'cache'
             : 'overview',
       );
     };
@@ -193,15 +212,21 @@ function Shell({
           />
           <Nav
             icon={<UploadCloud />}
-            label="Import data"
-            active={page === 'import'}
-            onClick={() => setPage('import')}
+            label="Wikipedia ingestion"
+            active={page === 'ingestion'}
+            onClick={() => setPage('ingestion')}
           />
           <Nav
-            icon={<Activity />}
-            label="Pipeline jobs"
-            active={page === 'jobs'}
-            onClick={() => setPage('jobs')}
+            icon={<History />}
+            label="Ingestion history"
+            active={page === 'history'}
+            onClick={() => setPage('history')}
+          />
+          <Nav
+            icon={<HardDrive />}
+            label="Wikipedia cache"
+            active={page === 'cache'}
+            onClick={() => setPage('cache')}
           />
           <Nav
             icon={<Database />}
@@ -244,8 +269,9 @@ function Shell({
           <div className="avatar">AD</div>
         </header>
         {page === 'overview' && <OverviewPage go={setPage} />}
-        {page === 'import' && <ImportPage go={setPage} />}
-        {page === 'jobs' && <JobsPage />}
+        {page === 'ingestion' && <WikipediaIngestionPage />}
+        {page === 'history' && <IngestionHistoryPage />}
+        {page === 'cache' && <CacheStatusPage />}
         {page === 'documents' && <DocumentsPage />}
         {page === 'movies' && <MoviesPage />}
         {page === 'chat' && <ChatPage />}
@@ -297,9 +323,9 @@ function OverviewPage({ go }: { go: (p: Page) => void }) {
           <p>
             Import, embed, and monitor your movie knowledge from one focused workspace.
           </p>
-          <button className="primary" onClick={() => go('import')}>
+          <button className="primary" onClick={() => go('ingestion')}>
             <UploadCloud size={18} />
-            Import CSV
+            Ingest from Wikipedia
           </button>
         </div>
         <div className="hero-art">
@@ -339,7 +365,7 @@ function OverviewPage({ go }: { go: (p: Page) => void }) {
         <PanelHead
           title="Recent pipeline activity"
           action="View all jobs"
-          onClick={() => go('jobs')}
+          onClick={() => go('history')}
         />
         {data?.recent.length ? (
           <JobTable jobs={data.recent} />
@@ -398,34 +424,143 @@ function PanelHead({
   );
 }
 
-function ImportPage({ go }: { go: (p: Page) => void }) {
+type CsvPreviewRow = { title: string; year: number; imdbId?: string };
+
+function parseMovieCsv(csv: string): CsvPreviewRow[] {
+  const parseLine = (line: string) => {
+    const cells: string[] = [];
+    let value = '';
+    let quoted = false;
+    for (let index = 0; index < line.length; index++) {
+      const character = line[index];
+      if (character === '"' && quoted && line[index + 1] === '"') {
+        value += '"';
+        index++;
+      } else if (character === '"') quoted = !quoted;
+      else if (character === ',' && !quoted) {
+        cells.push(value.trim());
+        value = '';
+      } else value += character;
+    }
+    cells.push(value.trim());
+
+    return cells;
+  };
+  const lines = csv.replace(/^\uFEFF/, '').split(/\r?\n/).filter((line) => line.trim());
+  if (lines.length < 2) throw new Error('CSV must contain a header and at least one movie');
+  const headers = parseLine(lines[0]).map((header) => header.toLowerCase());
+  const titleIndex = headers.indexOf('title');
+  const yearIndex = headers.indexOf('year');
+  const imdbIndex = headers.indexOf('imdb_id');
+  if (titleIndex < 0 || yearIndex < 0) throw new Error('Required columns are title and year');
+
+  return lines.slice(1).map((line, index) => {
+    const cells = parseLine(line);
+    const title = cells[titleIndex]?.trim() ?? '';
+    const year = Number(cells[yearIndex]);
+    const imdbId = imdbIndex >= 0 ? cells[imdbIndex]?.trim() : undefined;
+    if (!title) throw new Error(`Row ${index + 2}: title is required`);
+    if (!Number.isInteger(year) || year < 1888 || year > 2200)
+      throw new Error(`Row ${index + 2}: year must be valid`);
+    if (imdbId && !/^tt\d{7,10}$/i.test(imdbId))
+      throw new Error(`Row ${index + 2}: IMDb ID must look like tt1234567`);
+
+    return { title, year, ...(imdbId ? { imdbId } : {}) };
+  });
+}
+
+const duration = (milliseconds?: number | null) => {
+  if (milliseconds === undefined || milliseconds === null) return '—';
+  if (milliseconds < 1000) return `${milliseconds} ms`;
+  const seconds = Math.round(milliseconds / 1000);
+
+  return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+};
+
+const stageLabels: Record<string, string> = {
+  queued: 'Queued',
+  resolving: 'Resolving Wikipedia article',
+  fetching: 'Fetching article',
+  extracting: 'Extracting sections',
+  chunking: 'Chunking',
+  embedding: 'Generating embeddings',
+  persisting: 'Persisting',
+  completed: 'Completed',
+  failed: 'Failed',
+  skipped: 'Skipped',
+};
+
+function WikipediaIngestionPage() {
   const [file, setFile] = useState<File>();
+  const [preview, setPreview] = useState<CsvPreviewRow[]>([]);
   const [drag, setDrag] = useState(false);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState('');
-  const [mapping, setMapping] = useState({
-    title: '',
-    content: '',
-    sourceUri: '',
-    externalId: '',
-  });
-  const choose = (selected?: File) => {
-    if (selected?.name.toLowerCase().endsWith('.csv')) {
+  const [toast, setToast] = useState('');
+  const [job, setJob] = useState<Job>();
+  const [logs, setLogs] = useState<string[]>([]);
+  const [progress, setProgress] = useState(0);
+  const terminal = useRef<HTMLDivElement>(null);
+  const choose = async (selected?: File) => {
+    if (!selected) return;
+    if (!selected.name.toLowerCase().endsWith('.csv')) {
+      setMessage('Please choose a .csv file');
+
+      return;
+    }
+
+    try {
+      const rows = parseMovieCsv(await selected.text());
       setFile(selected);
+      setPreview(rows);
       setMessage('');
-    } else if (selected) setMessage('Please choose a .csv file');
+    } catch (error) {
+      setFile(undefined);
+      setPreview([]);
+      setMessage(error instanceof Error ? error.message : 'Invalid CSV');
+    }
   };
+
+  const refresh = useCallback(async () => {
+    const allJobs = await api.ingestionHistory();
+    const jobs = allJobs.filter((item) =>
+      ['WAITING', 'ACTIVE', 'PAUSED', 'DELAYED'].includes(item.status),
+    );
+    setJob((current) => current
+      ? allJobs.find((item) => item.id === current.id) ?? current
+      : jobs[0]);
+  }, []);
+
+  useEffect(() => {
+    void refresh().catch((error: Error) => setMessage(error.message));
+  }, [refresh]);
+  useEffect(() => {
+    if (!job) return;
+    const poll = async () => {
+      const [jobs, output] = await Promise.all([api.ingestionHistory(), api.jobLogs(job.id)]);
+      setJob(jobs.find((item) => item.id === job.id) ?? job);
+      setLogs(output.logs);
+      setProgress(output.progress);
+    };
+    void poll().catch((error: Error) => setMessage(error.message));
+    const timer = setInterval(() => void poll().catch(() => undefined), 1500);
+
+    return () => clearInterval(timer);
+  }, [job?.id]);
+  useEffect(() => {
+    if (terminal.current) terminal.current.scrollTop = terminal.current.scrollHeight;
+  }, [logs]);
 
   const submit = async () => {
     if (!file) return;
+    if (!window.confirm(`Start Wikipedia ingestion for ${preview.length} movies?`)) return;
     setLoading(true);
     setMessage('');
     try {
-      await api.importCsv(
-        file,
-        Object.fromEntries(Object.entries(mapping).filter(([, v]) => v)),
-      );
-      go('jobs');
+      const created = await api.importCsv(file, {});
+      setJob(created);
+      setToast('Ingestion queued successfully');
+      window.setTimeout(() => setToast(''), 3500);
     } catch (e) {
       setMessage(e instanceof Error ? e.message : 'Upload failed');
     } finally {
@@ -433,10 +568,24 @@ function ImportPage({ go }: { go: (p: Page) => void }) {
     }
   };
 
+  const snapshot: IngestionSnapshot = job?.result ?? {
+    total: preview.length,
+    completed: 0,
+    imported: 0,
+    failed: 0,
+    skipped: 0,
+    movies: [],
+  };
+  const active = job && ['WAITING', 'ACTIVE', 'PAUSED', 'DELAYED'].includes(job.status);
+  const percent = snapshot.total ? (snapshot.completed / snapshot.total) * 100 : progress;
+
   return (
-    <div className="import-grid">
+    <div className="ingestion-stack">
+      {toast && <div className="toast success"><Check size={15} />{toast}</div>}
+      {!job && (
+      <div className="import-grid">
       <section className="panel import-panel">
-        <PanelHead title="Upload a CSV file" />
+        <PanelHead title="Upload movie manifest" />
         <div
           className={drag ? 'dropzone dragging' : 'dropzone'}
           onDragOver={(e) => {
@@ -447,13 +596,13 @@ function ImportPage({ go }: { go: (p: Page) => void }) {
           onDrop={(e) => {
             e.preventDefault();
             setDrag(false);
-            choose(e.dataTransfer.files[0]);
+            void choose(e.dataTransfer.files[0]);
           }}
         >
           <input
             type="file"
             accept=".csv,text/csv"
-            onChange={(e) => choose(e.target.files?.[0])}
+            onChange={(e) => void choose(e.target.files?.[0])}
           />
           <div className="upload-icon">
             <UploadCloud size={27} />
@@ -467,6 +616,7 @@ function ImportPage({ go }: { go: (p: Page) => void }) {
                 onClick={(e) => {
                   e.preventDefault();
                   setFile(undefined);
+                  setPreview([]);
                 }}
               >
                 <X size={14} />
@@ -476,32 +626,9 @@ function ImportPage({ go }: { go: (p: Page) => void }) {
           ) : (
             <>
               <b>Drop your CSV here</b>
-              <p>or click to browse · CSV row count is unrestricted</p>
+              <p>or click to browse · title, year, optional imdb_id</p>
             </>
           )}
-        </div>
-        <div className="mapping">
-          <div>
-            <h3>Column mapping</h3>
-            <p>Leave blank to auto-detect common column names.</p>
-          </div>
-          <div className="mapping-grid">
-            {Object.entries({
-              title: 'Title column',
-              content: 'Content column',
-              sourceUri: 'Source URL column',
-              externalId: 'External ID column',
-            }).map(([key, label]) => (
-              <label key={key}>
-                {label}
-                <input
-                  placeholder={key === 'content' ? 'content / overview / plot' : key}
-                  value={mapping[key as keyof typeof mapping]}
-                  onChange={(e) => setMapping({ ...mapping, [key]: e.target.value })}
-                />
-              </label>
-            ))}
-          </div>
         </div>
         {message && (
           <div className="form-error">
@@ -511,24 +638,24 @@ function ImportPage({ go }: { go: (p: Page) => void }) {
         )}
         <button
           className="primary import-submit"
-          disabled={!file || loading}
+          disabled={!file || !preview.length || loading || Boolean(active)}
           onClick={submit}
         >
           {loading ? <RefreshCw className="spin" size={17} /> : <UploadCloud size={17} />}
-          {loading ? 'Queueing import…' : 'Start import'}
+          {loading ? 'Queueing ingestion…' : `Ingest ${preview.length || ''} movies`}
         </button>
       </section>
       <aside className="tips">
         <span className="eyebrow">CSV FORMAT</span>
         <h3>Prepare your data</h3>
         <p>
-          Each row becomes one knowledge document. The worker cleans, chunks, embeds, and
-          indexes it automatically.
+          Each row identifies a movie. The worker resolves its Wikipedia article, extracts
+          sections and metadata, then chunks, embeds, and indexes it automatically.
         </p>
         <div className="code-preview">
-          <span>title,overview,tmdb_id</span>
-          <span>Alien,"A crew encounters…",348</span>
-          <span>Arrival,"A linguist works…",329865</span>
+          <span>title,year,imdb_id</span>
+          <span>Alien,1979,tt0078748</span>
+          <span>Arrival,2016,tt2543164</span>
         </div>
         <ul>
           <li>
@@ -536,17 +663,106 @@ function ImportPage({ go }: { go: (p: Page) => void }) {
             UTF-8 encoded CSV
           </li>
           <li>
-            <Check />A title or name column
+            <Check />A title column
           </li>
           <li>
-            <Check />A content, overview, description, or plot column
+            <Check />A four-digit year column; IMDb ID is optional
           </li>
         </ul>
       </aside>
+      </div>
+      )}
+      {!job && preview.length > 0 && (
+        <section className="panel preview-panel">
+          <PanelHead title={`Validated preview · ${preview.length} movies`} />
+          <div className="table-wrap"><table><thead><tr><th>Title</th><th>Year</th><th>IMDb ID</th><th>Validation</th></tr></thead><tbody>
+            {preview.slice(0, 50).map((movie, index) => <tr key={`${movie.title}-${index}`}><td>{movie.title}</td><td>{movie.year}</td><td>{movie.imdbId ?? '—'}</td><td><span className="valid-row"><Check size={12} /> Valid</span></td></tr>)}
+          </tbody></table></div>
+          {preview.length > 50 && <small className="preview-note">Showing the first 50 of {preview.length} validated rows.</small>}
+        </section>
+      )}
+      {job && (
+        <>
+          <section className="run-hero panel">
+            <div className="run-heading"><div><span className="eyebrow">RUN #{job.id.slice(0, 8)}</span><h2>{active ? 'Wikipedia ingestion in progress' : job.status === 'COMPLETED' ? 'Ingestion completed' : 'Ingestion failed'}</h2><p>{snapshot.currentMovie ?? job.payload?.fileName ?? 'Movie manifest'}</p></div><Status value={job.status} /></div>
+            <div className="run-metrics">
+              <div><strong>{snapshot.total}</strong><span>Total movies</span></div><div><strong>{snapshot.completed}</strong><span>Completed</span></div><div><strong>{snapshot.failed}</strong><span>Failed</span></div><div><strong>{snapshot.skipped}</strong><span>Skipped</span></div><div><strong>{duration(snapshot.estimatedRemainingMs)}</strong><span>Estimated remaining</span></div>
+            </div>
+            <div className="run-progress"><span style={{ width: `${Math.min(100, percent)}%` }} /><small>{percent.toFixed(1)}%</small></div>
+            <div className="lifecycle">
+              {['queued', 'resolving', 'fetching', 'extracting', 'chunking', 'embedding', 'persisting', 'completed'].map((stage) => <div className={snapshot.currentStage === stage ? 'stage active' : 'stage'} key={stage}><i />{stageLabels[stage]}</div>)}
+            </div>
+            <div className="run-actions">
+              {job.status === 'ACTIVE' && <button onClick={() => void api.pauseJob(job.id).then(() => refresh())}><Pause size={14} /> Pause</button>}
+              {job.status === 'PAUSED' && <button onClick={() => void api.resumeJob(job.id).then(() => refresh())}><Play size={14} /> Resume from checkpoint</button>}
+              {job.status === 'FAILED' && <button onClick={() => void api.retry(job.id).then(() => refresh())}><RotateCcw size={14} /> Resume from checkpoint</button>}
+              {!active && <button onClick={() => { setJob(undefined); setLogs([]); setFile(undefined); setPreview([]); }}><UploadCloud size={14} /> New ingestion</button>}
+            </div>
+          </section>
+          {job.status === 'COMPLETED' && <section className="summary-grid">{[
+            ['Movies processed', snapshot.completed], ['Imported', snapshot.imported], ['Unchanged', snapshot.skipped], ['Failed', snapshot.failed], ['Chunks', snapshot.totalChunks ?? 0], ['Embeddings', snapshot.totalEmbeddings ?? 0], ['Execution time', duration(snapshot.elapsedMs)],
+          ].map(([label, value]) => <article key={label}><span>{label}</span><strong>{value}</strong></article>)}</section>}
+          <div className="run-grid">
+            <section className="panel movie-status-panel"><PanelHead title="Per-movie status" /><div className="table-wrap"><table><thead><tr><th>Movie</th><th>Wikipedia article</th><th>Status</th><th>Chunks</th><th>Time</th><th>Failure reason</th></tr></thead><tbody>
+              {snapshot.movies.length ? snapshot.movies.map((movie) => <tr key={`${movie.index}-${movie.movie}`}><td><b>{movie.movie}</b><small className="cell-year">{movie.year}</small></td><td>{movie.sourceUrl ? <a href={movie.sourceUrl} target="_blank" rel="noreferrer">{movie.article}<ExternalLink size={11} /></a> : '—'}</td><td><Status value={stageLabels[movie.stage] ?? movie.stage} /></td><td>{movie.chunks ?? '—'}</td><td>{duration(movie.durationMs)}</td><td className="reason-cell">{movie.reason ?? '—'}</td></tr>) : <tr><td colSpan={6}>Waiting for worker checkpoint…</td></tr>}
+            </tbody></table></div></section>
+            <section className="panel terminal-panel"><div className="console-head"><div><TerminalSquare size={15} /><b>Live worker logs</b></div><button onClick={() => void api.downloadLogs(job.id)} title="Download logs"><Download size={15} /></button></div><div className="console-body" ref={terminal}>{logs.length ? logs.map((line, index) => <code key={`${index}-${line}`}>{line}</code>) : <code className="console-muted">Waiting for worker output…</code>}</div></section>
+          </div>
+        </>
+      )}
     </div>
   );
 }
 
+function IngestionHistoryPage() {
+  const [jobs, setJobs] = useState<Job[]>();
+  const [error, setError] = useState('');
+  const load = useCallback(() => api.ingestionHistory().then(setJobs).catch((value: Error) => setError(value.message)), []);
+  useEffect(() => {
+    void load();
+    const timer = setInterval(() => void load(), 4000);
+
+    return () => clearInterval(timer);
+  }, [load]);
+
+  if (error) return <Empty error={error} />;
+  if (!jobs) return <div className="skeleton-list">{[1, 2, 3].map((item) => <span key={item} />)}</div>;
+
+  return (
+    <section className="panel">
+      <PanelHead title="Previous Wikipedia ingestion runs" />
+      {jobs.length ? <div className="table-wrap"><table><thead><tr><th>Run</th><th>Status</th><th>Started</th><th>Movies</th><th>Imported</th><th>Skipped</th><th>Failed</th><th>Chunks</th><th>Duration</th><th>Logs</th></tr></thead><tbody>
+        {jobs.map((job) => <tr key={job.id}><td><div className="cell-main"><span className="file-dot"><History size={15} /></span><div><b>{job.payload?.fileName ?? 'Movie manifest'}</b><small>#{job.id.slice(0, 8)}</small></div></div></td><td><Status value={job.status} /></td><td>{formatDate(job.startedAt ?? job.createdAt)}</td><td>{job.result?.total ?? job.payload?.totalMovies ?? '—'}</td><td>{job.result?.imported ?? '—'}</td><td>{job.result?.skipped ?? '—'}</td><td>{job.result?.failed ?? '—'}</td><td>{job.result?.totalChunks ?? '—'}</td><td>{duration(job.result?.elapsedMs)}</td><td><button className="icon-button" title="Download logs" onClick={() => void api.downloadLogs(job.id)}><Download size={15} /></button></td></tr>)}
+      </tbody></table></div> : <Empty text="No Wikipedia ingestion runs yet." />}
+    </section>
+  );
+}
+
+function CacheStatusPage() {
+  const [data, setData] = useState<CacheStatus>();
+  const [error, setError] = useState('');
+  useEffect(() => {
+    api.cacheStatus().then(setData).catch((value: Error) => setError(value.message));
+  }, []);
+  if (error) return <Empty error={error} />;
+  if (!data) return <div className="skeleton-list">{[1, 2, 3].map((item) => <span key={item} />)}</div>;
+
+  return (
+    <div className="ingestion-stack">
+      <section className="metrics cache-metrics">
+        <Metric icon={<FileText />} value={data.articles} label="Wikipedia articles" detail="Persisted source pages" />
+        <Metric icon={<HardDrive />} value={data.cachedPages} label="Cached API responses" detail="Valid cache entries" />
+        <Metric icon={<Activity />} value={data.lastIngestionAt ? formatDate(data.lastIngestionAt) : 'Never'} label="Last ingestion" detail="Most recent completed run" />
+      </section>
+      <section className="panel"><PanelHead title="Latest article revisions" />
+        {data.revisions.length ? <div className="table-wrap"><table><thead><tr><th>Article</th><th>Page ID</th><th>Revision ID</th><th>Last ingested</th></tr></thead><tbody>{data.revisions.map((revision) => <tr key={revision.id}><td><b>{revision.title}</b></td><td>{revision.pageId ?? '—'}</td><td><code>{revision.revisionId ?? '—'}</code></td><td>{formatDate(revision.updatedAt)}</td></tr>)}</tbody></table></div> : <Empty text="No cached Wikipedia articles yet." />}
+      </section>
+    </div>
+  );
+}
+
+// Retained as a reusable legacy job inspector while navigation uses ingestion history.
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 function JobsPage() {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [error, setError] = useState('');
@@ -602,8 +818,13 @@ function JobsPage() {
 
   const controlJob = async (job: Job) => {
     try {
-      if (job.status === 'PAUSED') await api.resumeJob(job.id);
-      else await api.pauseJob(job.id);
+      const result =
+        job.status === 'PAUSED'
+          ? await api.resumeJob(job.id)
+          : await api.pauseJob(job.id);
+      setSelectedJob((selected) =>
+        selected?.id === job.id ? { ...selected, status: result.status } : selected,
+      );
       await load();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not update job');
@@ -770,7 +991,7 @@ function JobTable({
 
 function Status({ value }: { value: string }) {
   return (
-    <span className={`status status-${value.toLowerCase()}`}>
+    <span className={`status status-${value.toLowerCase().replace(/\s+/g, '-')}`}>
       <i />
       {value.toLowerCase()}
     </span>
