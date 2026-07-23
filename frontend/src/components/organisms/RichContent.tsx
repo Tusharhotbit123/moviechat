@@ -1,57 +1,57 @@
 import { memo } from "react";
-import ReactMarkdown from "react-markdown";
-import rehypeHighlight from "rehype-highlight";
-import remarkGfm from "remark-gfm";
-import "highlight.js/styles/github-dark-dimmed.css";
 import { ExternalLink, Film, Play, Star } from "lucide-react";
+import { TrailerCard } from "@/components/molecules/TrailerCard";
 import type { StructuredBlock } from "@/types";
-
-export const MarkdownContent = memo(function MarkdownContent({
-  children,
-}: {
-  children: string;
-}) {
-  const videos = youtubeIds(children);
-  return (
-    <>
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        rehypePlugins={[rehypeHighlight]}
-        components={{
-          a: ({ href, children: label }) => (
-            <a href={href} target="_blank" rel="noreferrer">
-              {label}
-              <ExternalLink aria-hidden="true" />
-            </a>
-          ),
-          img: ({ src, alt }) => (
-            <img src={src} alt={alt ?? ""} loading="lazy" />
-          ),
-        }}
-      >
-        {children}
-      </ReactMarkdown>
-      {videos.map((id) => (
-        <YouTubePlayer id={id} key={id} />
-      ))}
-    </>
-  );
-});
+import { MarkdownContent } from "./MarkdownContent";
 
 export const RichContent = memo(function RichContent({
   blocks,
 }: {
   blocks: StructuredBlock[];
 }) {
-  if (!blocks.length) return null;
+  const orderedBlocks = normalizeBlocks(blocks);
+  if (!orderedBlocks.length) return null;
   return (
-    <div className="rich-content">
-      {blocks.map((block, index) => (
+    <div className="mt-5 grid gap-3">
+      {orderedBlocks.map((block, index) => (
         <RichBlock block={block} key={`${block.type}-${index}`} />
       ))}
     </div>
   );
 });
+
+const blockPriority: Record<string, number> = {
+  trailer: 10,
+  youtube: 10,
+  movie: 20,
+  poster: 30,
+  image: 30,
+  watchProviders: 40,
+  recommendations: 50,
+  gallery: 50,
+  list: 50,
+  links: 60,
+  table: 70,
+  text: 80,
+  markdown: 80,
+};
+
+function normalizeBlocks(blocks: StructuredBlock[]) {
+  const seen = new Set<string>();
+  return blocks
+    .filter((block) => block.type !== "citations")
+    .filter((block) => {
+      const data = block.data ?? block;
+      const identity = `${block.type}:${asText(data.videoId ?? data.id ?? data.url, JSON.stringify(data))}`;
+      if (seen.has(identity)) return false;
+      seen.add(identity);
+      return true;
+    })
+    .sort(
+      (left, right) =>
+        (blockPriority[left.type] ?? 100) - (blockPriority[right.type] ?? 100),
+    );
+}
 
 function RichBlock({ block }: { block: StructuredBlock }) {
   const data = block.data ?? block;
@@ -61,20 +61,23 @@ function RichBlock({ block }: { block: StructuredBlock }) {
     );
   if (block.type === "image" || block.type === "poster")
     return (
-      <figure className="media-image">
+      <figure>
         <img
+          className="max-h-[500px] max-w-full rounded-xl"
           src={asText(data.url ?? data.src)}
           alt={asText(data.alt, "Movie artwork")}
           loading="lazy"
         />
-        {data.caption ? <figcaption>{asText(data.caption)}</figcaption> : null}
+        {data.caption ? (
+          <figcaption className="text-[9px] text-[#8a919f]">
+            {asText(data.caption)}
+          </figcaption>
+        ) : null}
       </figure>
     );
   if (block.type === "youtube" || block.type === "trailer") {
     const id = youtubeId(asText(data.videoId ?? data.id ?? data.url));
-    return id ? (
-      <YouTubePlayer id={id} title={asText(data.title, "Movie trailer")} />
-    ) : null;
+    return id ? <TrailerCard data={{ ...data, videoId: id }} /> : null;
   }
   if (block.type === "movie") return <MovieCard movie={data} />;
   if (
@@ -84,7 +87,10 @@ function RichBlock({ block }: { block: StructuredBlock }) {
   ) {
     const items = Array.isArray(data.items) ? data.items : [];
     return (
-      <div className="card-rail" aria-label={asText(data.title, block.type)}>
+      <div
+        className="flex snap-x gap-2.5 overflow-x-auto pb-2.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        aria-label={asText(data.title, block.type)}
+      >
         {items.map((item, index) =>
           item && typeof item === "object" ? (
             <MovieCard
@@ -99,11 +105,14 @@ function RichBlock({ block }: { block: StructuredBlock }) {
   if (block.type === "watchProviders") {
     const items = Array.isArray(data.providers) ? data.providers : [];
     return (
-      <section className="provider-card">
+      <section className="rounded-xl border border-[#252a34] bg-[#13171d] p-3">
         <strong>{asText(data.title, "Where to watch")}</strong>
-        <div>
+        <div className="mt-2 flex flex-wrap gap-1.5">
           {items.map((item, index) => (
-            <span key={index}>
+            <span
+              className="rounded-md bg-[#20242c] px-2 py-1 text-[9px]"
+              key={index}
+            >
               {asText(
                 typeof item === "object" && item && "name" in item
                   ? (item as Record<string, unknown>).name
@@ -115,10 +124,10 @@ function RichBlock({ block }: { block: StructuredBlock }) {
       </section>
     );
   }
-  if (block.type === "links" || block.type === "citations") {
+  if (block.type === "links") {
     const links = Array.isArray(data.items) ? data.items : [];
     return (
-      <div className="rich-links">
+      <div className="flex flex-wrap gap-2">
         {links.map((item, index) => {
           const link = item as Record<string, unknown>;
           return (
@@ -127,9 +136,10 @@ function RichBlock({ block }: { block: StructuredBlock }) {
               target="_blank"
               rel="noreferrer"
               key={index}
+              className="flex items-center gap-1 rounded-lg border border-[#252a34] px-2.5 py-2 text-[9px] text-[#a89beb] no-underline"
             >
               {asText(link.title ?? link.label, "Open link")}
-              <ExternalLink />
+              <ExternalLink className="w-3" />
             </a>
           );
         })}
@@ -150,26 +160,44 @@ const MovieCard = memo(function MovieCard({
   const title = asText(movie.title ?? movie.name, "Untitled");
   const rating = movie.rating ?? movie.vote_average;
   return (
-    <article className="movie-card">
-      <div className="movie-poster">
+    <article className="flex w-[310px] shrink-0 snap-start gap-3 rounded-xl border border-[#2c323d] bg-[#13171d] p-3">
+      <div className="grid aspect-[2/3] w-[78px] shrink-0 place-items-center overflow-hidden rounded-lg bg-[#20242c]">
         {poster ? (
-          <img src={poster} alt={`Poster for ${title}`} loading="lazy" />
+          <img
+            className="size-full object-cover"
+            src={poster}
+            alt={`Poster for ${title}`}
+            loading="lazy"
+          />
         ) : (
-          <Film />
+          <Film className="w-3" />
         )}
       </div>
-      <div>
-        <strong>{title}</strong>
-        <small>{asText(movie.releaseDate ?? movie.year)}</small>
+      <div className="flex min-w-0 flex-col items-start gap-1">
+        <strong className="font-['Manrope',sans-serif] text-xs font-semibold">
+          {title}
+        </strong>
+        <small className="text-[#8a919f]">
+          {asText(movie.releaseDate ?? movie.year)}
+        </small>
         {rating ? (
-          <span>
-            <Star /> {asText(rating)}
+          <span className="flex items-center gap-1 text-[9px] text-[#e6bd67]">
+            <Star className="w-3" /> {asText(rating)}
           </span>
         ) : null}
-        {movie.overview ? <p>{asText(movie.overview)}</p> : null}
+        {movie.overview ? (
+          <p className="m-0 line-clamp-3 text-[9px] leading-relaxed text-[#929aa7]">
+            {asText(movie.overview)}
+          </p>
+        ) : null}
         {movie.trailerUrl ? (
-          <a href={asText(movie.trailerUrl)} target="_blank" rel="noreferrer">
-            <Play /> Trailer
+          <a
+            className="flex items-center gap-1 text-[9px] text-[#e6bd67]"
+            href={asText(movie.trailerUrl)}
+            target="_blank"
+            rel="noreferrer"
+          >
+            <Play className="w-3" /> Trailer
           </a>
         ) : null}
       </div>
@@ -180,36 +208,6 @@ const MovieCard = memo(function MovieCard({
 function youtubeId(value: string): string | null {
   const match = value.match(/(?:youtu\.be\/|v=|embed\/)?([\w-]{11})(?:\b|$)/);
   return match?.[1] ?? null;
-}
-
-function youtubeIds(value: string): string[] {
-  const matches = value.matchAll(
-    /(?:https?:\/\/)?(?:www\.)?(?:youtube\.com\/(?:watch\?[^\s)]*?v=|embed\/|shorts\/)|youtu\.be\/)([\w-]{11})/g,
-  );
-  return [
-    ...new Set([...matches].flatMap((match) => (match[1] ? [match[1]] : []))),
-  ];
-}
-
-function YouTubePlayer({
-  id,
-  title = "YouTube trailer",
-}: {
-  id: string;
-  title?: string;
-}) {
-  return (
-    <div className="video-card">
-      <iframe
-        src={`https://www.youtube-nocookie.com/embed/${id}`}
-        title={title}
-        loading="lazy"
-        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-        referrerPolicy="strict-origin-when-cross-origin"
-        allowFullScreen
-      />
-    </div>
-  );
 }
 
 function tableMarkdown(data: Record<string, unknown>): string {

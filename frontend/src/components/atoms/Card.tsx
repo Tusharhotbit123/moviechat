@@ -4,5 +4,8 @@ export const Card = ({
   className,
   ...props
 }: HTMLAttributes<HTMLDivElement>) => (
-  <div className={cn("ui-card", className)} {...props} />
+  <div
+    className={cn("rounded-xl border border-[#2c323d] bg-[#13171d]", className)}
+    {...props}
+  />
 );

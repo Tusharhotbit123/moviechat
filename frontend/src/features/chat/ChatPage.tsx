@@ -5,6 +5,7 @@ import { ChatTemplate } from "@/components/templates";
 import { useAutoScroll } from "@/hooks";
 import { useUiStore } from "@/store";
 import { useChat } from "./hooks";
+
 export const ChatPage = () => {
   const chat = useChat();
   const ui = useUiStore();

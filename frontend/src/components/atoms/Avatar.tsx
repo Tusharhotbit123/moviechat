@@ -6,4 +6,10 @@ export const Avatar = ({
 }: {
   children: ReactNode;
   className?: string;
-}) => <span className={cn("ui-avatar", className)}>{children}</span>;
+}) => (
+  <span
+    className={cn("grid shrink-0 place-items-center rounded-lg", className)}
+  >
+    {children}
+  </span>
+);

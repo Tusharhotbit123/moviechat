@@ -7,15 +7,19 @@ export const ChatHeader = ({
   status: string;
   busy: boolean;
 }) => (
-  <header className="chat-header">
-    <div>
-      <Avatar className="assistant-mark">
-        <Sparkles />
+  <header className="flex h-[60px] shrink-0 items-center justify-between border-b border-[#20242d] bg-[#0a0c10b8] px-6 max-[760px]:px-3.5">
+    <div className="flex items-center gap-2.5">
+      <Avatar className="size-8 bg-[#252039] text-[#a99af5]">
+        <Sparkles className="w-4" />
       </Avatar>
-      <div>
-        <b>MovieChat</b>
-        <small>
-          <i className={busy ? "working" : ""} />
+      <div className="grid">
+        <b className="font-['Manrope',sans-serif] text-[11px] font-semibold">
+          MovieChat
+        </b>
+        <small className="text-[8px] text-[#707887]">
+          <i
+            className={`mr-1.5 inline-block size-[5px] rounded-full ${busy ? "animate-pulse bg-[#f0a65d]" : "bg-[#54ce8c]"}`}
+          />
           {status}
         </small>
       </div>

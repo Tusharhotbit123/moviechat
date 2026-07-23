@@ -9,6 +9,8 @@ import {
   ThumbsUp,
 } from "lucide-react";
 import { Button } from "@/components/atoms";
+import { cn } from "@/utils";
+const active = "bg-[#1a1e25] text-[#d6dbe3]";
 export const MessageActions = ({
   content,
   busy,
@@ -32,7 +34,7 @@ export const MessageActions = ({
     else await navigator.clipboard.writeText(content);
   };
   return (
-    <div className="message-actions">
+    <div className="mt-3 flex min-h-[30px] items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 max-[760px]:opacity-100">
       <Button
         variant="icon"
         onClick={() => void copy()}
@@ -57,16 +59,16 @@ export const MessageActions = ({
       </Button>
       <Button
         variant="icon"
-        className={bookmarked ? "active" : ""}
+        className={cn(bookmarked && active)}
         onClick={() => setBookmarked(!bookmarked)}
         aria-label="Bookmark answer"
       >
         <Bookmark />
       </Button>
-      <span />
+      <span className="flex-1" />
       <Button
         variant="icon"
-        className={rating === "up" ? "active" : ""}
+        className={cn(rating === "up" && active)}
         onClick={() => setRating(rating === "up" ? null : "up")}
         aria-label="Good answer"
       >
@@ -74,7 +76,7 @@ export const MessageActions = ({
       </Button>
       <Button
         variant="icon"
-        className={rating === "down" ? "active" : ""}
+        className={cn(rating === "down" && active)}
         onClick={() => setRating(rating === "down" ? null : "down")}
         aria-label="Bad answer"
       >

@@ -9,12 +9,14 @@ export const AuthForm = ({ onDone }: { onDone: () => void }) => {
         void form.submit();
       }}
     >
-      <span className="eyebrow">
+      <span className="block text-[8px] font-bold tracking-[.14em] text-[#5e6674]">
         {form.registering ? "CREATE YOUR ACCOUNT" : "WELCOME BACK"}
       </span>
-      <h2>{form.registering ? "Start chatting" : "Sign in to MovieChat"}</h2>
+      <h2 className="mt-1 mb-5 font-['Manrope',sans-serif] text-[27px] font-bold">
+        {form.registering ? "Start chatting" : "Sign in to MovieChat"}
+      </h2>
       {form.registering && (
-        <label>
+        <label className="grid gap-2 text-[10px] font-semibold text-[#a0a7b4]">
           Name
           <Input
             value={form.name}
@@ -24,7 +26,7 @@ export const AuthForm = ({ onDone }: { onDone: () => void }) => {
           />
         </label>
       )}
-      <label>
+      <label className="grid gap-2 text-[10px] font-semibold text-[#a0a7b4]">
         Email
         <Input
           type="email"
@@ -34,7 +36,7 @@ export const AuthForm = ({ onDone }: { onDone: () => void }) => {
           required
         />
       </label>
-      <label>
+      <label className="grid gap-2 text-[10px] font-semibold text-[#a0a7b4]">
         Password
         <Input
           type="password"
@@ -45,9 +47,16 @@ export const AuthForm = ({ onDone }: { onDone: () => void }) => {
           required
         />
       </label>
-      {form.registering && <small>Use at least 12 characters.</small>}
+      {form.registering && (
+        <small className="text-[9px] text-[#626a78]">
+          Use at least 12 characters.
+        </small>
+      )}
       {form.error && (
-        <p className="error" role="alert">
+        <p
+          className="rounded-lg border border-[#4b2926] bg-[#281717] p-2 text-[10px] text-[#ed8c7d]"
+          role="alert"
+        >
           {form.error}
         </p>
       )}

@@ -9,8 +9,18 @@ export const Modal = ({
   children: ReactNode;
 }) =>
   open ? (
-    <div className="modal" role="dialog" aria-modal="true">
-      <button className="modal-backdrop" aria-label="Close" onClick={onClose} />
-      <div className="modal-content">{children}</div>
+    <div
+      className="fixed inset-0 z-50 grid place-items-center"
+      role="dialog"
+      aria-modal="true"
+    >
+      <button
+        className="absolute inset-0 cursor-pointer border-0 bg-black/70"
+        aria-label="Close"
+        onClick={onClose}
+      />
+      <div className="relative z-10 rounded-xl bg-[#12151b] p-5">
+        {children}
+      </div>
     </div>
   ) : null;
