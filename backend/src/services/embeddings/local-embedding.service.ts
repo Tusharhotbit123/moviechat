@@ -7,6 +7,7 @@ export class LocalEmbeddingService {
 
   static async embed(texts: string[]): Promise<number[][]> {
     if (!texts.length) return [];
+    
     const extractor = await LocalEmbeddingService.getExtractor();
     const output = await extractor(texts, { pooling: 'mean', normalize: true });
     const vectors = output.tolist() as number[][];

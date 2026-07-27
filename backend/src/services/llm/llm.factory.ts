@@ -1,35 +1,30 @@
 import { logger } from '@/logger';
-import { env } from '@/config';
-import type { LlmProvider, QueryPlannerProvider } from '@/interfaces/llm';
+import type { LLMGateway } from '@/interfaces/llm';
 import { GroqGateway } from '@/gateways/llm';
 
-export class LlmFactory {
-  private static provider: LlmProvider | undefined;
+export class LLMFactory {
+  private static gateway: LLMGateway | undefined;
 
-  static getProvider(): LlmProvider {
-    LlmFactory.provider ??= GroqGateway;
+  static getGateway(): LLMGateway {
+    LLMFactory.gateway ??= GroqGateway;
 
-    return LlmFactory.provider;
-  }
-
-  static getPlannerProvider(): QueryPlannerProvider {
-    return GroqGateway;
+    return LLMFactory.gateway;
   }
 
   static async initialize(): Promise<void> {
-    const provider = LlmFactory.getProvider();
-    await provider.initialize();
+    const gateway = LLMFactory.getGateway();
+    await gateway.initialize();
     logger.info(
       {
-        provider: provider.name,
-        plannerModel: env.GROQ_PLANNER_MODEL,
-        chatModel: env.GROQ_CHAT_MODEL,
+        provider: gateway.name,
+        plannerModel: gateway.plannerModel,
+        chatModel: gateway.chatModel,
       },
-      `Using LLM Provider: ${provider.name}`,
+      `Using LLM Provider: ${gateway.name}`,
     );
   }
 
   static reset(): void {
-    LlmFactory.provider = undefined;
+    LLMFactory.gateway = undefined;
   }
 }

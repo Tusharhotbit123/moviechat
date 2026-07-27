@@ -13,15 +13,14 @@ export interface LlmGenerateRequest extends LlmGenerationOptions {
   prompt: string;
 }
 
-export interface LlmProvider {
+export interface LLMGateway {
   readonly name: 'Groq';
+  readonly plannerModel: string;
+  readonly chatModel: string;
   initialize(): Promise<void>;
   generate(request: LlmGenerateRequest): Promise<string>;
   chat(request: LlmChatRequest): Promise<string>;
   stream(request: LlmChatRequest): AsyncIterable<string>;
-}
-
-export interface QueryPlannerProvider {
   jsonChat(request: {
     messages: ChatMessage[];
     maxTokens: number;

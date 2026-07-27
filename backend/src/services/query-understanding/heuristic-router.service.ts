@@ -150,7 +150,8 @@ export class HeuristicRouterService {
   }
 
   private static extractEntities(query: string): string[] {
-    const leadingWords = /^(?:Who|What|When|Where|Why|How|Compare|Find|List|Show|Recommend)\s+/;
+    const leadingWords =
+      /^(?:Who|What|When|Where|Why|How|Compare|Explain|Find|Give|List|Provide|Show|Summarize|Tell|Walk|Recommend)\s+/;
 
     const explicitMovie = query.match(/\b(?:summary|overview|synopsis|ending|plot)\s+(?:of|for)\s+(?:the\s+movie\s+|the\s+film\s+)?([^?.!]+)|\b(?:movie|film)\s+([^?.!]+)\s*[?.!]*$/i);
     const explicitEntity = (explicitMovie?.[1] ?? explicitMovie?.[2])?.trim();
@@ -159,7 +160,7 @@ export class HeuristicRouterService {
       .filter(
         (value) =>
           value.length > 1 &&
-          !/^(?:I|The|A|An|Who|What|When|Where|Why|How|Compare|Find|List|Show|Recommend)$/i.test(
+          !/^(?:I|The|A|An|Who|What|When|Where|Why|How|Compare|Explain|Find|Give|List|Provide|Show|Summarize|Tell|Walk|Recommend)$/i.test(
             value,
           ),
       );

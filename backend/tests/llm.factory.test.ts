@@ -1,16 +1,16 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { LlmFactory } from '@/services/llm';
+import { LLMFactory } from '@/services/llm';
 
 afterEach(() => {
-  LlmFactory.reset();
+  LLMFactory.reset();
 });
 
-describe('LlmFactory', () => {
+describe('LLMFactory', () => {
   it('uses Groq as the only response-generation provider', () => {
-    expect(LlmFactory.getProvider().name).toBe('Groq');
+    expect(LLMFactory.getGateway().name).toBe('Groq');
   });
 
   it('uses the shared Groq provider for query planning', () => {
-    expect(LlmFactory.getPlannerProvider()).toBe(LlmFactory.getProvider());
+    expect(LLMFactory.getGateway()).toHaveProperty('jsonChat');
   });
 });

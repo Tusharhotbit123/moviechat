@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { QueryPlannerError } from '@/exceptions';
-import type { QueryPlannerProvider } from '@/interfaces/llm';
-import { LlmFactory } from '@/services/llm';
+import type { LLMGateway } from '@/interfaces/llm';
+import { LLMFactory } from '@/services/llm';
 import { ConversationStateService } from '@/services/conversations';
 import type { ConversationState } from '@/interfaces/conversations';
 import {
@@ -22,7 +22,10 @@ const validPlan = {
   needsClarification: false,
   rewrittenQuery: 'Arrival director',
   executionPlan: {
-    operations: [{ type: 'ENTITY_LOOKUP' as const, entity: 'Arrival' }],
+    operations: [
+      { type: 'ENTITY_LOOKUP' as const, entity: 'Arrival' },
+      { type: 'VECTOR_SEARCH' as const },
+    ],
   },
 };
 
@@ -31,8 +34,11 @@ const plannerResponse = (content: string) => ({
   usage: { promptTokens: 100, completionTokens: 40, totalTokens: 140 },
 });
 
-const usePlannerProvider = (jsonChat: QueryPlannerProvider['jsonChat']) =>
-  vi.spyOn(LlmFactory, 'getPlannerProvider').mockReturnValue({ jsonChat });
+const usePlannerProvider = (jsonChat: LLMGateway['jsonChat']) =>
+  vi.spyOn(LLMFactory, 'getGateway').mockReturnValue({
+    jsonChat,
+    plannerModel: 'test-planner',
+  } as unknown as LLMGateway);
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -76,7 +82,7 @@ describe('QueryPlannerService', () => {
       maxTokens: 500,
       timeoutMs: 10_000,
     }));
-    const plannerRequest = request.mock.calls[0]?.[0] as Parameters<QueryPlannerProvider['jsonChat']>[0];
+    const plannerRequest = request.mock.calls[0]?.[0] as Parameters<LLMGateway['jsonChat']>[0];
     const sent = plannerRequest.messages[0]?.content;
     expect(sent).toContain('User Query:\nWho directed Arrival?');
     expect(sent).not.toMatch(/\{\{[^{}]+\}\}/);
@@ -88,7 +94,7 @@ describe('QueryPlannerService', () => {
 
     await QueryPlannerService.plan('What about its director?', [{ role: 'user', content: 'Tell me about Arrival' }]);
 
-    const plannerRequest = request.mock.calls[0]?.[0] as Parameters<QueryPlannerProvider['jsonChat']>[0];
+    const plannerRequest = request.mock.calls[0]?.[0] as Parameters<LLMGateway['jsonChat']>[0];
     const prompt = plannerRequest.messages[0]?.content;
     expect(prompt).toContain('Tell me about Arrival');
     expect(prompt).toContain('What about its director?');
@@ -103,7 +109,7 @@ describe('QueryPlannerService', () => {
 
     await expect(QueryPlannerService.plan('So it is good?', [{ role: 'user', content: 'Does it have a happy ending?' }], ConversationStateService.summarize(state))).resolves.toEqual(endingPlan);
 
-    const plannerRequest = request.mock.calls[0]?.[0] as Parameters<QueryPlannerProvider['jsonChat']>[0];
+    const plannerRequest = request.mock.calls[0]?.[0] as Parameters<LLMGateway['jsonChat']>[0];
     const prompt = plannerRequest.messages[0]?.content;
     expect(prompt).toContain('"activeMovie":"The Matrix"');
     expect(prompt).toContain('"activeTopic":"ENDING"');
@@ -190,7 +196,16 @@ describe('QueryPlannerService', () => {
     const state: ConversationState = { ...ConversationStateService.empty(), activeMovie: 'The Matrix', activeEntities: ['The Matrix'] };
 
     await expect(QueryUnderstandingService.understand('Who directed it?', [], state)).resolves.toEqual(directorPlan);
-    expect(planner).toHaveBeenCalledWith('Who directed it?', [], state);
+    expect(planner).toHaveBeenCalledWith(
+      'Who directed it?',
+      [],
+      state,
+      expect.objectContaining({
+        detected: true,
+        entities: ['The Matrix'],
+        source: 'ACTIVE_MOVIE',
+      }),
+    );
   });
 
   it('retries a transient provider failure', async () => {

@@ -9,6 +9,8 @@
     "node": ">=22"
   },
   "scripts": {
+    "predev:api": "node scripts/tmdb-health.mjs --non-blocking",
+    "prestart": "node scripts/tmdb-health.mjs --non-blocking",
     "dev": "pnpm dev:services && pnpm prisma:deploy && concurrently --kill-others --names api,worker --prefix-colors cyan,magenta \"pnpm dev:api\" \"pnpm dev:worker\"",
     "dev:services": "docker compose up -d --wait postgres redis",
     "dev:api": "tsx watch src/server.ts",
@@ -23,7 +25,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
-    "evaluate": "node run-evaluation.mjs",
+    "smoke": "tsx src/smoke/cli.ts",
+    "tmdb:health": "node scripts/tmdb-health.mjs",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "prisma:deploy": "prisma migrate deploy",

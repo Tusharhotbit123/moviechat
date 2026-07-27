@@ -52,12 +52,23 @@ describe('ExecutionEngine', () => {
   it('dispatches operations through injected executors and merges evidence', async () => {
     const calls: string[] = [];
     const catalog: Executor = {
-      id: 'test-catalog',
-      supports: (operation) => operation.type === 'CATALOG_SCAN',
+      id: 'catalog',
+      supports: (operation) => operation.type === 'ENTITY_LOOKUP',
       execute: async (operation) => {
         calls.push(operation.type);
 
-        return result('Catalog', 'catalog');
+        return {
+          ...result('Catalog', 'catalog'),
+          structuredData: {
+            movies: [{ id: 'interstellar', title: 'Interstellar' }],
+            entityResolution: {
+              resolved: true,
+              needsClarification: false,
+              title: 'Interstellar',
+              movieId: 'interstellar',
+            },
+          },
+        };
       },
     };
     const vector: Executor = {
@@ -72,19 +83,97 @@ describe('ExecutionEngine', () => {
     ExecutionEngine.useExecutors([catalog, vector]);
 
     const output = await ExecutionEngine.execute(
-      plan([{ type: 'CATALOG_SCAN' }, { type: 'VECTOR_SEARCH' }]),
+      plan([
+        { type: 'ENTITY_LOOKUP', entity: 'Interstellar' },
+        { type: 'VECTOR_SEARCH' },
+      ]),
     );
 
-    expect(calls).toEqual(['CATALOG_SCAN', 'VECTOR_SEARCH']);
+    expect(calls).toEqual(['ENTITY_LOOKUP', 'VECTOR_SEARCH']);
     expect(output.documents.map(({ title }) => title)).toEqual(['Catalog', 'Vector']);
   });
 
   it('fails clearly when no executor supports an operation', async () => {
     ExecutionEngine.useExecutors([]);
 
-    await expect(ExecutionEngine.execute(plan([{ type: 'VECTOR_SEARCH' }]))).rejects.toThrow(
+    await expect(ExecutionEngine.execute({
+      intent: Intent.RECOMMENDATION,
+      entities: [],
+      section: null,
+      filters: {},
+      retrievalStrategy: 'HYBRID',
+      needsClarification: false,
+      rewrittenQuery: 'Recommend a movie',
+      executionPlan: { operations: [{ type: 'VECTOR_SEARCH' }] },
+    })).rejects.toThrow(
       /No executor supports operation VECTOR_SEARCH/,
     );
+  });
+
+  it('stops before retrieval when any required comparison entity is unresolved', async () => {
+    const vector = vi.fn();
+    const catalog: Executor = {
+      id: 'catalog',
+      supports: (operation) => operation.type === 'ENTITY_LOOKUP',
+      execute: async (operation) => {
+        if (operation.type !== 'ENTITY_LOOKUP') throw new Error('unexpected operation');
+        const resolved = operation.entity === 'Interstellar';
+
+        return {
+          structuredData: {
+            movies: resolved
+              ? [{ id: 'interstellar', title: 'Interstellar' }]
+              : [],
+            entityResolution: resolved
+              ? {
+                resolved: true,
+                needsClarification: false,
+                movieId: 'interstellar',
+                title: 'Interstellar',
+              }
+              : {
+                resolved: false,
+                needsClarification: false,
+                confidence: 0,
+                candidates: [],
+              },
+          },
+          documents: [],
+          metadata: {},
+        };
+      },
+    };
+    const vectorExecutor: Executor = {
+      id: 'vector',
+      supports: (operation) => operation.type === 'VECTOR_SEARCH',
+      execute: async (...args) => {
+        vector(...args);
+
+        return { structuredData: {}, documents: [], metadata: {} };
+      },
+    };
+    ExecutionEngine.useExecutors([catalog, vectorExecutor]);
+    const output = await ExecutionEngine.execute({
+      intent: Intent.COMPARISON,
+      entities: ['Interstellar', 'Missing Movie'],
+      section: null,
+      filters: {},
+      retrievalStrategy: 'COMPARISON',
+      needsClarification: false,
+      rewrittenQuery: 'Compare Interstellar and Missing Movie',
+      executionPlan: {
+        operations: [
+          { type: 'ENTITY_LOOKUP', entity: 'Interstellar' },
+          { type: 'ENTITY_LOOKUP', entity: 'Missing Movie' },
+          { type: 'VECTOR_SEARCH' },
+        ],
+      },
+    });
+
+    expect(vector).not.toHaveBeenCalled();
+    expect(output.metadata.entityResolutionStatus).toBe('NO_ENTITY_MATCH');
+    expect(output.structuredData.entityResolutions).toHaveLength(2);
+    expect(output.structuredData.movies).toEqual([]);
   });
 });
 

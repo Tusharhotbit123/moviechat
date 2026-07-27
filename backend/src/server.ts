@@ -4,11 +4,11 @@ import { env } from '@/config/env.js';
 import { connectDatabase, disconnectDatabase } from '@/config';
 import { redis } from '@/config';
 import { logger } from '@/logger';
-import { LlmFactory } from '@/services/llm';
+import { LLMFactory } from '@/services/llm';
 
 await connectDatabase();
 await redis.ping();
-await LlmFactory.initialize();
+await LLMFactory.initialize();
 
 const server = createServer(createApp());
 

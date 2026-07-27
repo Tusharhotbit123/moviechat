@@ -4,8 +4,7 @@ import { InternalServerException, QueryPlannerError } from '@/exceptions';
 import type {
   LlmChatRequest,
   LlmGenerateRequest,
-  LlmProvider,
-  QueryPlannerProvider,
+  LLMGateway,
 } from '@/interfaces/llm';
 
 let client: Groq | undefined;
@@ -16,8 +15,10 @@ const getClient = () => {
 };
 const model = env.GROQ_CHAT_MODEL;
 
-export const GroqGateway: LlmProvider & QueryPlannerProvider = {
+export const GroqGateway: LLMGateway = {
   name: 'Groq',
+  plannerModel: env.GROQ_PLANNER_MODEL,
+  chatModel: env.GROQ_CHAT_MODEL,
   initialize: async () => { getClient(); },
   generate: ({ prompt, ...options }: LlmGenerateRequest) =>
     GroqGateway.chat({ messages: [{ role: 'user', content: prompt }], ...options }),

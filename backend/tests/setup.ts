@@ -5,4 +5,4 @@ process.env.JWT_ACCESS_SECRET = 'test-access-secret-that-is-at-least-32-characte
 process.env.JWT_REFRESH_SECRET = 'test-refresh-secret-that-is-at-least-32-characters';
 process.env.GROQ_API_KEY = 'test-groq-key';
 process.env.GROQ_PLANNER_MODEL = 'llama-3.1-8b-instant';
-process.env.GROQ_PLANNER_TIMEOUT_MS = '10000';
+process.env.LLM_PLANNER_TIMEOUT_MS = '10000';

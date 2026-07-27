@@ -3,6 +3,11 @@ name: moviechat
 services:
   postgres:
     image: pgvector/pgvector:pg17
+    dns:
+      - 1.1.1.1
+      - 1.0.0.1
+      - 8.8.8.8
+      - 8.8.4.4
     environment:
       POSTGRES_USER: moviechat
       POSTGRES_PASSWORD: moviechat
@@ -19,6 +24,11 @@ services:
       retries: 10
   redis:
     image: redis:7.4-alpine
+    dns:
+      - 1.1.1.1
+      - 1.0.0.1
+      - 8.8.8.8
+      - 8.8.4.4
     command: redis-server --appendonly yes
     ports:
       - '${REDIS_PORT:-6380}:6379'

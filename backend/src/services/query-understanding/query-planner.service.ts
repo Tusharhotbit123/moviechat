@@ -1,11 +1,20 @@
 import { env } from '@/config';
 import { QueryPlannerError } from '@/exceptions';
 import { logger } from '@/logger';
-import { LlmFactory } from '@/services/llm';
+import { LLMFactory } from '@/services/llm';
 import { HeuristicRouterService } from './heuristic-router.service.js';
-import { INTENT_LABELS, Intent, queryPlanSchema, type QueryPlan } from '@/interfaces/query-understanding';
+import {
+  INTENT_LABELS,
+  Intent,
+  queryPlanSchema,
+  queryPlanShapeSchema,
+  type QueryPlan,
+} from '@/interfaces/query-understanding';
 import { PlannerPromptRenderer } from './planner-prompt-renderer.service.js';
 import type { ConversationState } from '@/interfaces/conversations';
+import { QueryPlanValidator } from './query-plan-validator.service.js';
+import type { ResolvedConversationReferences } from './conversation-reference-resolver.service.js';
+import { PlannerEntitySanitizer } from './planner-entity-sanitizer.service.js';
 
 interface PlannerResponse {
   content: string;
@@ -21,23 +30,45 @@ const delay = (milliseconds: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
 
 export class QueryPlannerService {
-  static async plan(query: string, conversation?: unknown, conversationState?: ConversationState | string): Promise<QueryPlan> {
+  static async plan(
+    query: string,
+    conversation?: unknown,
+    conversationState?: ConversationState | string,
+    references?: ResolvedConversationReferences,
+  ): Promise<QueryPlan> {
     const startedAt = performance.now();
 
     for (let malformedAttempt = 0; malformedAttempt <= 1; malformedAttempt += 1) {
       try {
-        const response = await QueryPlannerService.requestWithTransientRetry(query, conversation, conversationState);
-        const plan = QueryPlannerService.normalizeWithState(QueryPlannerService.parse(response.content), conversationState);
+        const response = await QueryPlannerService.requestWithTransientRetry(
+          query,
+          conversation,
+          conversationState,
+          references,
+        );
+        const plan = QueryPlanValidator.normalize(
+          PlannerEntitySanitizer.sanitize(
+            QueryPlannerService.applyReferences(
+              QueryPlannerService.normalizeWithState(
+                QueryPlannerService.parse(response.content),
+                conversationState,
+              ),
+              query,
+              references,
+            ),
+            query,
+          ),
+        );
         logger.info(
           {
             durationMs: Math.round(performance.now() - startedAt),
-            model: env.GROQ_PLANNER_MODEL,
+            model: LLMFactory.getGateway().plannerModel,
             intent: plan.intent,
             promptTokens: response.usage.promptTokens,
             completionTokens: response.usage.completionTokens,
             totalTokens: response.usage.totalTokens,
           },
-          'Groq query planning completed',
+          'LLM query planning completed',
         );
 
         return plan;
@@ -45,43 +76,73 @@ export class QueryPlannerService {
         const malformed =
           error instanceof QueryPlannerError && error.code === 'PLANNER_MALFORMED_RESPONSE';
         if (malformed && malformedAttempt === 0) {
-          logger.warn({ model: env.GROQ_PLANNER_MODEL }, 'Retrying malformed query plan once');
+          logger.warn(
+            { model: LLMFactory.getGateway().plannerModel },
+            'Retrying malformed query plan once',
+          );
           continue;
         }
 
-        const fallback = QueryPlannerService.fallback(query, conversationState);
+        const fallback = QueryPlanValidator.normalize(
+          PlannerEntitySanitizer.sanitize(
+            QueryPlannerService.applyReferences(
+              QueryPlannerService.fallback(query, conversationState),
+              query,
+              references,
+            ),
+            query,
+          ),
+        );
         logger.warn(
           {
             durationMs: Math.round(performance.now() - startedAt),
-            model: env.GROQ_PLANNER_MODEL,
+            model: LLMFactory.getGateway().plannerModel,
             fallbackIntent: fallback.intent,
             error,
           },
-          'Groq query planning failed; using minimal heuristic plan',
+          'LLM query planning failed; using minimal heuristic plan',
         );
 
         return fallback;
       }
     }
 
-    return QueryPlannerService.fallback(query, conversationState);
+    return QueryPlanValidator.normalize(
+      PlannerEntitySanitizer.sanitize(
+        QueryPlannerService.fallback(query, conversationState),
+        query,
+      ),
+    );
   }
 
-  private static async requestWithTransientRetry(query: string, conversation?: unknown, conversationState?: unknown): Promise<PlannerResponse> {
-    const renderedPrompt = PlannerPromptRenderer.render(QueryPlannerService.promptTemplate(), { query, conversation, conversationState });
+  private static async requestWithTransientRetry(
+    query: string,
+    conversation?: unknown,
+    conversationState?: unknown,
+    references?: ResolvedConversationReferences,
+  ): Promise<PlannerResponse> {
+
+
+
+    const renderedPrompt = PlannerPromptRenderer.render(
+      QueryPlannerService.promptTemplate(),
+      { query, conversation, conversationState, resolvedReferences: references },
+    );
+
     for (let attempt = 0; attempt <= 1; attempt += 1) {
       try {
-        return await LlmFactory.getPlannerProvider().jsonChat({
+        return await LLMFactory.getGateway().jsonChat({
           messages: [
             { role: 'system', content: renderedPrompt },
             { role: 'user', content: query },
           ],
           maxTokens: 500,
-          timeoutMs: env.GROQ_PLANNER_TIMEOUT_MS,
+          timeoutMs: env.LLM_PLANNER_TIMEOUT_MS,
         });
       } catch (error) {
         const retryable = error instanceof QueryPlannerError && error.retryable;
         if (!retryable || attempt === 1) throw error;
+        
         await delay(RETRY_DELAY_MS * 2 ** attempt);
       }
     }
@@ -97,7 +158,7 @@ export class QueryPlannerService {
     if (!content)
       throw new QueryPlannerError(
         'PLANNER_MALFORMED_RESPONSE',
-        'Groq planner returned empty content',
+        'Planner returned empty content',
         false,
       );
 
@@ -108,11 +169,11 @@ export class QueryPlannerService {
         if (candidate.intent === Intent.SECTION_QUERY) candidate.retrievalStrategy = 'SECTION';
       }
 
-      return queryPlanSchema.parse(raw);
+      return queryPlanShapeSchema.parse(raw);
     } catch (error) {
       throw new QueryPlannerError(
         'PLANNER_MALFORMED_RESPONSE',
-        'Groq planner returned invalid QueryPlan JSON',
+        'Planner returned invalid QueryPlan JSON',
         false,
         { cause: error },
       );
@@ -124,12 +185,12 @@ export class QueryPlannerService {
       return HeuristicRouterService.fallback(query);
     const explicit = HeuristicRouterService.route(query);
     if (explicit?.intent === Intent.SECTION_QUERY) {
-      return queryPlanSchema.parse({
+      return QueryPlanValidator.normalize(queryPlanSchema.parse({
         ...explicit,
         entities: [state.activeMovie],
         rewrittenQuery: `${query.trim()} regarding ${state.activeMovie}`,
         executionPlan: { operations: [{ type: 'ENTITY_LOOKUP', entity: state.activeMovie }, { type: 'VECTOR_SEARCH' }] },
-      });
+      }));
     }
     const sectionByTopic: Partial<Record<ConversationState['activeTopic'], string>> = {
       ENDING: 'ending', PLOT: 'plot', THEMES: 'themes', CAST: 'cast', CHARACTERS: 'characters',
@@ -138,7 +199,7 @@ export class QueryPlannerService {
     };
     const section = sectionByTopic[state.activeTopic] ?? null;
 
-    return queryPlanSchema.parse({
+    return QueryPlanValidator.normalize(queryPlanSchema.parse({
       intent: section ? 'SECTION_QUERY' : 'MOVIE_FACT',
       entities: [state.activeMovie],
       section,
@@ -147,7 +208,7 @@ export class QueryPlannerService {
       needsClarification: false,
       rewrittenQuery: `${query.trim()} regarding ${state.activeMovie}${section ? ` (${section})` : ''}`,
       executionPlan: { operations: [{ type: 'ENTITY_LOOKUP', entity: state.activeMovie }, { type: 'VECTOR_SEARCH' }] },
-    });
+    }));
   }
 
   private static normalizeWithState(plan: QueryPlan, state?: ConversationState | string): QueryPlan {
@@ -162,7 +223,46 @@ export class QueryPlannerService {
     const section = sectionByTopic[state.activeTopic];
     if (!section) return plan;
 
-    return queryPlanSchema.parse({ ...plan, intent: 'SECTION_QUERY', entities: plan.entities.length ? plan.entities : [state.activeMovie], section, retrievalStrategy: 'SECTION', needsClarification: false });
+    return QueryPlanValidator.normalize({
+      ...plan,
+      intent: Intent.SECTION_QUERY,
+      entities: plan.entities.length ? plan.entities : [state.activeMovie],
+      section,
+      retrievalStrategy: 'SECTION',
+      needsClarification: false,
+    });
+  }
+
+  private static applyReferences(
+    plan: QueryPlan,
+    query: string,
+    references?: ResolvedConversationReferences,
+  ): QueryPlan {
+    if (!references?.detected) return plan;
+    if (references.ambiguous)
+      return QueryPlanValidator.normalize({
+        ...plan,
+        intent: Intent.CLARIFICATION,
+        entities: [],
+        section: null,
+        filters: {},
+        retrievalStrategy: 'NONE',
+        needsClarification: true,
+        rewrittenQuery: query.trim(),
+        executionPlan: { operations: [] },
+      });
+    if (!references.entities.length) return plan;
+    const intent = plan.intent === Intent.CLARIFICATION || plan.intent === Intent.GENERAL_CHAT
+      ? Intent.MOVIE_FACT : plan.intent;
+
+    return QueryPlanValidator.normalize({
+      ...plan,
+      intent,
+      entities: references.entities,
+      section: intent === Intent.SECTION_QUERY ? plan.section : null,
+      needsClarification: false,
+      rewrittenQuery: `${query.trim()} regarding ${references.entities.join(' and ')}`,
+    });
   }
 
   private static systemPrompt(): string {
@@ -180,7 +280,15 @@ Intent definitions, in priority order:
 - MOVIE_FACT: request information about one or more specific movies that is not a comparison or section query.
 - CLARIFICATION: use ONLY when the request cannot be understood. Do not use it merely because details or filters are absent.
 
-entities must include every explicitly named movie, person, franchise, genre, or organization. For example, "Who composed the score for Interstellar?" has entities ["Interstellar"].
+entities must include every explicitly named movie, person, franchise, genre, or organization that is the subject or constraint of the request.
+entities must never contain instruction words or imperative verbs. Words such as "Give", "Provide", "Walk", "Summarize", "Explain", and "Tell" are not entities merely because they are capitalized at the start of a sentence.
+Emit only the complete proper name, never a command token split from it. Preserve command-like words when they are part of a complete title, such as "Walk the Line".
+Examples:
+- "Give me the themes of The Matrix" has entities ["The Matrix"], never ["The Matrix","Give"].
+- "Explain Interstellar" has entities ["Interstellar"], never ["Interstellar","Explain"].
+- "Summarize Memento" has entities ["Memento"], never ["Memento","Summarize"].
+- "Tell me about Her" has entities ["Her"], never ["Her","Tell"].
+- "Who composed the score for Interstellar?" has entities ["Interstellar"].
 The current user query is authoritative for intent and requested evidence. Never let activeTopic override a clear new request. Use activeTopic only when the current query is genuinely ambiguous about what aspect is being discussed.
 ConversationState is authoritative for omitted entity references. Resolve it/that from activeMovie or the most recent single-item list; resolve them from lastAssistantMovies, lastRecommendation, or lastComparedMovies; resolve first/second/other by ordered position in those lists. Ask for clarification only when state and recent conversation leave multiple genuinely unresolved referents.
 lastRecommendation is the ordered list of movies most recently recommended by the assistant. lastAssistantMovies is the ordered movie list most recently introduced by the assistant. lastComparedMovies is the ordered comparison set. Recent conversation supplies wording context while these fields supply resolved referents.
@@ -228,6 +336,9 @@ Conversation:
 
 ConversationState:
 {{conversationState}}
+
+ResolvedReferences:
+{{resolvedReferences}}
 
 User Query:
 {{query}}`;

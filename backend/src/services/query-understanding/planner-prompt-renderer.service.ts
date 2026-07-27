@@ -4,6 +4,8 @@ import { logger } from '@/logger';
 const unresolvedPlaceholder = /\{\{[^{}]+\}\}/;
 
 export class PlannerPromptRenderer {
+
+  
   static serializeConversation(conversation?: unknown): string {
     if (conversation === undefined || conversation === null) return '';
     if (typeof conversation === 'string') return conversation;
@@ -15,11 +17,17 @@ export class PlannerPromptRenderer {
     }
   }
 
-  static render(template: string, values: { query?: string | null; conversation?: unknown; conversationState?: unknown }): string {
+  static render(template: string, values: {
+    query?: string | null;
+    conversation?: unknown;
+    conversationState?: unknown;
+    resolvedReferences?: unknown;
+  }): string {
     const prompt = template
       .replaceAll('{{query}}', values.query ?? '')
       .replaceAll('{{conversation}}', PlannerPromptRenderer.serializeConversation(values.conversation))
-      .replaceAll('{{conversationState}}', PlannerPromptRenderer.serializeConversation(values.conversationState));
+      .replaceAll('{{conversationState}}', PlannerPromptRenderer.serializeConversation(values.conversationState))
+      .replaceAll('{{resolvedReferences}}', PlannerPromptRenderer.serializeConversation(values.resolvedReferences));
     const unresolved = prompt.match(unresolvedPlaceholder)?.[0];
     if (unresolved) {
       logger.error({ placeholder: unresolved }, 'Blocked unresolved planner prompt placeholder');

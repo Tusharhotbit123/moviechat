@@ -7,8 +7,13 @@ import { RetrievalCacheService } from '@/services/cache';
 import { PlannerPromptRenderer } from './planner-prompt-renderer.service.js';
 import type { ConversationState } from '@/interfaces/conversations';
 import { ConversationStateService } from '@/services/conversations';
+import { QueryPlanValidator } from './query-plan-validator.service.js';
+import { ConversationReferenceResolver } from './conversation-reference-resolver.service.js';
+import { PlannerEntitySanitizer } from './planner-entity-sanitizer.service.js';
 
 export class QueryUnderstandingService {
+
+  
   static async understand(query: string, conversation?: unknown, conversationState?: ConversationState): Promise<QueryPlan> {
     const startedAt = performance.now();
     const stateSummary = conversationState ? ConversationStateService.summarize(conversationState) : '';
@@ -16,9 +21,13 @@ export class QueryUnderstandingService {
     const cached = await RetrievalCacheService.get<QueryPlan>('plan', cacheInput);
     const parsedCached = queryPlanSchema.safeParse(cached);
     if (parsedCached.success) {
+      const validated = QueryPlanValidator.normalize(
+        PlannerEntitySanitizer.sanitize(parsedCached.data, query),
+      );
+      await RetrievalCacheService.set('plan', cacheInput, validated);
       logger.info({ plannerLatencyMs: Math.round(performance.now() - startedAt), cached: true }, 'Query understanding completed');
 
-      return parsedCached.data;
+      return validated;
     }
     const hasStructuredReferences = Boolean(
       conversationState?.activeMovie
@@ -29,12 +38,21 @@ export class QueryUnderstandingService {
     const heuristic = hasStructuredReferences ? null : HeuristicRouterService.route(query);
     if (heuristic) {
       logger.debug({ intent: heuristic.intent }, 'Query routed by heuristic');
-      await RetrievalCacheService.set('plan', cacheInput, heuristic);
+      const validated = QueryPlanValidator.normalize(
+        PlannerEntitySanitizer.sanitize(heuristic, query),
+      );
+      await RetrievalCacheService.set('plan', cacheInput, validated);
       logger.info({ plannerLatencyMs: Math.round(performance.now() - startedAt), cached: false, intent: heuristic.intent }, 'Query understanding completed');
 
-      return heuristic;
+      return validated;
     }
-    const plan = await QueryPlannerService.plan(query, conversation, conversationState);
+    const references = conversationState
+      ? ConversationReferenceResolver.resolve(query, conversationState)
+      : undefined;
+    const plan = QueryPlanValidator.normalize(PlannerEntitySanitizer.sanitize(
+      await QueryPlannerService.plan(query, conversation, conversationState, references),
+      query,
+    ));
     await RetrievalCacheService.set('plan', cacheInput, plan);
     logger.info({ plannerLatencyMs: Math.round(performance.now() - startedAt), cached: false, intent: plan.intent }, 'Query understanding completed');
 

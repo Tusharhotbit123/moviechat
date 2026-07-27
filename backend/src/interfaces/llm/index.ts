@@ -1,2 +1,1 @@
-export * from './llm-provider.interface.js';
-
+export * from './llm-gateway.interface.js';

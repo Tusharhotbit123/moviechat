@@ -22,6 +22,18 @@ const stateSchema = z.object({
   lastAssistantMovies: z.array(z.string()).default([]),
   lastComparedMovies: z.array(z.string()).default([]),
   lastQueryPlan: queryPlanSchema.nullable().default(null),
+  turnIndex: z.number().int().nonnegative().default(0),
+  lastRecommendationTurn: z.number().int().nonnegative().nullable().default(null),
+  lastComparisonTurn: z.number().int().nonnegative().nullable().default(null),
+  pendingClarification: z.object({
+    entity: z.string(),
+    candidates: z.array(z.object({
+      movieId: z.string(),
+      title: z.string(),
+      confidence: z.number(),
+      strategy: z.string(),
+    })),
+  }).nullable().default(null),
 });
 
 const evidenceForTopic: Record<ConversationTopic, EvidenceSection[]> = {
@@ -120,6 +132,10 @@ export class ConversationStateService {
       lastAssistantMovies: [],
       lastComparedMovies: [],
       lastQueryPlan: null,
+      turnIndex: 0,
+      lastRecommendationTurn: null,
+      lastComparisonTurn: null,
+      pendingClarification: null,
     };
   }
 
@@ -138,6 +154,8 @@ export class ConversationStateService {
       lastRecommendation: state.lastRecommendation,
       lastAssistantMovies: state.lastAssistantMovies,
       lastComparedMovies: state.lastComparedMovies,
+      turnIndex: state.turnIndex,
+      pendingClarification: state.pendingClarification,
       lastQueryPlan: state.lastQueryPlan ? {
         intent: state.lastQueryPlan.intent,
         entities: state.lastQueryPlan.entities,
@@ -156,11 +174,16 @@ export class ConversationStateService {
       : plan.entities;
     const entityMovie = rows.find(({ title }) => planEntities.some((entity) => String(title).toLowerCase() === entity.toLowerCase()));
     const onlyMovie = rows.length === 1 ? rows[0] : undefined;
-    const lookupEntity = plan.executionPlan.operations.find((operation) => operation.type === 'ENTITY_LOOKUP')?.entity;
     const isComparison = plan.intent === Intent.COMPARISON;
     const activeMovie = isComparison
       ? null
-      : String(entityMovie?.title ?? onlyMovie?.title ?? lookupEntity ?? state.activeMovie ?? '') || null;
+      : String(
+        entityMovie?.title
+          ?? onlyMovie?.title
+          ?? (planEntities.length === 1 ? planEntities[0] : undefined)
+          ?? state.activeMovie
+          ?? '',
+      ) || null;
     const comparedMovies = isComparison
       ? orderedUnique([
         ...rows.map(({ title }) => typeof title === 'string' ? title : ''),
@@ -177,6 +200,10 @@ export class ConversationStateService {
       lastAssistantMovies: state.lastAssistantMovies,
       lastComparedMovies: comparedMovies,
       lastQueryPlan: plan,
+      turnIndex: state.turnIndex,
+      lastRecommendationTurn: state.lastRecommendationTurn,
+      lastComparisonTurn: state.lastComparisonTurn,
+      pendingClarification: state.pendingClarification,
     };
   }
 
@@ -198,37 +225,132 @@ export class ConversationStateService {
     answer: string,
     result?: ExecutionResult,
   ): ConversationState {
+    return ConversationStateService.updateAfterAssistantResponse(
+      ConversationStateService.updateAfterExecution(state, plan, result),
+      plan,
+      answer,
+      result,
+    );
+  }
+
+  static updateAfterExecution(
+    state: ConversationState,
+    plan: QueryPlan,
+    result?: ExecutionResult,
+  ): ConversationState {
     const planned = ConversationStateService.updateAfterPlan(state, plan, result);
-    const candidates = canonicalMovieTitles(result);
-    const assistantMovies = mentionedMovies(answer, candidates);
-    const isRecommendation = plan.intent === Intent.RECOMMENDATION;
     const actualSections = actualEvidenceSections(result);
-    const activeMovie = plan.intent === Intent.COMPARISON
-      ? null
-      : assistantMovies.length === 1 ? assistantMovies[0] ?? null
-        : assistantMovies.length > 1 ? null : planned.activeMovie;
+    const turnIndex = state.turnIndex + 1;
 
     return {
       ...planned,
-      activeMovie,
-      activeEntities: orderedUnique([
-        ...assistantMovies,
-        ...planned.activeEntities,
-        ...(plan.intent === Intent.COMPARISON ? candidates : []),
-      ]),
-      lastEvidenceSections: actualSections.length
+      lastEvidenceSections: result
         ? actualSections
         : plan.executionPlan.operations.length ? planned.lastEvidenceSections : [],
+      lastQueryPlan: plan,
+      turnIndex,
+      lastComparisonTurn: plan.intent === Intent.COMPARISON
+        ? turnIndex
+        : state.lastComparisonTurn,
+      pendingClarification: null,
+    };
+  }
+
+  static updateAfterAssistantResponse(
+    state: ConversationState,
+    plan: QueryPlan,
+    answer: string,
+    result?: ExecutionResult,
+  ): ConversationState {
+    const candidates = canonicalMovieTitles(result);
+    const assistantMovies = mentionedMovies(answer, candidates);
+    const isRecommendation = plan.intent === Intent.RECOMMENDATION;
+    const activeMovie = plan.intent === Intent.COMPARISON
+      ? null
+      : isRecommendation && assistantMovies.length
+        ? assistantMovies[0] ?? null
+        : state.activeMovie
+          ? state.activeMovie
+        : assistantMovies.length === 1 ? assistantMovies[0] ?? null
+          : null;
+
+    const recommendationReferenced = plan.entities.some((entity) =>
+      state.lastRecommendation.some((movie) =>
+        movie.toLocaleLowerCase() === entity.toLocaleLowerCase()));
+    const comparisonReferenced = plan.entities.some((entity) =>
+      state.lastComparedMovies.some((movie) =>
+        movie.toLocaleLowerCase() === entity.toLocaleLowerCase()));
+    const canonicalEntities = orderedUnique([
+      ...assistantMovies,
+      ...(isRecommendation ? [] : movieRows(result)
+        .map(({ title }) => typeof title === 'string' ? title : '')),
+      ...(state.activeMovie ? [state.activeMovie] : []),
+    ]).slice(0, 12);
+
+    return {
+      ...state,
+      activeMovie,
+      activeEntities: canonicalEntities,
       lastRecommendation: isRecommendation
         ? assistantMovies
-        : planned.lastRecommendation,
-      lastAssistantMovies: assistantMovies.length
-        ? assistantMovies
-        : planned.lastAssistantMovies,
+        : recommendationReferenced
+          && state.lastRecommendationTurn !== null
+          && state.turnIndex - state.lastRecommendationTurn <= 2
+          ? state.lastRecommendation : [],
+      lastAssistantMovies: assistantMovies,
       lastComparedMovies: plan.intent === Intent.COMPARISON
-        ? orderedUnique([...planned.lastComparedMovies, ...candidates])
-        : planned.lastComparedMovies,
+        ? orderedUnique([...state.lastComparedMovies, ...candidates])
+        : comparisonReferenced
+          && state.lastComparisonTurn !== null
+          && state.turnIndex - state.lastComparisonTurn <= 2
+          ? state.lastComparedMovies : [],
       lastQueryPlan: plan,
+      lastRecommendationTurn: isRecommendation
+        ? state.turnIndex
+        : recommendationReferenced ? state.lastRecommendationTurn : null,
+      lastComparisonTurn: plan.intent === Intent.COMPARISON
+        ? state.turnIndex
+        : comparisonReferenced ? state.lastComparisonTurn : null,
+      pendingClarification: null,
+    };
+  }
+
+  static updateAfterFailure(state: ConversationState, plan: QueryPlan): ConversationState {
+    return {
+      ...state,
+      activeTopic: topicFor(plan, state.activeTopic),
+      lastEvidenceSections: [],
+      lastAssistantMovies: [],
+      lastQueryPlan: plan,
+      turnIndex: state.turnIndex + 1,
+      pendingClarification: null,
+    };
+  }
+
+  static updateAfterEntityFailure(
+    state: ConversationState,
+    plan: QueryPlan,
+    result: ExecutionResult,
+  ): ConversationState {
+    const resolutions = Array.isArray(result.structuredData.entityResolutions)
+      ? result.structuredData.entityResolutions as Array<Record<string, unknown>>
+      : [];
+    const ambiguous = resolutions.find(({ needsClarification }) =>
+      needsClarification === true);
+    const candidates = Array.isArray(ambiguous?.candidates)
+      ? ambiguous.candidates as Array<Record<string, unknown>> : [];
+
+    return {
+      ...ConversationStateService.updateAfterFailure(state, plan),
+      pendingClarification: ambiguous ? {
+        entity: String(ambiguous.requestedEntity ?? ''),
+        candidates: candidates.map((candidate) => ({
+          movieId: String(candidate.movieId ?? ''),
+          title: String(candidate.title ?? ''),
+          confidence: Number(candidate.confidence ?? 0),
+          strategy: String(candidate.strategy ?? ''),
+        })),
+      } : null,
     };
   }
 

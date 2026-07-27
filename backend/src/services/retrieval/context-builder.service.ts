@@ -27,6 +27,7 @@ export class ContextBuilder {
 
       return groups;
     }, new Map()).values()].flat();
+    
     const documents = grouped.map((item) => ({
       id: item.provenance.chunkId,
       documentId: item.provenance.documentId,

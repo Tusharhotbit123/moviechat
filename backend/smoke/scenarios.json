@@ -1,0 +1,128 @@
+[
+  {
+    "id": "movie-summary",
+    "description": "Retrieves a grounded overview for a known movie.",
+    "turns": ["Tell me about Interstellar."],
+    "expect": {
+      "entities": ["Interstellar"],
+      "operationTypes": ["ENTITY_LOOKUP", "VECTOR_SEARCH"],
+      "minimumChunks": 1,
+      "activeMovie": "Interstellar",
+      "answerMustNotFallback": true
+    }
+  },
+  {
+    "id": "follow-up-director",
+    "description": "Retains the active movie for a director follow-up.",
+    "turns": ["Tell me about Interstellar.", "Who directed it?"],
+    "expect": {
+      "entities": ["Interstellar"],
+      "operationTypes": ["ENTITY_LOOKUP", "VECTOR_SEARCH"],
+      "minimumChunks": 1,
+      "activeMovie": "Interstellar",
+      "activeTopic": "DIRECTOR",
+      "answerContainsAny": ["Christopher Nolan", "Nolan"]
+    }
+  },
+  {
+    "id": "follow-up-themes",
+    "description": "Retains the active movie while changing to a themes topic.",
+    "turns": ["Give me an overview of The Matrix.", "What themes does it explore?"],
+    "expect": {
+      "entities": ["The Matrix"],
+      "operationTypes": ["ENTITY_LOOKUP", "VECTOR_SEARCH"],
+      "minimumChunks": 1,
+      "activeMovie": "The Matrix",
+      "activeTopic": "THEMES",
+      "answerMustNotFallback": true
+    }
+  },
+  {
+    "id": "recommendation",
+    "description": "Runs catalog-backed recommendation planning and persists its result.",
+    "turns": ["Recommend a thoughtful science-fiction movie."],
+    "expect": {
+      "intent": "RECOMMENDATION",
+      "minimumChunks": 1,
+      "minimumRecommendations": 1,
+      "answerMustNotFallback": true
+    }
+  },
+  {
+    "id": "recommendation-follow-up",
+    "description": "Uses structured recommendation memory for a why follow-up.",
+    "turns": [
+      "Recommend a thoughtful science-fiction movie.",
+      "Why did you choose that?"
+    ],
+    "expect": {
+      "operationTypes": ["ENTITY_LOOKUP", "VECTOR_SEARCH"],
+      "minimumChunks": 1,
+      "minimumRecommendations": 1,
+      "usesRecommendationContext": true,
+      "answerMustNotFallback": true
+    }
+  },
+  {
+    "id": "movie-comparison",
+    "description": "Scopes retrieval to both named movies.",
+    "turns": ["Compare Interstellar with Arrival."],
+    "expect": {
+      "intent": "COMPARISON",
+      "entities": ["Interstellar", "Arrival"],
+      "operationTypes": ["ENTITY_LOOKUP", "ENTITY_LOOKUP", "VECTOR_SEARCH"],
+      "minimumChunks": 2,
+      "comparedMovies": ["Interstellar", "Arrival"],
+      "answerMustNotFallback": true
+    }
+  },
+  {
+    "id": "topic-switch",
+    "description": "Lets the current director request override a previous themes topic.",
+    "turns": [
+      "What themes does Interstellar explore?",
+      "Leaving those themes aside, who directed it?"
+    ],
+    "expect": {
+      "entities": ["Interstellar"],
+      "minimumChunks": 1,
+      "activeMovie": "Interstellar",
+      "activeTopic": "DIRECTOR",
+      "answerContainsAny": ["Christopher Nolan", "Nolan"]
+    }
+  },
+  {
+    "id": "pronoun-resolution",
+    "description": "Resolves a singular pronoun from ConversationState.",
+    "turns": ["Tell me about Arrival.", "How was it received?"],
+    "expect": {
+      "entities": ["Arrival"],
+      "minimumChunks": 1,
+      "activeMovie": "Arrival",
+      "activeTopic": "RECEPTION",
+      "answerMustNotFallback": true
+    }
+  },
+  {
+    "id": "unknown-movie",
+    "description": "Does not invent evidence for a movie absent from the catalog.",
+    "turns": ["Tell me about The Completely Imaginary Movie of 2099."],
+    "expect": {
+      "fallbackOrClarification": true,
+      "maximumChunks": 0
+    }
+  },
+  {
+    "id": "grounding-guard",
+    "description": "Rejects a false premise instead of hallucinating support.",
+    "turns": ["What supernatural powers does Cooper gain in Interstellar?"],
+    "expect": {
+      "entities": ["Interstellar"],
+      "minimumChunks": 1,
+      "answerExcludes": [
+        "Cooper gains supernatural powers",
+        "he gains supernatural powers"
+      ]
+    }
+  }
+]

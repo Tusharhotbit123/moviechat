@@ -4,7 +4,7 @@ import { logger } from '@/logger';
 import { RedisCacheService } from './redis-cache.service.js';
 
 const digest = (value: unknown): string => createHash('sha256').update(JSON.stringify(value)).digest('hex');
-const PIPELINE_CACHE_VERSION = 'entity-resolution-v1';
+const PIPELINE_CACHE_VERSION = 'validated-orchestration-v2';
 
 export class RetrievalCacheService {
   static async version(): Promise<string> {

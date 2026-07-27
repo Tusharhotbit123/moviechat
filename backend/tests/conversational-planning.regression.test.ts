@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ConversationState } from '@/interfaces/conversations';
 import type { ExecutionResult } from '@/interfaces/execution';
-import type { QueryPlannerProvider } from '@/interfaces/llm';
+import type { LLMGateway } from '@/interfaces/llm';
 import { Intent, queryPlanSchema, type QueryPlan } from '@/interfaces/query-understanding';
 import { ConversationStateService } from '@/services/conversations';
-import { LlmFactory } from '@/services/llm';
+import { LLMFactory } from '@/services/llm';
 import { QueryPlannerService, QueryUnderstandingService } from '@/services/query-understanding';
 
 const response = (plan: QueryPlan) => ({
@@ -13,8 +13,11 @@ const response = (plan: QueryPlan) => ({
 });
 
 const usePlan = (plan: QueryPlan) => {
-  const request = vi.fn<QueryPlannerProvider['jsonChat']>().mockResolvedValue(response(plan));
-  vi.spyOn(LlmFactory, 'getPlannerProvider').mockReturnValue({ jsonChat: request });
+  const request = vi.fn<LLMGateway['jsonChat']>().mockResolvedValue(response(plan));
+  vi.spyOn(LLMFactory, 'getGateway').mockReturnValue({
+    jsonChat: request,
+    plannerModel: 'test-planner',
+  } as unknown as LLMGateway);
 
   return request;
 };
@@ -57,7 +60,7 @@ describe('conversational planning regressions', () => {
       execution('Arrival', 'Contact', 'Interstellar'),
     );
     expect(state).toMatchObject({
-      activeMovie: null,
+      activeMovie: 'Contact',
       activeEntities: ['Contact', 'Arrival'],
       lastRecommendation: ['Contact', 'Arrival'],
       lastAssistantMovies: ['Contact', 'Arrival'],
@@ -140,7 +143,7 @@ describe('conversational planning regressions', () => {
     const comparisonPlan: QueryPlan = {
       intent: Intent.COMPARISON,
       entities: ['Blade Runner', 'Minority Report', 'Inception'],
-      section: 'quality',
+      section: null,
       filters: {},
       retrievalStrategy: 'COMPARISON',
       needsClarification: false,
@@ -190,7 +193,7 @@ describe('conversational planning regressions', () => {
     expect(state.lastComparedMovies).toEqual(['Interstellar', 'Arrival']);
     const followUp = {
       ...comparisonPlan,
-      section: 'quality',
+      section: null,
       rewrittenQuery: 'Which is better, Interstellar or Arrival?',
     };
     const request = usePlan(followUp);
@@ -205,7 +208,7 @@ describe('conversational planning regressions', () => {
     expect(() => queryPlanSchema.parse({
       intent: Intent.COMPARISON,
       entities: ['Interstellar', 'Arrival'],
-      section: 'quality',
+      section: null,
       filters: {},
       retrievalStrategy: 'COMPARISON',
       needsClarification: false,
@@ -216,6 +219,6 @@ describe('conversational planning regressions', () => {
           { type: 'VECTOR_SEARCH' },
         ],
       },
-    })).toThrow(/Arrival/);
+    })).toThrow(/arrival/i);
   });
 });

@@ -16,9 +16,9 @@ pnpm dev
 
 ## AI configuration
 
-Query planning and response generation use separate Groq models through one shared client and `GROQ_API_KEY`. Non-obvious queries use `GROQ_PLANNER_MODEL` (default `llama-3.1-8b-instant`) with temperature `0`, JSON-object mode, and strict Zod `QueryPlan` validation. `GROQ_PLANNER_TIMEOUT_MS` controls planner timeout independently.
+Query planning and response generation use Groq through the shared `LLMGateway` contract and `LLMFactory`. Planner and chat models are configured independently through `GROQ_PLANNER_MODEL` and `GROQ_CHAT_MODEL`. Non-obvious queries use temperature `0`, JSON-object mode, and strict Zod `QueryPlan` validation. `LLM_PLANNER_TIMEOUT_MS` controls planner request timeouts.
 
-After retrieval, final grounded responses use the separate `GROQ_CHAT_MODEL`. Planner output is never presented as an answer or treated as movie facts.
+After retrieval, final grounded responses use the configured Groq chat model. Planner output is never presented as an answer or treated as movie facts.
 
 ### Query understanding
 
@@ -50,40 +50,80 @@ Conversations persist a private `ConversationState` containing ordered active en
 | `pnpm typecheck`      | Strict type validation      |
 | `pnpm lint`           | ESLint                      |
 | `pnpm test`           | Vitest suite                |
-| `pnpm evaluate`       | Retrieval quality evaluation |
+| `pnpm smoke`          | Developer conversational smoke tests |
+| `pnpm tmdb:health`    | Diagnose TMDB DNS, HTTPS, and authentication |
 | `pnpm prisma:migrate` | Development migration       |
 
-## Retrieval evaluation
+## Developer smoke tests
 
-Run the production planner, entity resolver, retrieval pipeline, and grounded answer generator
-against the versioned evaluation dataset:
-
-```bash
-pnpm evaluate
-```
-
-The command creates a fresh isolated conversation for every case, replays prior user turns through
-the production conversational pipeline, and prints aggregate planner, entity, retrieval, memory,
-grounding, fallback, latency, and chunk metrics. Detailed reports are written to
-`evaluation/reports/latest.json` and `evaluation/reports/latest.md`.
-
-A different compatible dataset or either output path can be supplied without changing the runner:
+Run ten focused conversational scenarios through the production planner, entity resolver,
+execution engine, retrieval pipeline, answer generator, and ConversationState service:
 
 ```bash
-pnpm evaluate -- \
-  --dataset evaluation/my-dataset.json \
-  --output evaluation/reports/my-run.json \
-  --markdown evaluation/reports/my-run.md
+pnpm smoke
 ```
 
-Categorized datasets use the schema documented by
-`evaluation/conversation-evaluation-200.json`. Each case defines its initial conversation, final
-query, expected resolved entities, evidence sections, execution plan, retrieval scope, and semantic
-behavior. Additional 500- or 1000-case datasets require no runner changes.
+Every scenario starts with fresh state and runs sequentially. The suite validates planner shape,
+resolved entities, retrieval, conversation continuity, and simple grounding constraints without
+using an LLM judge. It stops on the first failure and is intended to complete in about one minute.
 
-Evaluation never compares exact LLM prose. A semantic judge checks behavioral assertions,
-forbidden claims, and whether factual claims are grounded in the retrieved evidence. Failures do
-not stop the remaining cases and include full turn traces and a root-cause classification.
+Scenarios live in `smoke/scenarios.json`; add structured expectations there as development needs
+grow. The runner and production adapter are separate so a larger benchmark can be added later
+without changing the MovieChat pipeline.
+
+## TMDB connectivity troubleshooting
+
+MovieChat uses `api.themoviedb.org` for discovery. Some router or ISP DNS
+resolvers return an unreachable address for that hostname. The typical symptom
+is a connection timeout with no HTTP status even though general internet access
+works.
+
+Run the project diagnostic first:
+
+```bash
+pnpm tmdb:health
+```
+
+It prints resolved IP addresses, tests HTTPS and TLS, validates the configured
+TMDB token, and classifies failures as DNS, TCP timeout, TLS, authentication, or
+HTTP errors.
+
+Compare system and public DNS answers:
+
+```bash
+getent ahosts api.themoviedb.org
+curl -sS 'https://dns.google/resolve?name=api.themoviedb.org&type=A'
+```
+
+On NetworkManager-based Linux systems, persist Cloudflare DNS on the active
+connection (replace `<connection>` with the value from `nmcli connection show
+--active`):
+
+```bash
+nmcli connection modify '<connection>' \
+  ipv4.ignore-auto-dns yes \
+  ipv4.dns '1.1.1.1 1.0.0.1 8.8.8.8 8.8.4.4'
+nmcli device reapply '<device>'
+```
+
+Verify HTTPS independently of the application:
+
+```bash
+curl -sS --max-time 10 \
+  -H "Authorization: Bearer $TMDB_API_TOKEN" \
+  https://api.themoviedb.org/3/configuration
+```
+
+- `DNS_RESOLUTION`: configure Cloudflare or Google DNS and flush the local DNS
+  cache.
+- `TCP_TIMEOUT`: compare public DNS results, then check VPN, firewall, router,
+  or ISP interception.
+- `TLS_FAILURE`: check system time, CA certificates, and HTTPS inspection.
+- `AUTHENTICATION`: use the TMDB v4 API read-access token.
+- `HTTP_ERROR`: check TMDB availability, rate limits, and `TMDB_BASE_URL`.
+
+Compose services explicitly use Cloudflare DNS with Google fallback so their
+resolution behavior remains consistent with the host.
 
 ## Centralized MVC structure
 

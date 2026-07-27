@@ -46,6 +46,28 @@ describe('ConversationStateService', () => {
     expect(state.activeEntities[0]).toBe('The Matrix');
   });
 
+  it('uses the first ordered recommendation as the singular active reference', () => {
+    const state = ConversationStateService.updateAfterResponse(
+      ConversationStateService.empty(),
+      plan(null, ''),
+      'I recommend Arrival first, with Contact as another option.',
+      {
+        structuredData: {
+          movies: [
+            { id: 'arrival', title: 'Arrival' },
+            { id: 'contact', title: 'Contact' },
+          ],
+        },
+        documents: [],
+        metadata: {},
+      },
+    );
+
+    expect(state.activeMovie).toBe('Arrival');
+    expect(state.lastRecommendation).toEqual(['Arrival', 'Contact']);
+    expect(state.lastAssistantMovies).toEqual(['Arrival', 'Contact']);
+  });
+
   it('uses actual evidence sections after a successful follow-up response', () => {
     const endingPlan = plan('ending');
     const state = ConversationStateService.updateAfterResponse(
@@ -183,6 +205,67 @@ describe('ConversationStateService', () => {
       lastRecommendation: [],
       lastAssistantMovies: [],
       lastComparedMovies: [],
+    });
+  });
+
+  it('expires a recommendation after unrelated turns and clears the latest assistant list', () => {
+    const recommendation = ConversationStateService.updateAfterResponse(
+      ConversationStateService.empty(),
+      plan(null, ''),
+      'I recommend The Matrix.',
+      {
+        structuredData: { movies: [{ id: 'matrix', title: 'The Matrix' }] },
+        documents: [],
+        metadata: {},
+      },
+    );
+    const unrelated = ConversationStateService.updateAfterResponse(
+      recommendation,
+      plan('themes', 'Arrival'),
+      'Its themes concern communication.',
+      {
+        structuredData: { movies: [{ id: 'arrival', title: 'Arrival' }] },
+        documents: [],
+        metadata: {},
+      },
+    );
+
+    expect(unrelated.lastRecommendation).toEqual([]);
+    expect(unrelated.lastRecommendationTurn).toBeNull();
+    expect(unrelated.lastAssistantMovies).toEqual([]);
+  });
+
+  it('preserves ambiguous entity candidates as pending clarification', () => {
+    const state = ConversationStateService.updateAfterEntityFailure(
+      ConversationStateService.empty(),
+      plan('plot', 'Batman'),
+      {
+        structuredData: {
+          entityResolutions: [{
+            requestedEntity: 'Batman',
+            resolved: false,
+            needsClarification: true,
+            candidates: [{
+              movieId: 'begins',
+              title: 'Batman Begins',
+              confidence: 0.91,
+              strategy: 'PREFIX_MATCH',
+            }],
+          }],
+        },
+        documents: [],
+        metadata: { entityResolutionStatus: 'NEEDS_CLARIFICATION' },
+      },
+    );
+
+    expect(state.pendingClarification).toEqual({
+      entity: 'Batman',
+      candidates: [{
+        movieId: 'begins',
+        title: 'Batman Begins',
+        confidence: 0.91,
+        strategy: 'PREFIX_MATCH',
+      }],
     });
   });
 });

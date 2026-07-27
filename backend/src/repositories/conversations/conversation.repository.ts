@@ -2,6 +2,8 @@ import type { MessageRole, Prisma } from '@prisma/client';
 import { prisma } from '@/config';
 
 export class ConversationRepository {
+
+  
   static create(userId: string, title: string) {
     return prisma.conversation.create({ data: { userId, title } });
   }

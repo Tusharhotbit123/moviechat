@@ -23,4 +23,16 @@ export interface ConversationState {
   lastAssistantMovies: string[];
   lastComparedMovies: string[];
   lastQueryPlan: QueryPlan | null;
+  turnIndex: number;
+  lastRecommendationTurn: number | null;
+  lastComparisonTurn: number | null;
+  pendingClarification: {
+    entity: string;
+    candidates: Array<{
+      movieId: string;
+      title: string;
+      confidence: number;
+      strategy: string;
+    }>;
+  } | null;
 }
