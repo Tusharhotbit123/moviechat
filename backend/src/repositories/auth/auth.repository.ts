@@ -1,6 +1,14 @@
 import type { Prisma } from '@prisma/client';
 import { prisma } from '@/config';
 
+const refreshTokenAlreadyUsed = (): Error =>
+  Object.assign(new Error('Refresh token was already rotated'), {
+    name: 'RefreshTokenAlreadyUsedError',
+  });
+
+export const isRefreshTokenAlreadyUsedError = (error: unknown): boolean =>
+  error instanceof Error && error.name === 'RefreshTokenAlreadyUsedError';
+
 export class AuthRepository {
   static findUserByEmail(email: string) {
     return prisma.user.findUnique({
@@ -72,11 +80,22 @@ export class AuthRepository {
     return prisma.refreshToken.create({ data });
   }
 
+  static revokeActiveRefreshTokens(sessionId: string) {
+    return prisma.refreshToken.updateMany({
+      where: { sessionId, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+  }
+
   static findRefreshToken(tokenHash: string) {
     return prisma.refreshToken.findUnique({
       where: { tokenHash },
       include: { session: true, user: true },
     });
+  }
+
+  static findSession(id: string, userId: string) {
+    return prisma.session.findFirst({ where: { id, userId } });
   }
 
   static rotateToken(
@@ -85,13 +104,27 @@ export class AuthRepository {
   ) {
     return prisma.$transaction(async (tx) => {
       const created = await tx.refreshToken.create({ data: replacement });
-      await tx.refreshToken.update({
-        where: { id: oldId },
+      const claimed = await tx.refreshToken.updateMany({
+        where: { id: oldId, usedAt: null, revokedAt: null },
         data: { usedAt: new Date(), replacedById: created.id },
       });
+      if (claimed.count !== 1) throw refreshTokenAlreadyUsed();
 
       return created;
     });
+  }
+
+  static revokeFamilyAndSession(familyId: string, sessionId: string) {
+    return prisma.$transaction([
+      prisma.refreshToken.updateMany({
+        where: { familyId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      }),
+      prisma.session.updateMany({
+        where: { id: sessionId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      }),
+    ]);
   }
 
   static revokeFamily(familyId: string) {

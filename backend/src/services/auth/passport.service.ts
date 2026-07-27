@@ -18,6 +18,9 @@ export const configurePassport = (): typeof passport => {
         try {
           const user = await AuthRepository.findUserById(claims.sub);
           if (!user?.isActive || user.deletedAt) return done(null, false);
+          const session = await AuthRepository.findSession(claims.sid, claims.sub);
+          if (!session || session.revokedAt || session.expiresAt <= new Date())
+            return done(null, false);
           const roles = user.roles.map((r) => r.role.name);
           const permissions = [
             ...new Set(
