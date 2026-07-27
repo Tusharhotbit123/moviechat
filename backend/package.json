@@ -35,6 +35,7 @@
   },
   "dependencies": {
     "@huggingface/transformers": "^4.2.0",
+    "@moviechat/csv-manifest": "file:../packages/csv-manifest",
     "@prisma/client": "^6.11.1",
     "argon2": "^0.43.0",
     "bullmq": "^5.56.3",

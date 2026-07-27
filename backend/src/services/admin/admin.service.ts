@@ -5,6 +5,10 @@ import type {
   LiveSyncDto,
   SchedulerDto,
 } from '@/dto/admin';
+import {
+  decodeUtf8Csv,
+  ManifestValidationError,
+} from '@moviechat/csv-manifest';
 import { BadRequestException, NotFoundException } from '@/exceptions';
 import { queues } from '@/queues';
 import { CsvIngestionService } from '@/services/wikipedia';
@@ -64,8 +68,17 @@ export class AdminService {
   }
 
   static async importCsv(file: Express.Multer.File, mapping: CsvMappingDto) {
-    void mapping;
-    const movies = CsvIngestionService.parse(file.buffer.toString('utf8'));
+    let csv: string;
+    try {
+      csv = decodeUtf8Csv(file.buffer);
+    } catch (error) {
+      if (error instanceof ManifestValidationError)
+        throw new BadRequestException(error.message, {
+          diagnostics: error.diagnostics,
+        });
+      throw error;
+    }
+    const movies = CsvIngestionService.parse(csv, mapping);
     const active = await prisma.job.findFirst({
       where: { queue: 'knowledge-etl', status: { in: ['WAITING', 'ACTIVE', 'PAUSED', 'DELAYED'] } },
       orderBy: { createdAt: 'desc' },
@@ -86,7 +99,7 @@ export class AdminService {
         dbJobId: record.id,
         type: 'csv',
         input: {
-          csv: file.buffer.toString('utf8'),
+          csv,
           fileName: file.originalname,
           mapping,
         },

@@ -1,5 +1,9 @@
 import { Router } from 'express';
 import multer from 'multer';
+import {
+  isAcceptedCsvFile,
+  MAX_CSV_BYTES,
+} from '@moviechat/csv-manifest';
 import { AdminController } from '@/controllers/admin';
 import {
   adminPaginationSchema,
@@ -9,15 +13,17 @@ import {
 import { validate } from '@/middleware';
 import { authenticate, authorize } from '@/middleware/auth';
 import { asyncHandler } from '@/utils';
+import { BadRequestException } from '@/exceptions';
 
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { files: 1 },
+  limits: { files: 1, fileSize: MAX_CSV_BYTES },
   fileFilter: (_req, file, callback) =>
-    callback(
-      null,
-      file.mimetype === 'text/csv' || file.originalname.toLowerCase().endsWith('.csv'),
-    ),
+    isAcceptedCsvFile({ name: file.originalname, type: file.mimetype })
+      ? callback(null, true)
+      : callback(new BadRequestException(
+        'File must have a .csv extension and a supported CSV MIME type',
+      )),
 });
 
 export const adminRoutes = (): Router => {

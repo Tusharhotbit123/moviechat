@@ -18,7 +18,11 @@ export class WikipediaIngestionService {
     event?: (value: IngestionEvent) => Promise<void>,
   ): Promise<string[]> {
     if (!input || typeof input !== 'object' || typeof (input as { csv?: unknown }).csv !== 'string') throw new Error('Wikipedia ingestion requires CSV input');
-    const movies = CsvIngestionService.parse((input as { csv: string }).csv);
+    const manifest = input as {
+      csv: string;
+      mapping?: { title?: string; year?: string; imdbId?: string };
+    };
+    const movies = CsvIngestionService.parse(manifest.csv, manifest.mapping);
     MediaWikiClient.setLogSink(log);
     const ids: string[] = [];
     for (const [index, row] of movies.entries()) {
