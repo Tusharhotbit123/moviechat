@@ -11,7 +11,11 @@ export class ChatController {
     });
     res.flushHeaders();
     const abort = new AbortController();
-    req.on('close', () => abort.abort());
+    // `IncomingMessage.close` can fire after the request body has been fully
+    // consumed, while the SSE response is still being generated. Treat only an
+    // aborted request or a closed response as a client disconnect.
+    req.on('aborted', () => abort.abort());
+    res.on('close', () => abort.abort());
     try {
       for await (const item of ChatService.respond(
         req.user!.id,
