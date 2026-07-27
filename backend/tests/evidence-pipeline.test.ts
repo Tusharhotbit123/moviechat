@@ -41,10 +41,11 @@ describe('advanced evidence pipeline', () => {
       item(),
       item({ text: 'The next plot paragraph.', metadata: { chunkIndex: 1 }, provenance: { ...item().provenance, chunkId: 'chunk-2' } }),
       item({ text: 'x'.repeat(500), movieId: 'movie-2', provenance: { ...item().provenance, documentId: 'document-2', chunkId: 'chunk-3' } }),
-    ], 200);
+    ], 300);
 
     expect(context.documents).toHaveLength(1);
     expect(context.documents[0]?.content).toContain('next plot paragraph');
-    expect(context.characterCount).toBeLessThanOrEqual(200);
+    expect(context.characterCount).toBe(context.context.length);
+    expect(context.characterCount).toBeLessThanOrEqual(300);
   });
 });

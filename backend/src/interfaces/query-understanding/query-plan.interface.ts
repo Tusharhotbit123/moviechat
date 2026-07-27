@@ -43,6 +43,7 @@ export const operationSchema = z.discriminatedUnion('type', [
   z
     .object({
       type: z.literal('METADATA_FILTER'),
+      title: metadataTextSchema.optional(),
       genre: metadataTextSchema.optional(),
       language: metadataTextSchema.optional(),
       year: metadataNumberSchema.optional(),

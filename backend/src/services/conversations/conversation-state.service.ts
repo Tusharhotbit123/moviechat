@@ -8,6 +8,7 @@ import {
   type EvidenceSection,
 } from '@/interfaces/conversations';
 import { Intent, queryPlanSchema, type QueryPlan } from '@/interfaces/query-understanding';
+import type { StructuredGeneration } from '@/interfaces/pipeline';
 
 const stateSchema = z.object({
   activeEntities: z.array(z.string()).default([]),
@@ -100,16 +101,6 @@ const canonicalMovieTitles = (result?: ExecutionResult): string[] => orderedUniq
   ...(result?.documents ?? []).map(({ title }) => title.replace(/\s+\(film\)$/i, '').trim()),
 ]);
 
-const mentionedMovies = (answer: string, candidates: string[]): string[] =>
-  candidates
-    .map((title) => ({
-      title,
-      index: answer.search(new RegExp(`\\b${title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i')),
-    }))
-    .filter(({ index }) => index >= 0)
-    .sort((left, right) => left.index - right.index)
-    .map(({ title }) => title);
-
 const actualEvidenceSections = (result: ExecutionResult | undefined): EvidenceSection[] => {
   const sections = result?.context?.evidence.map(({ section }) => section)
     ?? result?.evidence?.items.map(({ section }) => section)
@@ -122,6 +113,8 @@ const actualEvidenceSections = (result: ExecutionResult | undefined): EvidenceSe
 };
 
 export class ConversationStateService {
+
+
   static empty(): ConversationState {
     return {
       activeEntities: [],
@@ -146,6 +139,7 @@ export class ConversationStateService {
   }
 
   static summarize(state: ConversationState): string {
+
     return JSON.stringify({
       activeEntities: state.activeEntities,
       activeMovie: state.activeMovie,
@@ -167,6 +161,7 @@ export class ConversationStateService {
   }
 
   static updateAfterPlan(state: ConversationState, plan: QueryPlan, result?: ExecutionResult): ConversationState {
+
     const topic = topicFor(plan, state.activeTopic);
     const rows = movieRows(result);
     const planEntities = plan.intent === Intent.GENERAL_CHAT || plan.intent === Intent.CLARIFICATION
@@ -207,29 +202,19 @@ export class ConversationStateService {
     };
   }
 
-  static updateAfterAnswer(state: ConversationState, answer: string, result: ExecutionResult): ConversationState {
-    const candidates = [
-      ...movieRows(result),
-      ...result.documents.map(({ title }) => ({ title: title.replace(/\s+\(film\)$/i, '').trim() })),
-    ];
-    const mentioned = candidates.find(({ title }) => typeof title === 'string' && new RegExp(`\\b${title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(answer));
-    if (!mentioned?.title) return state;
-    const activeMovie = String(mentioned.title);
-
-    return { ...state, activeMovie, activeEntities: orderedUnique([activeMovie, ...state.activeEntities]) };
-  }
-
   static updateAfterResponse(
     state: ConversationState,
     plan: QueryPlan,
     answer: string,
     result?: ExecutionResult,
+    generation?: StructuredGeneration,
   ): ConversationState {
     return ConversationStateService.updateAfterAssistantResponse(
       ConversationStateService.updateAfterExecution(state, plan, result),
       plan,
       answer,
       result,
+      generation,
     );
   }
 
@@ -261,9 +246,33 @@ export class ConversationStateService {
     plan: QueryPlan,
     answer: string,
     result?: ExecutionResult,
+    generation?: StructuredGeneration,
   ): ConversationState {
-    const candidates = canonicalMovieTitles(result);
-    const assistantMovies = mentionedMovies(answer, candidates);
+    const rows = movieRows(result);
+    const titleById = new Map<string, string>();
+
+    for (const row of rows) {
+      const title = typeof row.title === 'string' ? row.title : '';
+      const id = String(row.id ?? row.movieId ?? '');
+      if (id && title) titleById.set(id, title);
+    }
+
+    for (const document of result?.documents ?? []) {
+      const movieId = String((document.metadata as Record<string, unknown>).movieId ?? '');
+      if (movieId && !titleById.has(movieId))
+        titleById.set(movieId, document.title.replace(/\s+\(film\)$/i, '').trim());
+    }
+    const structuredIds = generation
+      ? orderedUnique([...generation.mentionedMovieIds, ...generation.recommendedMovieIds])
+      : [];
+    const assistantMovies = generation
+      ? structuredIds.map((id) => titleById.get(id)).filter((title): title is string => Boolean(title))
+      : [];
+    const recommendedMovies = generation
+      ? generation.recommendedMovieIds
+        .map((id) => titleById.get(id))
+        .filter((title): title is string => Boolean(title))
+      : assistantMovies;
     const isRecommendation = plan.intent === Intent.RECOMMENDATION;
     const activeMovie = plan.intent === Intent.COMPARISON
       ? null
@@ -292,14 +301,14 @@ export class ConversationStateService {
       activeMovie,
       activeEntities: canonicalEntities,
       lastRecommendation: isRecommendation
-        ? assistantMovies
+        ? recommendedMovies
         : recommendationReferenced
           && state.lastRecommendationTurn !== null
           && state.turnIndex - state.lastRecommendationTurn <= 2
           ? state.lastRecommendation : [],
       lastAssistantMovies: assistantMovies,
       lastComparedMovies: plan.intent === Intent.COMPARISON
-        ? orderedUnique([...state.lastComparedMovies, ...candidates])
+        ? orderedUnique([...state.lastComparedMovies, ...canonicalMovieTitles(result)])
         : comparisonReferenced
           && state.lastComparisonTurn !== null
           && state.turnIndex - state.lastComparisonTurn <= 2

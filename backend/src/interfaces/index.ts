@@ -12,3 +12,4 @@ export * from './execution/index.js';
 export * from './evidence/index.js';
 export * from './entity-resolution/index.js';
 export * from './conversations/index.js';
+export * from './pipeline/index.js';

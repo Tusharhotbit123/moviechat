@@ -20,6 +20,7 @@ export interface LLMGateway {
   initialize(): Promise<void>;
   generate(request: LlmGenerateRequest): Promise<string>;
   chat(request: LlmChatRequest): Promise<string>;
+  structuredChat(request: LlmChatRequest): Promise<string>;
   stream(request: LlmChatRequest): AsyncIterable<string>;
   jsonChat(request: {
     messages: ChatMessage[];

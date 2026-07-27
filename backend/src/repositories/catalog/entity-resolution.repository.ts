@@ -10,6 +10,8 @@ const include = {
   aliases: true,
 } as const;
 
+const ENTITY_STOP_WORDS = new Set(['a', 'an', 'and', 'of', 'the']);
+
 export const PostgresEntityResolutionRepository: EntityResolutionRepository = {
   findCandidates: async (entity) => {
     const tokens = entity
@@ -17,7 +19,9 @@ export const PostgresEntityResolutionRepository: EntityResolutionRepository = {
       .replace(/[^\p{L}\p{N}]+/gu, ' ')
       .trim()
       .split(/\s+/)
-      .filter((token) => token.length > 1);
+      .filter(
+        (token) => token.length > 1 && !ENTITY_STOP_WORDS.has(token),
+      );
     const tokenConditions = tokens.slice(0, 6).flatMap((token) => [
       { title: { contains: token, mode: 'insensitive' as const } },
       { originalTitle: { contains: token, mode: 'insensitive' as const } },

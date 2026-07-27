@@ -13,3 +13,4 @@ export * from './rag/index.js';
 export * from './search/index.js';
 export * from './users/index.js';
 export * from './admin/index.js';
+export * from './pipeline/index.js';

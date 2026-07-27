@@ -60,7 +60,8 @@ const RULES: Rule[] = [
   {
     intent: Intent.DISCOVERY,
     confidence: 0.95,
-    pattern: /\b(?:list|show|give\s+me|which)\b.*\b(?:movies?|films?|titles?)\b/i,
+    pattern:
+      /^\s*(?:list|show|give\s+me)\s+(?:all|every|the\s+(?:complete|entire))\s+(?:movies?|films?|titles?)\s*[?.!]*$/i,
     strategy: 'CATALOG',
   },
   {

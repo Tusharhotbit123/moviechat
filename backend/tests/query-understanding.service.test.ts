@@ -265,6 +265,12 @@ describe('HeuristicRouterService', () => {
     });
   });
 
+  it('defers a franchise-constrained list to the planner instead of scanning the full catalog', () => {
+    expect(
+      HeuristicRouterService.route('List all the Lord of the Rings movies'),
+    ).toBeNull();
+  });
+
   it('builds structured filter and count operations without vector search', () => {
     const plan = HeuristicRouterService.route('How many Nolan movies are there?');
 

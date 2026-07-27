@@ -2,6 +2,7 @@ import { NotFoundException } from '@/exceptions';
 import type { Prisma } from '@prisma/client';
 import { ConversationRepository } from '@/repositories/conversations';
 import { ConversationStateService } from '@/services/conversations';
+import { ConversationTurnCoordinator } from '@/services/conversations';
 import { TurnOrchestrator } from './turn-orchestrator.service.js';
 
 export class ConversationManagerService {
@@ -12,13 +13,14 @@ export class ConversationManagerService {
     conversationId: string,
     query: string,
   ): AsyncIterable<{ event: string; data: unknown }> {
+    const releaseTurn = await ConversationTurnCoordinator.acquire(conversationId);
+    try {
     const startedAt = performance.now();
     const conversation = await ConversationRepository.findOwned(conversationId, userId);
 
     if (!conversation) throw new NotFoundException('Conversation not found');
-    const conversationState = ConversationStateService.hydrate(
-      await ConversationRepository.getState(conversationId),
-    );
+    const stateSnapshot = await ConversationRepository.getStateSnapshot(conversationId);
+    const conversationState = ConversationStateService.hydrate(stateSnapshot.data);
 
     await ConversationRepository.addMessage(conversationId, 'USER', query);
     yield { event: 'status', data: { stage: 'classifying' } };
@@ -26,7 +28,7 @@ export class ConversationManagerService {
     const result = await TurnOrchestrator.run({
       query,
       state: conversationState,
-      history: conversation.messages.slice(-12).map(({ role, content }) => ({
+      history: [...conversation.messages].reverse().slice(-12).map(({ role, content }) => ({
         role: role.toLowerCase(),
         content,
       })),
@@ -47,15 +49,12 @@ export class ConversationManagerService {
     }
     yield { event: 'token', data: { token: result.answer } };
 
-    await ConversationRepository.saveState(
-      conversationId,
-      result.stateAfter as unknown as Prisma.InputJsonValue,
-    );
     const latencyMs = Math.round(performance.now() - startedAt);
     
-    const stored = await ConversationRepository.addMessage(
+    const stored = await ConversationRepository.commitAssistantTurn(
       conversationId,
-      'ASSISTANT',
+      stateSnapshot.updatedAt,
+      result.stateAfter as unknown as Prisma.InputJsonValue,
       result.answer,
       {
         model: result.status === 'SUCCESS'
@@ -70,6 +69,7 @@ export class ConversationManagerService {
         metadata: {
           outcome: result.status,
           latencyMs,
+          ...(result.error ? { generationError: result.error } : {}),
           ...(result.plan ? { queryPlan: result.plan } : {}),
           ...(result.execution ? result.execution.metadata : {}),
         } as Prisma.InputJsonValue,
@@ -77,6 +77,9 @@ export class ConversationManagerService {
     );
 
     yield { event: 'done', data: { messageId: stored.id, latencyMs } };
+    } finally {
+      await releaseTurn();
+    }
   }
 }
 

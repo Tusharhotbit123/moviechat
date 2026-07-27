@@ -39,24 +39,29 @@ describe('chat intent routing', () => {
       messages: [],
     } as never);
     vi.spyOn(ConversationRepository, 'addMessage').mockResolvedValue({ id: 'message-id' } as never);
-    vi.spyOn(ConversationRepository, 'getState').mockResolvedValue(null);
+    vi.spyOn(ConversationRepository, 'getStateSnapshot').mockResolvedValue({
+      data: null,
+      updatedAt: null,
+    });
 
-    return vi.spyOn(ConversationRepository, 'saveState').mockResolvedValue({} as never);
+    return vi.spyOn(ConversationRepository, 'commitAssistantTurn')
+      .mockResolvedValue({ id: 'message-id' } as never);
   };
 
   it('bypasses retrieval for greetings and uses the general prompt branch', async () => {
     const saveState = arrangeConversation();
-    const retrieval = vi.spyOn(ExecutionEngine, 'execute');
-    vi.spyOn(LlmChatService, 'stream').mockImplementation(async function* (messages) {
+    const retrieval = vi.spyOn(ExecutionEngine, 'executeGraph');
+    vi.spyOn(LlmChatService, 'structured').mockImplementation(async (messages) => {
       expect(messages[0]?.content).toContain('Respond warmly and briefly');
-      yield 'Hello!';
+
+      return '{"answer":"Hello!","mentionedMovieIds":[],"recommendedMovieIds":[],"citations":[],"confidence":1}';
     });
 
     const events = await collect('Hi, how are you?');
 
     expect(retrieval).not.toHaveBeenCalled();
     expect(saveState).toHaveBeenCalledOnce();
-    const savedState = saveState.mock.calls[0]?.[1] as Record<string, unknown>;
+    const savedState = saveState.mock.calls[0]?.[2] as Record<string, unknown>;
     const lastQueryPlan = savedState.lastQueryPlan as Record<string, unknown>;
     expect(savedState).toMatchObject({
       activeEntities: [],
@@ -75,12 +80,12 @@ describe('chat intent routing', () => {
   it('invokes retrieval before grounded generation for movie questions', async () => {
     arrangeConversation();
     planAs(Intent.MOVIE_FACT);
-    const retrieval = vi.spyOn(ExecutionEngine, 'execute').mockResolvedValue({
+    const retrieval = vi.spyOn(ExecutionEngine, 'executeGraph').mockResolvedValue({
       documents: [],
       structuredData: {},
       metadata: {},
     });
-    const generation = vi.spyOn(LlmChatService, 'stream');
+    const generation = vi.spyOn(LlmChatService, 'structured');
 
     const events = await collect('Who directed Arrival?');
 

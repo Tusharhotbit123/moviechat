@@ -38,6 +38,24 @@ describe('EntityResolverService', () => {
     expect(result.candidates).toHaveLength(2);
   });
 
+  it('requires clarification for a franchise name shared by multiple titled films', async () => {
+    const result = await EntityResolverService.resolve(
+      'Lord of the Rings',
+      repository(
+        movie('1', 'The Lord of the Rings: The Fellowship of the Ring'),
+        movie('2', 'The Lord of the Rings: The Two Towers'),
+        movie('3', 'The Lord of the Rings: The Return of the King'),
+      ),
+    );
+
+    expect(result).toMatchObject({
+      resolved: false,
+      needsClarification: true,
+      strategy: 'TOKEN_SIMILARITY',
+    });
+    expect(result.candidates).toHaveLength(3);
+  });
+
   it('returns an unresolved result when there are no candidates', async () => {
     await expect(EntityResolverService.resolve('Unknown Film', repository())).resolves.toEqual({ resolved: false, needsClarification: false, confidence: 0, strategy: null, candidates: [] });
   });

@@ -48,6 +48,7 @@ const numberFilter = (value: number | { gt?: number | undefined; gte?: number | 
 
 const whereFor = (filters: CatalogFilters = {}): Prisma.MovieWhereInput => {
   const where: Prisma.MovieWhereInput = {};
+  if (filters.title !== undefined) where.title = textFilter(filters.title);
   if (filters.year !== undefined) where.releaseYear = numberFilter(filters.year);
   if (filters.runtime !== undefined) where.runtimeMinutes = numberFilter(filters.runtime);
   if (filters.language !== undefined) where.language = textFilter(filters.language);

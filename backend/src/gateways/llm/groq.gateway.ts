@@ -40,6 +40,26 @@ export const GroqGateway: LLMGateway = {
     }
   },
 
+  structuredChat: async ({ messages, temperature = 0, maxTokens }: LlmChatRequest) => {
+    try {
+      const result = await getClient().chat.completions.create({
+        model,
+        messages,
+        temperature,
+        response_format: { type: 'json_object' },
+        ...(maxTokens ? { max_tokens: maxTokens } : {}),
+      });
+
+      return result.choices[0]?.message.content?.trim() ?? '';
+    } catch (error) {
+      throw new InternalServerException(
+        `Groq structured request failed: ${
+          error instanceof Error ? error.message : 'unknown provider error'
+        }`,
+      );
+    }
+  },
+
   stream: async function* ({ messages, temperature = 0.3, maxTokens }: LlmChatRequest) {
     try {
       const output = await getClient().chat.completions.create({

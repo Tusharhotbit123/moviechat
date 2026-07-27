@@ -21,6 +21,12 @@ describe('ConversationStateService', () => {
     const recommendationPlan = plan(null, '');
     const state = ConversationStateService.updateAfterResponse(planned, recommendationPlan, 'I recommend The Matrix.', {
       structuredData: { movies: [{ id: 'matrix', title: 'The Matrix' }, { id: 'arrival', title: 'Arrival' }] }, documents: [], metadata: {},
+    }, {
+      answer: 'I recommend The Matrix.',
+      mentionedMovieIds: ['matrix'],
+      recommendedMovieIds: ['matrix'],
+      citations: [],
+      confidence: 1,
     });
 
     expect(state).toMatchObject({
@@ -36,8 +42,14 @@ describe('ConversationStateService', () => {
   it('activates a recommendation selected from vector evidence', () => {
     const state = ConversationStateService.updateAfterResponse(ConversationStateService.empty(), plan(null, ''), 'For a thoughtful sci-fi film, I recommend The Matrix.', {
       structuredData: {},
-      documents: [{ id: 'chunk', documentId: 'document', title: 'The Matrix (film)', content: 'Evidence', sourceUri: 'wikipedia:test', score: 0.8, metadata: {} }],
+      documents: [{ id: 'chunk', documentId: 'document', title: 'The Matrix (film)', content: 'Evidence', sourceUri: 'wikipedia:test', score: 0.8, metadata: { movieId: 'matrix' } }],
       metadata: {},
+    }, {
+      answer: 'For a thoughtful sci-fi film, I recommend The Matrix.',
+      mentionedMovieIds: ['matrix'],
+      recommendedMovieIds: ['matrix'],
+      citations: ['chunk'],
+      confidence: 1,
     });
 
     expect(state.activeMovie).toBe('The Matrix');
@@ -60,6 +72,13 @@ describe('ConversationStateService', () => {
         },
         documents: [],
         metadata: {},
+      },
+      {
+        answer: 'I recommend Arrival first, with Contact as another option.',
+        mentionedMovieIds: ['arrival', 'contact'],
+        recommendedMovieIds: ['arrival', 'contact'],
+        citations: [],
+        confidence: 1,
       },
     );
 

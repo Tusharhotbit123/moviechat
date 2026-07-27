@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Intent, type QueryPlan } from '@/interfaces/query-understanding';
-import { TurnOrchestrator } from '@/services/chat';
+import { GENERATION_FAILURE_RESPONSE, TurnOrchestrator } from '@/services/chat';
 import { ConversationStateService } from '@/services/conversations';
 import { ExecutionEngine } from '@/services/execution';
 import { QueryUnderstandingService } from '@/services/query-understanding';
@@ -73,7 +73,7 @@ describe('TurnOrchestrator', () => {
     vi.spyOn(QueryUnderstandingService, 'understand').mockRejectedValue(
       new Error('planner unavailable'),
     );
-    const execute = vi.spyOn(ExecutionEngine, 'execute');
+    const execute = vi.spyOn(ExecutionEngine, 'executeGraph');
 
     const result = await TurnOrchestrator.run(input());
 
@@ -85,7 +85,7 @@ describe('TurnOrchestrator', () => {
 
   it('maps aggregate entity failure to NO_ENTITY_MATCH and updates state once', async () => {
     vi.spyOn(QueryUnderstandingService, 'understand').mockResolvedValue(moviePlan);
-    vi.spyOn(ExecutionEngine, 'execute').mockResolvedValue({
+    vi.spyOn(ExecutionEngine, 'executeGraph').mockResolvedValue({
       structuredData: {
         movies: [],
         entityResolutions: [{
@@ -110,7 +110,7 @@ describe('TurnOrchestrator', () => {
 
   it('does not call generation when retrieval has insufficient evidence', async () => {
     vi.spyOn(QueryUnderstandingService, 'understand').mockResolvedValue(moviePlan);
-    vi.spyOn(ExecutionEngine, 'execute').mockResolvedValue({
+    vi.spyOn(ExecutionEngine, 'executeGraph').mockResolvedValue({
       structuredData: {
         movies: [{ id: 'interstellar', title: 'Interstellar' }],
       },
@@ -129,7 +129,7 @@ describe('TurnOrchestrator', () => {
 
   it('persists deterministic movie state after a successful movie fact response', async () => {
     vi.spyOn(QueryUnderstandingService, 'understand').mockResolvedValue(moviePlan);
-    vi.spyOn(ExecutionEngine, 'execute').mockResolvedValue(successfulExecution());
+    vi.spyOn(ExecutionEngine, 'executeGraph').mockResolvedValue(successfulExecution());
 
     const result = await TurnOrchestrator.run(input(), {
       generate: async () => 'Interstellar is a Christopher Nolan science-fiction film.',
@@ -147,7 +147,7 @@ describe('TurnOrchestrator', () => {
 
   it('preserves deterministic movie state when answer generation fails', async () => {
     vi.spyOn(QueryUnderstandingService, 'understand').mockResolvedValue(moviePlan);
-    vi.spyOn(ExecutionEngine, 'execute').mockResolvedValue(successfulExecution());
+    vi.spyOn(ExecutionEngine, 'executeGraph').mockResolvedValue(successfulExecution());
 
     const result = await TurnOrchestrator.run(input(), {
       generate: async () => {
@@ -156,6 +156,8 @@ describe('TurnOrchestrator', () => {
     });
 
     expect(result.status).toBe('GENERATION_FAILURE');
+    expect(result.answer).toBe(GENERATION_FAILURE_RESPONSE);
+    expect(result.error).toBe('provider timeout');
     expect(result.stateAfter).toMatchObject({
       activeMovie: 'Interstellar',
       activeEntities: ['Interstellar'],
@@ -183,7 +185,7 @@ describe('TurnOrchestrator', () => {
     };
     vi.spyOn(QueryUnderstandingService, 'understand')
       .mockResolvedValue(recommendationPlan);
-    vi.spyOn(ExecutionEngine, 'execute').mockResolvedValue(successfulExecution());
+    vi.spyOn(ExecutionEngine, 'executeGraph').mockResolvedValue(successfulExecution());
 
     const result = await TurnOrchestrator.run(
       { ...input(), state },
@@ -195,6 +197,8 @@ describe('TurnOrchestrator', () => {
     );
 
     expect(result.status).toBe('GENERATION_FAILURE');
+    expect(result.answer).toBe(GENERATION_FAILURE_RESPONSE);
+    expect(result.error).toBe('rate limited');
     expect(result.stateAfter.activeMovie).toBe('Interstellar');
     expect(result.stateAfter.lastRecommendation).toEqual(['Arrival']);
     expect(result.stateAfter.lastAssistantMovies).toEqual([]);
@@ -202,7 +206,7 @@ describe('TurnOrchestrator', () => {
 
   it('does not commit deterministic state when retrieval fails', async () => {
     vi.spyOn(QueryUnderstandingService, 'understand').mockResolvedValue(moviePlan);
-    vi.spyOn(ExecutionEngine, 'execute').mockRejectedValue(
+    vi.spyOn(ExecutionEngine, 'executeGraph').mockRejectedValue(
       new Error('vector store unavailable'),
     );
     const initial = input();

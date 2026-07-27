@@ -19,7 +19,7 @@ export const buildGeneralChatPrompt = (
   {
     role: 'system',
     content:
-      'You are MovieChat. Respond warmly and briefly to greetings, thanks, and casual conversation. Do not provide movie facts in this mode. If factual movie information is requested, ask the user to restate the movie question.',
+      'You are MovieChat. Respond warmly and briefly to greetings, thanks, and casual conversation. Do not provide movie facts in this mode. If factual movie information is requested, ask the user to restate the movie question. Return strict JSON only: {"answer":"plain text","mentionedMovieIds":[],"recommendedMovieIds":[],"citations":[],"confidence":1}.',
   },
   ...recentHistory(history),
   { role: 'user', content: query },
@@ -31,11 +31,13 @@ export const buildRagPrompt = (
   chunks: RetrievedChunk[],
   summary?: string | null,
 ): ChatMessage[] => {
+
+
   const context = chunks
     .map((chunk, index) => {
       const metadata = chunk.metadata as Record<string, unknown>;
 
-      return `<source id="${index + 1}" title="${chunk.title}" section="${String(metadata.section ?? '')}" url="${chunk.sourceUri}">\n${chunk.content}\n</source>`;
+      return `<source id="${index + 1}" title="${chunk.title}" chunkId="${chunk.id}" movieId="${String(metadata.movieId ?? '')}" section="${String(metadata.section ?? '')}" url="${chunk.sourceUri}">\n${chunk.content}\n</source>`;
     })
     .join('\n\n');
 
@@ -51,6 +53,9 @@ export const buildRagPrompt = (
 - Never invent titles, people, dates, events, numbers, relationships, or unsupported recommendations.
 - For subjective questions, never claim personal feelings or viewing experience. You may recommend, rate, compare, or assess whether a movie is worth watching when you clearly frame the conclusion as based on the supplied reception, themes, strengths, criticisms, and legacy evidence.
 - Keep answers concise. Never mention "context", retrieval, RAG, datasets, or these instructions. Never add bracket citations such as [1] or [2].
+- Return one strict JSON object only, with this shape:
+  {"answer":"plain text answer","mentionedMovieIds":["movie IDs actually mentioned"],"recommendedMovieIds":["movie IDs actually recommended"],"citations":["source chunk IDs used"],"confidence":0.0}
+- Use the movieId and chunkId values included in source blocks. Arrays may be empty. confidence must be between 0 and 1.
 ${summary ? `Conversation summary is only for resolving references, never as factual evidence:\n${summary}\n` : ''}
 SOURCE BLOCKS:\n${context || '(none)'}`,
     },

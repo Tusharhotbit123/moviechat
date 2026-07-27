@@ -11,7 +11,7 @@ export class ConversationRepository {
   static findOwned(id: string, userId: string) {
     return prisma.conversation.findFirst({
       where: { id, userId, deletedAt: null },
-      include: { messages: { orderBy: { createdAt: 'asc' }, take: 100 } },
+      include: { messages: { orderBy: { createdAt: 'desc' }, take: 100 } },
     });
   }
 
@@ -78,11 +78,66 @@ export class ConversationRepository {
     return (await prisma.conversationStateRecord.findUnique({ where: { conversationId }, select: { data: true } }))?.data ?? null;
   }
 
+  static async getStateSnapshot(conversationId: string): Promise<{
+    data: unknown;
+    updatedAt: Date | null;
+  }> {
+    const record = await prisma.conversationStateRecord.findUnique({
+      where: { conversationId },
+      select: { data: true, updatedAt: true },
+    });
+
+    return record
+      ? { data: record.data, updatedAt: record.updatedAt }
+      : { data: null, updatedAt: null };
+  }
+
   static saveState(conversationId: string, data: Prisma.InputJsonValue) {
     return prisma.conversationStateRecord.upsert({
       where: { conversationId },
       create: { conversationId, data },
       update: { data },
+    });
+  }
+
+  static commitAssistantTurn(
+    conversationId: string,
+    expectedStateUpdatedAt: Date | null,
+    state: Prisma.InputJsonValue,
+    content: string,
+    extra: {
+      sources?: Prisma.InputJsonValue;
+      metadata?: Prisma.InputJsonValue;
+      model?: string;
+    } = {},
+  ) {
+    return prisma.$transaction(async (tx) => {
+      if (expectedStateUpdatedAt) {
+        const updated = await tx.conversationStateRecord.updateMany({
+          where: { conversationId, updatedAt: expectedStateUpdatedAt },
+          data: { data: state },
+        });
+        if (updated.count !== 1)
+          throw new Error('Conversation state changed during turn execution');
+      } else {
+        const existing = await tx.conversationStateRecord.findUnique({
+          where: { conversationId },
+          select: { conversationId: true },
+        });
+        if (existing) throw new Error('Conversation state was created during turn execution');
+        await tx.conversationStateRecord.create({
+          data: { conversationId, data: state },
+        });
+      }
+      const message = await tx.message.create({
+        data: { conversationId, role: 'ASSISTANT', content, ...extra },
+      });
+      await tx.conversation.update({
+        where: { id: conversationId },
+        data: { lastMessageAt: message.createdAt },
+      });
+
+      return message;
     });
   }
 }

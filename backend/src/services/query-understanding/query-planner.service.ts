@@ -15,6 +15,9 @@ import type { ConversationState } from '@/interfaces/conversations';
 import { QueryPlanValidator } from './query-plan-validator.service.js';
 import type { ResolvedConversationReferences } from './conversation-reference-resolver.service.js';
 import { PlannerEntitySanitizer } from './planner-entity-sanitizer.service.js';
+import { z } from 'zod';
+import type { SemanticFrame } from '@/interfaces/pipeline';
+import { LogicalPlanBuilder, LogicalPlanValidator, QueryOptimizer } from '@/services/pipeline';
 
 interface PlannerResponse {
   content: string;
@@ -28,6 +31,28 @@ interface PlannerResponse {
 const RETRY_DELAY_MS = 300;
 const delay = (milliseconds: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
+
+const semanticFrameSchema: z.ZodType<SemanticFrame> = z.object({
+  intent: z.nativeEnum(Intent),
+  requestedEntities: z.array(z.string().min(1)).max(20),
+  requestedEvidence: z.array(z.string().min(1)).max(20),
+  constraints: z.object({
+    filters: queryPlanShapeSchema.shape.filters,
+    limit: z.number().int().positive().optional(),
+  }).strict(),
+  comparisonTargets: z.array(z.string().min(1)).max(20),
+  followUpReferences: z.array(z.string()).max(20),
+  aggregation: z.union([
+    z.object({ type: z.literal('COUNT') }).strict(),
+    z.object({ type: z.literal('GROUP_BY'), field: z.string().min(1) }).strict(),
+  ]).nullable(),
+  sorting: z.object({
+    field: z.string().min(1),
+    direction: z.enum(['asc', 'desc']),
+  }).strict().nullable(),
+  needsClarification: z.boolean(),
+  rewrittenQuery: z.string().min(1),
+}).strict();
 
 export class QueryPlannerService {
   static async plan(
@@ -164,6 +189,9 @@ export class QueryPlannerService {
 
     try {
       const raw = JSON.parse(content) as unknown;
+      const semantic = semanticFrameSchema.safeParse(raw);
+      if (semantic.success)
+        return QueryPlannerService.compileSemanticFrame(semantic.data);
       if (raw && typeof raw === 'object') {
         const candidate = raw as Record<string, unknown>;
         if (candidate.intent === Intent.SECTION_QUERY) candidate.retrievalStrategy = 'SECTION';
@@ -178,6 +206,28 @@ export class QueryPlannerService {
         { cause: error },
       );
     }
+  }
+
+  private static compileSemanticFrame(frame: SemanticFrame): QueryPlan {
+    const seed: QueryPlan = {
+      intent: frame.intent,
+      entities: frame.requestedEntities,
+      section: frame.intent === Intent.SECTION_QUERY
+        ? frame.requestedEvidence[0] ?? null : null,
+      filters: frame.constraints.filters,
+      retrievalStrategy: 'NONE',
+      needsClarification: frame.needsClarification,
+      rewrittenQuery: frame.rewrittenQuery,
+      executionPlan: { operations: [] },
+    };
+    const logical = LogicalPlanValidator.validate(LogicalPlanBuilder.build(frame));
+    const physical = QueryOptimizer.optimize(logical, seed);
+
+    return QueryPlanValidator.normalize({
+      ...seed,
+      retrievalStrategy: physical.strategy,
+      executionPlan: { operations: physical.operations },
+    });
   }
 
   private static fallback(query: string, state?: ConversationState | string): QueryPlan {
@@ -254,22 +304,28 @@ export class QueryPlannerService {
     if (!references.entities.length) return plan;
     const intent = plan.intent === Intent.CLARIFICATION || plan.intent === Intent.GENERAL_CHAT
       ? Intent.MOVIE_FACT : plan.intent;
+    const entities = [
+      ...references.entities,
+      ...plan.entities.filter((entity) =>
+        !references.entities.some((reference) =>
+          reference.toLocaleLowerCase() === entity.toLocaleLowerCase())),
+    ];
 
     return QueryPlanValidator.normalize({
       ...plan,
       intent,
-      entities: references.entities,
+      entities,
       section: intent === Intent.SECTION_QUERY ? plan.section : null,
       needsClarification: false,
-      rewrittenQuery: `${query.trim()} regarding ${references.entities.join(' and ')}`,
+      rewrittenQuery: `${query.trim()} regarding ${entities.join(' and ')}`,
     });
   }
 
   private static systemPrompt(): string {
-    return `You are a movie retrieval query planner. Return one valid JSON object and nothing else.
-Required keys: intent, entities, section, filters, retrievalStrategy, needsClarification, rewrittenQuery, executionPlan.
+    return `You are a movie semantic parser. Return one valid JSON object and nothing else.
+Required keys: intent, requestedEntities, requestedEvidence, constraints, comparisonTargets, followUpReferences, aggregation, sorting, needsClarification, rewrittenQuery.
 Allowed intents: ${INTENT_LABELS.join(', ')}.
-Allowed retrievalStrategy values: NONE, HYBRID, SECTION, COMPARISON, CATALOG, AGGREGATE.
+Never choose retrieval strategies or execution operations. Those are produced deterministically downstream.
 
 Intent definitions, in priority order:
 - GENERAL_CHAT: greetings or casual conversation.
@@ -280,8 +336,8 @@ Intent definitions, in priority order:
 - MOVIE_FACT: request information about one or more specific movies that is not a comparison or section query.
 - CLARIFICATION: use ONLY when the request cannot be understood. Do not use it merely because details or filters are absent.
 
-entities must include every explicitly named movie, person, franchise, genre, or organization that is the subject or constraint of the request.
-entities must never contain instruction words or imperative verbs. Words such as "Give", "Provide", "Walk", "Summarize", "Explain", and "Tell" are not entities merely because they are capitalized at the start of a sentence.
+requestedEntities must include every explicitly named movie that is the subject of the request. People, genres, years, languages, franchises, and other constraints belong in constraints.filters, not requestedEntities.
+requestedEntities must never contain instruction words or imperative verbs. Words such as "Give", "Provide", "Walk", "Summarize", "Explain", and "Tell" are not entities merely because they are capitalized at the start of a sentence.
 Emit only the complete proper name, never a command token split from it. Preserve command-like words when they are part of a complete title, such as "Walk the Line".
 Examples:
 - "Give me the themes of The Matrix" has entities ["The Matrix"], never ["The Matrix","Give"].
@@ -291,40 +347,21 @@ Examples:
 - "Who composed the score for Interstellar?" has entities ["Interstellar"].
 The current user query is authoritative for intent and requested evidence. Never let activeTopic override a clear new request. Use activeTopic only when the current query is genuinely ambiguous about what aspect is being discussed.
 ConversationState is authoritative for omitted entity references. Resolve it/that from activeMovie or the most recent single-item list; resolve them from lastAssistantMovies, lastRecommendation, or lastComparedMovies; resolve first/second/other by ordered position in those lists. Ask for clarification only when state and recent conversation leave multiple genuinely unresolved referents.
+Merge resolved conversation references with every explicitly named entity; never replace or discard explicit entities. For example, if "this movie" resolves to "The Lord of the Rings: The Fellowship of the Ring", then "Compare this movie with Interstellar" is COMPARISON with both entities and one ENTITY_LOOKUP for each.
 lastRecommendation is the ordered list of movies most recently recommended by the assistant. lastAssistantMovies is the ordered movie list most recently introduced by the assistant. lastComparedMovies is the ordered comparison set. Recent conversation supplies wording context while these fields supply resolved referents.
 If the current question evaluates an aspect represented by activeTopic, preserve that aspect. For example, with activeTopic ENDING, "So it is good?" means "Is the ending of activeMovie good?", not "Is activeMovie good?".
 For recommendation and whole-movie evaluation questions, plan for reception, themes, strengths, criticisms, and legacy; represent this with the existing RECOMMENDATION intent for discovery or section "quality" for evaluating a known movie. Do not inherit an unrelated prior section.
 Map topics to minimum evidence needs when choosing section and operations: ENDING => plot/themes; MOVIE_QUALITY => reception/legacy; CHARACTERS => cast/plot; DIRECTOR => summary; MUSIC => music.
 Never classify a question about activeMovie or activeTopic as GENERAL_CHAT. GENERAL_CHAT must have no entities and an empty operations array.
 Use section "ending" for ending evaluations, "director" for director questions, "music" for soundtrack/score questions, "characters" for character questions, and "quality" for whole-movie quality evaluations.
-section is the requested section, otherwise null.
-filters contains only explicit constraints, otherwise {}.
+requestedEvidence is an array of required evidence sections, otherwise [].
+constraints must be {"filters":{...}} and may include a positive "limit".
+comparisonTargets contains the ordered movie targets for comparisons, otherwise [].
+followUpReferences records reference expressions such as "it", "that", or "the first one", otherwise [].
+aggregation is null or {"type":"COUNT"} / {"type":"GROUP_BY","field":"..."}.
+sorting is null or {"field":"rating|release_date|runtime|popularity|title","direction":"asc|desc"}.
 needsClarification is true if and only if intent is CLARIFICATION.
 rewrittenQuery is a standalone retrieval query preserving every explicit constraint.
-
-executionPlan must be {"operations": [...]} and describes HOW to fulfill the query. Supported operations:
-- {"type":"VECTOR_SEARCH"}: semantic retrieval for explanations, summaries, plots, reviews, themes, or opinions.
-- {"type":"ENTITY_LOOKUP","entity":"..."}: retrieve an explicitly named entity.
-- {"type":"CATALOG_SCAN"}: enumerate the structured catalog.
-- {"type":"METADATA_FILTER", ...}: filter by genre, language, year, runtime, director, actor, country, certification, award, or collection. Numeric ranges use gt, gte, lt, or lte.
-- {"type":"SORT","field":"rating|release_date|runtime|popularity|title","direction":"asc|desc"}.
-- {"type":"LIMIT","limit":10}.
-- {"type":"COUNT"}.
-- {"type":"GROUP_BY","field":"decade|genre|language|year|director|country|certification"}.
-
-Execution rules:
-- Every query must contain executionPlan, even if operations is empty for general chat or clarification.
-- Multiple operations may be combined in execution order.
-- Before VECTOR_SEARCH, emit one ENTITY_LOOKUP for every movie in entities. Multi-movie questions must resolve every referenced movie before the single scoped VECTOR_SEARCH.
-- Use structured operations whenever metadata can answer the request.
-- Never use VECTOR_SEARCH for catalog enumeration, counting, filtering, sorting, or grouping.
-- Semantic discovery may combine METADATA_FILTER followed by VECTOR_SEARCH; the vector search is restricted to catalog candidate movie IDs.
-- Requests for every movie, all movies, a complete catalog/list, every title, or all available titles require CATALOG_SCAN and must not use VECTOR_SEARCH.
-- "Explain the ending of Interstellar" uses ENTITY_LOOKUP for Interstellar followed by VECTOR_SEARCH.
-- "How many Nolan movies are there?" uses METADATA_FILTER with director Christopher Nolan followed by COUNT.
-- "Show Nolan movies after 2010 sorted by IMDb rating" uses METADATA_FILTER with director and year.gte, followed by SORT rating desc.
-- For that example, operations MUST be exactly shaped like [{"type":"METADATA_FILTER","director":"Christopher Nolan","year":{"gte":2010}},{"type":"SORT","field":"rating","direction":"desc"}].
-- METADATA_FILTER places filter names directly on the operation. Never emit generic "field", "operator", or "value" keys, and never use dotted keys such as "year.gte".
 Never answer the question. Never provide movie facts.`;
   }
 

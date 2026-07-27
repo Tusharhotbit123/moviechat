@@ -58,6 +58,13 @@ describe('conversational planning regressions', () => {
       recommendationPlan,
       'I recommend Contact and Arrival.',
       execution('Arrival', 'Contact', 'Interstellar'),
+      {
+        answer: 'I recommend Contact and Arrival.',
+        mentionedMovieIds: ['movie-1', 'movie-0'],
+        recommendedMovieIds: ['movie-1', 'movie-0'],
+        citations: ['chunk-1', 'chunk-0'],
+        confidence: 1,
+      },
     );
     expect(state).toMatchObject({
       activeMovie: 'Contact',
@@ -122,6 +129,59 @@ describe('conversational planning regressions', () => {
       .resolves.toEqual(evaluationPlan);
   });
 
+  it('merges a resolved movie reference with an explicitly named comparison movie', async () => {
+    const state: ConversationState = {
+      ...ConversationStateService.empty(),
+      activeMovie: 'The Lord of the Rings: The Fellowship of the Ring',
+      activeEntities: ['The Lord of the Rings: The Fellowship of the Ring'],
+    };
+    const plannerPlan: QueryPlan = {
+      intent: Intent.COMPARISON,
+      entities: ['Interstellar'],
+      section: null,
+      filters: {},
+      retrievalStrategy: 'COMPARISON',
+      needsClarification: false,
+      rewrittenQuery: 'Compare Fellowship of the Ring and Interstellar',
+      executionPlan: {
+        operations: [
+          { type: 'ENTITY_LOOKUP', entity: 'Interstellar' },
+          { type: 'VECTOR_SEARCH' },
+        ],
+      },
+    };
+    usePlan(plannerPlan);
+
+    const result = await QueryPlannerService.plan(
+      'Compare this movie with Interstellar',
+      [],
+      state,
+      {
+        detected: true,
+        ambiguous: false,
+        entities: ['The Lord of the Rings: The Fellowship of the Ring'],
+        source: 'ACTIVE_MOVIE',
+      },
+    );
+
+    expect(result).toMatchObject({
+      intent: Intent.COMPARISON,
+      entities: [
+        'The Lord of the Rings: The Fellowship of the Ring',
+        'Interstellar',
+      ],
+      retrievalStrategy: 'COMPARISON',
+    });
+    expect(result.executionPlan.operations).toEqual([
+      {
+        type: 'ENTITY_LOOKUP',
+        entity: 'The Lord of the Rings: The Fellowship of the Ring',
+      },
+      { type: 'ENTITY_LOOKUP', entity: 'Interstellar' },
+      { type: 'VECTOR_SEARCH' },
+    ]);
+  });
+
   it('routes an assistant-introduced movie list through state-aware comparison planning', async () => {
     const discoveryPlan: QueryPlan = {
       intent: Intent.DISCOVERY,
@@ -138,6 +198,13 @@ describe('conversational planning regressions', () => {
       discoveryPlan,
       'Try Blade Runner, Minority Report, and Inception.',
       execution('Blade Runner', 'Inception', 'Minority Report', 'Arrival'),
+      {
+        answer: 'Try Blade Runner, Minority Report, and Inception.',
+        mentionedMovieIds: ['movie-0', 'movie-2', 'movie-1'],
+        recommendedMovieIds: [],
+        citations: ['chunk-0', 'chunk-2', 'chunk-1'],
+        confidence: 1,
+      },
     );
     expect(state.lastAssistantMovies).toEqual(['Blade Runner', 'Minority Report', 'Inception']);
     const comparisonPlan: QueryPlan = {
