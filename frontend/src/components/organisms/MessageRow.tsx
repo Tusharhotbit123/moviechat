@@ -71,11 +71,21 @@ export const MessageRow = memo(
             </Suspense>
           ) : null}
           {!streaming && message.content && (
-            <MessageActions
-              content={message.content}
-              busy={busy}
-              onRegenerate={onRegenerate}
-            />
+            <>
+              {typeof message.latencyMs === "number" && (
+                <p className="mt-3 text-[11px] text-[#7f8795]">
+                  Answered in{" "}
+                  {message.latencyMs < 1000
+                    ? `${message.latencyMs} ms`
+                    : `${(message.latencyMs / 1000).toFixed(1)} s`}
+                </p>
+              )}
+              <MessageActions
+                content={message.content}
+                busy={busy}
+                onRegenerate={onRegenerate}
+              />
+            </>
           )}
         </div>
       </article>

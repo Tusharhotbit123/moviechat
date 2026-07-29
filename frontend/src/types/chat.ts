@@ -20,6 +20,7 @@ export type ChatMessage = {
   blocks?: StructuredBlock[];
   error?: boolean;
   cached?: boolean;
+  latencyMs?: number;
 };
 export type Conversation = {
   id: string;
@@ -30,6 +31,10 @@ export type Conversation = {
     content: string;
     sources?: Source[];
     blocks?: StructuredBlock[];
+    metadata?: {
+      latencyMs?: number;
+      [key: string]: unknown;
+    };
   }>;
 };
 export type CachedExchange = {
@@ -40,4 +45,5 @@ export type CachedExchange = {
   movieIds: Array<string | number>;
   blocks: StructuredBlock[];
   timestamp: number;
+  latencyMs?: number;
 };

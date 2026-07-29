@@ -62,6 +62,10 @@ export function useChat() {
           content: message.content,
           sources: message.sources,
           blocks: message.blocks,
+          latencyMs:
+            typeof message.metadata?.latencyMs === "number"
+              ? message.metadata.latencyMs
+              : undefined,
         })),
       );
     } finally {
@@ -92,6 +96,7 @@ export function useChat() {
             sources: cached.citations,
             blocks: cached.blocks,
             cached: true,
+            latencyMs: cached.latencyMs,
           },
         ]);
         setStatus("Answered from recent cache");
@@ -112,6 +117,7 @@ export function useChat() {
       let blocks: StructuredBlock[] = [];
       let answer = "";
       let layers: string[] = [];
+      let latencyMs: number | undefined;
       try {
         let id = conversationId;
         if (!id) {
@@ -156,6 +162,14 @@ export function useChat() {
                 ),
               );
             }
+            if (eventName === "done" && typeof data.latencyMs === "number") {
+              latencyMs = data.latencyMs;
+              setMessages((items) =>
+                items.map((item) =>
+                  item.id === assistantId ? { ...item, latencyMs } : item,
+                ),
+              );
+            }
             if (eventName === "error")
               throw new Error(asText(data.message, "Chat failed"));
           },
@@ -164,19 +178,22 @@ export function useChat() {
         setMessages((items) =>
           items.map((item) =>
             item.id === assistantId
-              ? { ...item, content: answer, sources, blocks }
+              ? { ...item, content: answer, sources, blocks, latencyMs }
               : item,
           ),
         );
-        responseCache.set({
-          question: prompt,
-          answer,
-          retrievalLayers: layers,
-          citations: sources,
-          movieIds: extractMovieIds(blocks),
-          blocks,
-          timestamp: Date.now(),
-        });
+        if (answer.trim()) {
+          responseCache.set({
+            question: prompt,
+            answer,
+            retrievalLayers: layers,
+            citations: sources,
+            movieIds: extractMovieIds(blocks),
+            blocks,
+            timestamp: Date.now(),
+            latencyMs,
+          });
+        }
         setStatus("Ready");
       } catch (cause) {
         if (cause instanceof DOMException && cause.name === "AbortError") {
