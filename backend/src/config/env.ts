@@ -27,10 +27,6 @@ export const environmentSchema = z
       .enum(['true', 'false'])
       .default('false')
     .transform((value) => value === 'true'),
-  QUERY_ANALYSIS_NEURAL_ENABLED: z
-    .enum(['true', 'false'])
-    .default('true')
-    .transform((value) => value === 'true'),
   MODEL_ROOT: z.string().min(1).default('./models'),
   INTENT_MODEL_PATH: z.string().min(1).default('intent'),
   EMOTION_MODEL_PATH: z.string().min(1).default('emotion'),
@@ -38,13 +34,9 @@ export const environmentSchema = z
   INTENT_MEDIUM_CONFIDENCE: z.coerce.number().min(0).max(1).default(0.45),
   INTENT_LOW_CONFIDENCE: z.coerce.number().min(0).max(1).default(0.25),
     CORS_ORIGINS: z.string().default('http://localhost:3000,http://localhost:3001'),
-    LLM_PLANNER_TIMEOUT_MS: z.coerce.number().int().min(500).max(60_000).default(10_000),
-    PLANNER_PROVIDER: providerSchema,
-    PLANNER_MODEL: z.string().min(1),
     ANSWER_PROVIDER: providerSchema,
     ANSWER_MODEL: z.string().min(1),
     OLLAMA_BASE_URL: z.string().url().default('http://localhost:11434'),
-    OLLAMA_PLANNER_TIMEOUT_MS: z.coerce.number().int().min(500).max(600_000).optional(),
     OLLAMA_ANSWER_TIMEOUT_MS: z.coerce
       .number()
       .int()
@@ -69,14 +61,6 @@ export const environmentSchema = z
     EMBEDDING_DIMENSIONS: z.coerce.number().int().positive().default(1536),
     TMDB_API_TOKEN: z.string().optional(),
     TMDB_BASE_URL: z.string().url().default('https://api.themoviedb.org/3'),
-    SEARXNG_BASE_URL: z.preprocess(
-      (value) => (value === '' ? undefined : value),
-      z.string().url().default('https://searx.be'),
-    ),
-    SEARXNG_ENGINES: z.string().default(''),
-    SEARXNG_TIMEOUT_MS: z.coerce.number().int().min(500).max(30_000).default(8_000),
-    SEARXNG_MAX_RESULTS: z.coerce.number().int().min(1).max(10).default(6),
-    SEARXNG_RETRIES: z.coerce.number().int().min(0).max(5).default(2),
     MEDIAWIKI_API_URL: z.string().url(),
     MEDIAWIKI_USER_AGENT: z.string().min(10),
     MEDIAWIKI_MAXLAG: z.coerce.number().int().min(1).max(30),
@@ -109,25 +93,24 @@ export const environmentSchema = z
         message:
           'Intent confidence thresholds must satisfy LOW < MEDIUM < HIGH',
       });
-    const configured = new Set([value.PLANNER_PROVIDER, value.ANSWER_PROVIDER]);
-    if (configured.has('groq') && !value.GROQ_API_KEY)
+    if (value.ANSWER_PROVIDER === 'groq' && !value.GROQ_API_KEY)
       context.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['GROQ_API_KEY'],
-        message: 'GROQ_API_KEY is required when planner or answer provider is groq',
+        message: 'GROQ_API_KEY is required when answer provider is groq',
       });
-    if (configured.has('gemini') && !value.GEMINI_API_KEY)
+    if (value.ANSWER_PROVIDER === 'gemini' && !value.GEMINI_API_KEY)
       context.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['GEMINI_API_KEY'],
-        message: 'GEMINI_API_KEY is required when planner or answer provider is gemini',
+        message: 'GEMINI_API_KEY is required when answer provider is gemini',
       });
-    if (configured.has('openrouter') && !value.OPENROUTER_API_KEY)
+    if (value.ANSWER_PROVIDER === 'openrouter' && !value.OPENROUTER_API_KEY)
       context.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['OPENROUTER_API_KEY'],
         message:
-          'OPENROUTER_API_KEY is required when planner or answer provider is openrouter',
+          'OPENROUTER_API_KEY is required when answer provider is openrouter',
       });
   });
 

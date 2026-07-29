@@ -10,7 +10,6 @@ import {
   it,
   vi,
 } from 'vitest';
-import { env } from '@/config/env.js';
 import {
   INTENT_CANDIDATE_HYPOTHESES,
   INTENT_HYPOTHESES,
@@ -148,8 +147,6 @@ describe('ModelManager', () => {
   });
 
   it('is the sole model source for both neural classifiers', async () => {
-    const neuralEnabled = env.QUERY_ANALYSIS_NEURAL_ENABLED;
-    env.QUERY_ANALYSIS_NEURAL_ENABLED = true;
     const intent = classifier({
       labels: [INTENT_HYPOTHESES[5]?.hypothesis],
       scores: [0.91],
@@ -180,7 +177,8 @@ describe('ModelManager', () => {
       );
       expect(getEmotionModel).toHaveBeenCalledOnce();
     } finally {
-      env.QUERY_ANALYSIS_NEURAL_ENABLED = neuralEnabled;
+      getIntentModel.mockRestore();
+      getEmotionModel.mockRestore();
     }
   });
 });

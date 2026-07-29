@@ -12,36 +12,6 @@ afterEach(() => {
 });
 
 describe('provider LLM gateways', () => {
-  it('uses the configured Groq endpoint and model for structured generation', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
-      choices: [{ message: { content: '{"answer":"ok"}' } }],
-      usage: { prompt_tokens: 3, completion_tokens: 2, total_tokens: 5 },
-    }), { status: 200 }));
-    vi.stubGlobal('fetch', fetchMock);
-    const gateway = createGroqGateway({
-      model: 'configured-groq-model',
-      apiKey: 'secret',
-      baseUrl: 'https://groq.example/openai/v1',
-    });
-
-    await expect(gateway.jsonChat({
-      messages: [{ role: 'user', content: 'plan' }],
-      maxTokens: 100,
-      timeoutMs: 1_000,
-    })).resolves.toMatchObject({
-      content: '{"answer":"ok"}',
-      usage: { totalTokens: 5 },
-    });
-    expect(fetchMock).toHaveBeenCalledWith(
-      'https://groq.example/openai/v1/chat/completions',
-      expect.objectContaining({ method: 'POST' }),
-    );
-    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toMatchObject({
-      model: 'configured-groq-model',
-      response_format: { type: 'json_object' },
-    });
-  });
-
   it('preserves Groq answer generation and streaming request behavior', async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(new Response(JSON.stringify({
@@ -60,7 +30,7 @@ describe('provider LLM gateways', () => {
       baseUrl: 'https://groq.example/openai/v1',
     });
 
-    await expect(gateway.structuredChat({
+    await expect(gateway.chat({
       messages: [{ role: 'user', content: 'answer' }],
       maxTokens: 150,
     })).resolves.toBe('{"answer":"grounded"}');
@@ -74,7 +44,6 @@ describe('provider LLM gateways', () => {
     expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toMatchObject({
       model: 'configured-groq-answer',
       max_tokens: 150,
-      response_format: { type: 'json_object' },
     });
     expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body))).toMatchObject({
       model: 'configured-groq-answer',
@@ -103,7 +72,7 @@ describe('provider LLM gateways', () => {
     );
   });
 
-  it('checks Ollama health and requests structured output from the chat API', async () => {
+  it('checks Ollama health and requests answers from the chat API', async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(new Response(JSON.stringify({
         models: [{ name: 'configured-ollama-model' }],
@@ -119,7 +88,6 @@ describe('provider LLM gateways', () => {
     const gateway = createOllamaGateway({
       model: 'configured-ollama-model',
       baseUrl: 'http://ollama.example',
-      plannerTimeoutMs: 25_000,
       answerTimeoutMs: 90_000,
       readinessTimeoutMs: 100_000,
       keepAlive: '15m',
@@ -127,7 +95,7 @@ describe('provider LLM gateways', () => {
     });
 
     await gateway.initialize();
-    await expect(gateway.structuredChat({
+    await expect(gateway.chat({
       messages: [{ role: 'user', content: 'hello' }],
     })).resolves.toBe('{"intent":"MOVIE_FACT"}');
     expect(fetchMock.mock.calls[0]?.[0]).toBe('http://ollama.example/api/tags');
@@ -141,59 +109,7 @@ describe('provider LLM gateways', () => {
       model: 'configured-ollama-model',
       keep_alive: '15m',
       options: { num_ctx: 8_192 },
-      format: {
-        type: 'object',
-        required: [
-          'answer',
-          'mentionedMovieIds',
-          'recommendedMovieIds',
-          'citations',
-          'confidence',
-        ],
-      },
     });
-  });
-
-  it('uses the Ollama planner schema and configured planner timeout path', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
-      message: { content: '{"intent":"GENERAL_CHAT"}' },
-      prompt_eval_count: 20,
-      eval_count: 4,
-    }), { status: 200 }));
-    vi.stubGlobal('fetch', fetchMock);
-    const gateway = createOllamaGateway({
-      model: 'planner-model',
-      baseUrl: 'http://ollama.example',
-      plannerTimeoutMs: 45_000,
-    });
-
-    await expect(gateway.jsonChat({
-      messages: [{ role: 'user', content: 'hello' }],
-      maxTokens: 500,
-      timeoutMs: 1,
-    })).resolves.toMatchObject({
-      content: '{"intent":"GENERAL_CHAT"}',
-      usage: { promptTokens: 20, completionTokens: 4, totalTokens: 24 },
-    });
-    const requestBody = JSON.parse(
-      String(fetchMock.mock.calls[0]?.[1]?.body),
-    ) as {
-      model: string;
-      stream: boolean;
-      options: Record<string, unknown>;
-      format: { type: string; required: string[] };
-    };
-    expect(requestBody).toMatchObject({
-      model: 'planner-model',
-      stream: false,
-      options: { temperature: 0, num_predict: 500 },
-      format: { type: 'object' },
-    });
-    expect(requestBody.format.required).toEqual(expect.arrayContaining([
-      'intent',
-      'requestedEntities',
-      'rewrittenQuery',
-    ]));
   });
 
   it('fails readiness when the configured Ollama model is not installed', async () => {
@@ -232,7 +148,7 @@ describe('provider LLM gateways', () => {
       apiKey: 'secret',
     });
 
-    await expect(gateway.structuredChat({
+    await expect(gateway.chat({
       messages: [
         { role: 'system', content: 'system' },
         { role: 'user', content: 'hello' },
@@ -242,7 +158,6 @@ describe('provider LLM gateways', () => {
       .toContain('/models/configured-gemini-model:generateContent?key=secret');
     expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toMatchObject({
       systemInstruction: { parts: [{ text: 'system' }] },
-      generationConfig: { responseMimeType: 'application/json' },
     });
   });
 });

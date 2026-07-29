@@ -3,8 +3,6 @@ import { parseEnvironment } from '@/config/env.js';
 
 const configuration = (overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv => ({
   ...process.env,
-  PLANNER_PROVIDER: 'ollama',
-  PLANNER_MODEL: 'planner-model',
   ANSWER_PROVIDER: 'ollama',
   ANSWER_MODEL: 'answer-model',
   GROQ_API_KEY: '',
@@ -16,7 +14,6 @@ const configuration = (overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv => 
 describe('LLM environment configuration', () => {
   it('does not require remote API keys for an Ollama-only configuration', () => {
     expect(parseEnvironment(configuration())).toMatchObject({
-      PLANNER_PROVIDER: 'ollama',
       ANSWER_PROVIDER: 'ollama',
       OLLAMA_ANSWER_TIMEOUT_MS: 120_000,
       OLLAMA_HEALTH_TIMEOUT_MS: 5_000,
@@ -27,14 +24,12 @@ describe('LLM environment configuration', () => {
 
   it('accepts provider-specific Ollama runtime configuration', () => {
     expect(parseEnvironment(configuration({
-      OLLAMA_PLANNER_TIMEOUT_MS: '45000',
       OLLAMA_ANSWER_TIMEOUT_MS: '180000',
       OLLAMA_HEALTH_TIMEOUT_MS: '7000',
       OLLAMA_READINESS_TIMEOUT_MS: '240000',
       OLLAMA_KEEP_ALIVE: '30m',
       OLLAMA_CONTEXT_LENGTH: '8192',
     }))).toMatchObject({
-      OLLAMA_PLANNER_TIMEOUT_MS: 45_000,
       OLLAMA_ANSWER_TIMEOUT_MS: 180_000,
       OLLAMA_HEALTH_TIMEOUT_MS: 7_000,
       OLLAMA_READINESS_TIMEOUT_MS: 240_000,
@@ -47,7 +42,7 @@ describe('LLM environment configuration', () => {
     expect(() => parseEnvironment(configuration({
       ANSWER_PROVIDER: 'groq',
       GROQ_API_KEY: '',
-    }))).toThrow('GROQ_API_KEY is required when planner or answer provider is groq');
+    }))).toThrow('GROQ_API_KEY is required when answer provider is groq');
     expect(parseEnvironment(configuration({
       ANSWER_PROVIDER: 'groq',
       GROQ_API_KEY: 'configured',
@@ -56,8 +51,8 @@ describe('LLM environment configuration', () => {
 
   it('rejects unsupported providers with a descriptive startup error', () => {
     expect(() => parseEnvironment(configuration({
-      PLANNER_PROVIDER: 'unsupported',
-    }))).toThrow(/Invalid environment: PLANNER_PROVIDER:/);
+      ANSWER_PROVIDER: 'unsupported',
+    }))).toThrow(/Invalid environment: ANSWER_PROVIDER:/);
   });
 
   it('provides local offline query-analysis model paths', () => {
@@ -70,13 +65,6 @@ describe('LLM environment configuration', () => {
       INTENT_MODEL_PATH: 'intent-v2',
       EMOTION_MODEL_PATH: 'emotion-v2',
     });
-  });
-
-  it('enables neural query analysis by default', () => {
-    const values = configuration();
-    delete values.QUERY_ANALYSIS_NEURAL_ENABLED;
-
-    expect(parseEnvironment(values).QUERY_ANALYSIS_NEURAL_ENABLED).toBe(true);
   });
 
   it('parses ordered configurable intent confidence thresholds', () => {

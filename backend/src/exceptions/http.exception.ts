@@ -44,22 +44,3 @@ export class InternalServerException extends HttpException {
     super(500, message, 'INTERNAL_ERROR');
   }
 }
-
-export type QueryPlannerErrorCode =
-  | 'PLANNER_NETWORK_ERROR'
-  | 'PLANNER_TIMEOUT'
-  | 'PLANNER_HTTP_ERROR'
-  | 'PLANNER_PROMPT_RENDER_ERROR'
-  | 'PLANNER_MALFORMED_RESPONSE';
-
-export class QueryPlannerError extends Error {
-  constructor(
-    public readonly code: QueryPlannerErrorCode,
-    message: string,
-    public readonly retryable: boolean,
-    options?: ErrorOptions,
-  ) {
-    super(message, options);
-    this.name = 'QueryPlannerError';
-  }
-}

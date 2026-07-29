@@ -11,34 +11,19 @@ import { env } from '@/config';
 export class LLMFactory {
   private static readonly gateways = new Map<string, LLMGateway>();
 
-  /** @deprecated Use getAnswerGateway. */
-  static getGateway(): LLMGateway {
-    return LLMFactory.getAnswerGateway();
-  }
-
-  static getPlannerGateway(): LLMGateway {
-    return LLMFactory.getOrCreate(env.PLANNER_PROVIDER, env.PLANNER_MODEL);
-  }
-
   static getAnswerGateway(): LLMGateway {
     return LLMFactory.getOrCreate(env.ANSWER_PROVIDER, env.ANSWER_MODEL);
   }
 
   static async initialize(): Promise<void> {
-    const planner = LLMFactory.getPlannerGateway();
     const answer = LLMFactory.getAnswerGateway();
-    await Promise.all([...new Set([planner, answer])].map((gateway) => gateway.initialize()));
+    await answer.initialize();
     logger.info(
       {
-        plannerProvider: planner.name,
-        plannerModel: planner.model,
         answerProvider: answer.name,
         answerModel: answer.model,
       },
-      `Planner Provider : ${planner.name}
-Planner Model    : ${planner.model}
-
-Answer Provider  : ${answer.name}
+      `Answer Provider  : ${answer.name}
 Answer Model     : ${answer.model}`,
     );
   }
@@ -63,7 +48,6 @@ Answer Model     : ${answer.model}`,
         return createOllamaGateway({
           model,
           baseUrl: env.OLLAMA_BASE_URL,
-          plannerTimeoutMs: env.OLLAMA_PLANNER_TIMEOUT_MS ?? env.LLM_PLANNER_TIMEOUT_MS,
           answerTimeoutMs: env.OLLAMA_ANSWER_TIMEOUT_MS,
           healthTimeoutMs: env.OLLAMA_HEALTH_TIMEOUT_MS,
           readinessTimeoutMs: env.OLLAMA_READINESS_TIMEOUT_MS,

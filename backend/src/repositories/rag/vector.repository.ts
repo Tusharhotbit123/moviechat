@@ -1,7 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import { prisma } from '@/config';
 import type { RetrievedChunk, RetrievalFilter } from '@/interfaces/rag';
-import { LocalEmbeddingService } from '@/services/embeddings';
+import { LocalEmbeddingService } from '@/services/embeddings/local-embedding.service.js';
 
 export class VectorRepository {
   static async semanticSearch(

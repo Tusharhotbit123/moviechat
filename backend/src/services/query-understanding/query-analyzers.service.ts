@@ -2,7 +2,7 @@ import {
   Intent,
   intentForValue,
   type AnalysisRetrievalStrategy,
-  type MovieQueryEntity,
+  type QueryEntity,
   type QueryTask,
   type QuerySentiment,
 } from '@/interfaces/query-understanding';
@@ -43,7 +43,7 @@ export class SentimentAnalyzer {
 }
 
 export class AnalysisEntityExtractor {
-  static extract(analysis: NlpQueryAnalysis): readonly MovieQueryEntity[] {
+  static extract(analysis: NlpQueryAnalysis): readonly QueryEntity[] {
     return analysis.entities.map((value) => ({
       type: 'MOVIE',
       value,

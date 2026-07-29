@@ -22,15 +22,4 @@ export class LlmChatService {
     return LLMFactory.getAnswerGateway().chat({ messages, temperature: 0.2 });
   }
 
-  static structured(messages: ChatMessage[]): Promise<string> {
-    return LLMFactory.getAnswerGateway().structuredChat({
-      messages,
-      temperature: 0,
-      maxTokens: 1_500,
-    });
-  }
-
-  static generate(prompt: string): Promise<string> {
-    return LLMFactory.getAnswerGateway().generate({ prompt, temperature: 0.2 });
-  }
 }

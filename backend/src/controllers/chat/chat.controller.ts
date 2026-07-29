@@ -1,6 +1,6 @@
 import type { Request, Response } from 'express';
 import { PipelineTrace } from '@/logger';
-import { ChatService } from '@/services/chat';
+import { ConversationManagerService } from '@/services/chat';
 
 export class ChatController {
   static async stream(req: Request, res: Response): Promise<void> {
@@ -27,7 +27,7 @@ export class ChatController {
     let finalResponse = '';
     let failed = false;
     try {
-      for await (const item of ChatService.respond(
+      for await (const item of ConversationManagerService.respond(
         req.user!.id,
         String(req.params.conversationId),
         String(req.body.message),

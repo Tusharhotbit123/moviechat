@@ -21,17 +21,12 @@ const gateway = (
     provider: {
       name: provider,
       model,
-      plannerModel: model,
-      chatModel: model,
       initialize: async () => undefined,
-      generate: vi.fn().mockResolvedValue(response),
       chat,
-      structuredChat: vi.fn().mockResolvedValue(response),
       stream: async function* () {
         yield 'A generated ';
         yield 'answer.';
       },
-      jsonChat: vi.fn().mockResolvedValue({ content: response, usage: {} }),
     },
     chat,
   };

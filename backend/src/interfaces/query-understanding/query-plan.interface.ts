@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { linkedEntitySchema } from './entity-linking.interface.js';
+import { linkedEntitySchema } from './query-entity.interface.js';
 
 export enum Intent {
   GENERAL_CHAT = 'GENERAL_CHAT',

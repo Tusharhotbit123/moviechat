@@ -1,14 +1,18 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Intent } from '@/interfaces/query-understanding';
 import { ConversationRepository } from '@/repositories/conversations';
-import { ChatService } from '@/services/chat';
+import { ConversationManagerService } from '@/services/chat';
 import { LLMGenerationEngine } from '@/services/generation';
 import { QueryAnalysisEngine } from '@/services/query-understanding';
 import { RetrievalEngine } from '@/services/retrieval-engine';
 
 const collect = async (query: string) => {
   const events: Array<{ event: string; data: unknown }> = [];
-  for await (const event of ChatService.respond('user-id', 'conversation-id', query))
+  for await (const event of ConversationManagerService.respond(
+    'user-id',
+    'conversation-id',
+    query,
+  ))
     events.push(event);
 
   return events;

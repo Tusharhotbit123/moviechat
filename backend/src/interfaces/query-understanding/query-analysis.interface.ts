@@ -1,5 +1,5 @@
-import type { MovieQueryEntity } from './movie-query-ir.interface.js';
 import type { Intent } from './query-plan.interface.js';
+import type { QueryEntity } from './query-entity.interface.js';
 
 export type QuerySentiment = 'POSITIVE' | 'NEUTRAL' | 'NEGATIVE';
 export type AnalysisRetrievalStrategy =
@@ -21,7 +21,7 @@ export type QueryAnalysisResult = Readonly<{
   task: QueryTask;
   emotion: string;
   sentiment: QuerySentiment;
-  entities: readonly MovieQueryEntity[];
+  entities: readonly QueryEntity[];
   constraints: Readonly<Record<string, string | number | boolean | readonly string[]>>;
   retrievalStrategy: AnalysisRetrievalStrategy;
   intentConfidence: number;

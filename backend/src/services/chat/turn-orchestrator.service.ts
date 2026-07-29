@@ -1,4 +1,4 @@
-import type { ChatMessage, TurnOutcome, TurnOutcomeStatus } from '@/interfaces/chat';
+import type { TurnOutcome, TurnOutcomeStatus } from '@/interfaces/chat';
 import type { ConversationState } from '@/interfaces/conversations';
 import type { ContextAssemblyResult } from '@/interfaces/context';
 import type { ExecutionResult } from '@/interfaces/execution';
@@ -29,8 +29,6 @@ export interface TurnOrchestratorInput {
 }
 
 export interface TurnOrchestratorOptions {
-  /** Compatibility seam for callers that provide message-based generation. */
-  generate?: (messages: ChatMessage[]) => Promise<string>;
   analyze?: (query: CanonicalQuery) => Promise<QueryAnalysisResult>;
   plan?: (query: CanonicalQuery, analysis: QueryAnalysisResult) => QueryPlan;
   retrieve?: (
@@ -82,27 +80,6 @@ const executionResult = (
     retrievedChunks: retrieval.totalChunks,
   },
 });
-
-const generatedThroughCompatibilitySeam = async (
-  prompt: PromptAssemblyResult,
-  generate: (messages: ChatMessage[]) => Promise<string>,
-): Promise<GenerationResult> => {
-  const startedAt = performance.now();
-  const response = await generate([
-    { role: 'system', content: prompt.systemPrompt },
-    { role: 'user', content: prompt.userPrompt },
-  ]);
-
-  return Object.freeze({
-    response,
-    model: 'injected',
-    provider: 'injected',
-    inputTokens: prompt.estimatedTokens,
-    outputTokens: Math.ceil(response.length / 4),
-    generationTimeMs: performance.now() - startedAt,
-    finishReason: 'stop',
-  });
-};
 
 const outcome = (
   status: TurnOutcomeStatus,
@@ -260,9 +237,7 @@ export class TurnOrchestrator {
       const generationStartedAt = performance.now();
       const generation = options.generatePrompt
         ? await options.generatePrompt(prompt)
-        : options.generate
-          ? await generatedThroughCompatibilitySeam(prompt, options.generate)
-          : await LLMGenerationEngine.generate(prompt);
+        : await LLMGenerationEngine.generate(prompt);
       PipelineTrace.stage('GENERATION', '💡', {
         llmProvider: generation.provider,
         model: generation.model,

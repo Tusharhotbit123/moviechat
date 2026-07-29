@@ -1,61 +1,100 @@
-import { AnswerComposer } from '@/services/chat/answer-composer.service.js';
-import { ConversationStateService } from '@/services/conversations/conversation-state.service.js';
-import { ContextEntityResolutionEngine } from '@/services/query-understanding/context-entity-resolution.service.js';
-import { EntityExtractionEngine } from '@/services/query-understanding/entity-extraction-engine.service.js';
-import { EntityAliasDictionary } from '@/services/query-understanding/entity-alias-dictionary.service.js';
-import { HeuristicRouterService } from '@/services/query-understanding/heuristic-router.service.js';
-import { MovieQueryIRCompiler } from '@/services/query-understanding/movie-query-ir-compiler.service.js';
-import { QueryPlannerService } from '@/services/query-understanding/query-planner.service.js';
-import { QueryRouter } from '@/services/query-understanding/query-router.service.js';
-import { SemanticIntentEngine } from '@/services/query-understanding/semantic-intent-engine.service.js';
-import { KnowledgeRouter } from '@/services/knowledge/knowledge-router.service.js';
 import type { ConversationState } from '@/interfaces/conversations';
-import { Intent } from '@/interfaces/query-understanding';
+import {
+  Intent,
+  type AnalysisRetrievalStrategy,
+  type QueryAnalysisResult,
+  type QueryTask,
+} from '@/interfaces/query-understanding';
+import { ConversationStateService } from '@/services/conversations';
+import { QueryPreprocessingService } from '@/services/preprocessing';
+import {
+  QueryAnalysisEngine,
+  TaskPlanner,
+  type QueryAnalysisDependencies,
+} from '@/services/query-understanding';
 import type {
-  EvaluationActual,
   BenchmarkTurn,
+  EvaluationActual,
   MovieChatBenchmark,
 } from './evaluation.types.js';
 import type { EvaluationAdapter } from './evaluation-runner.js';
 
-const directActual = (
-  capability: EvaluationActual['capability'],
+const offlineAnalysis: QueryAnalysisDependencies = {
+  classifyIntent: async () => ({
+    label: Intent.GENERAL_CHAT,
+    confidence: 0,
+    rankings: Object.freeze([]),
+  }),
+  classifyEmotion: async () => ({ label: 'neutral', confidence: 1 }),
+};
+
+const capabilityFor = (
   intent: Intent,
-  answerType: EvaluationActual['answerType'],
-  latencyMs: number,
-  preferencesPreserved: boolean,
-): EvaluationActual => ({
-  capability,
-  intent,
-  entities: [],
-  relationships: [],
-  retrievalRoute: ['NONE'],
-  knowledgeDomains: [],
-  answerType,
-  constraints: {},
-  movies: [],
-  recommendations: [],
-  citations: [],
-  supportedCitationIds: [],
-  unsupportedClaims: 0,
-  factualClaims: 0,
-  memoryEntities: [],
-  resolvedPronouns: [],
-  preferencesPreserved,
-  cacheHit: false,
-  latencyMs,
-  plannerMs: 0,
-  retrievalMs: 0,
-  composerMs: 0,
-  llmMs: 0,
-  tokens: 0,
-  plannerBypassed: true,
-  plannerRetries: 0,
-  plannerFallback: false,
-  promptSize: 0,
-  evidenceCount: 0,
-  promptReductionPercent: 0,
-});
+): EvaluationActual['capability'] => {
+  if (intent === Intent.GENERAL_CHAT) return 'GENERAL_CHAT';
+  if (intent === Intent.COMPARISON) return 'COMPARISON';
+  if (
+    intent === Intent.RECOMMENDATION
+    || intent === Intent.LIST_RECOMMENDATION
+  )
+    return 'RECOMMENDATIONS';
+  if (intent === Intent.SIMILAR_MOVIES || intent === Intent.DISCOVERY)
+    return 'DISCOVERY';
+
+  return 'MOVIE_KNOWLEDGE';
+};
+
+const answerTypeFor = (
+  task: QueryTask,
+): EvaluationActual['answerType'] => {
+  switch (task) {
+    case 'GREETING':
+    case 'CASUAL_CONVERSATION':
+      return 'GENERAL_CHAT';
+    case 'MOVIE_RECOMMENDATION':
+      return 'RECOMMENDATION';
+    case 'MOVIE_COMPARISON':
+      return 'COMPARISON';
+    case 'DATABASE_STATISTICS':
+      return 'SEARCH_RESULTS';
+    case 'METADATA_QUERY':
+      return 'FACT';
+    case 'RAG_QUESTION':
+      return 'SUMMARY';
+    case 'FOLLOW_UP_CONVERSATION':
+    case 'UNKNOWN_QUERY':
+      return 'UNKNOWN';
+  }
+};
+
+const retrievalRouteFor = (
+  strategy: AnalysisRetrievalStrategy,
+): EvaluationActual['retrievalRoute'] => {
+  switch (strategy) {
+    case 'NONE':
+    case 'MEMORY':
+      return ['NONE'];
+    case 'SEMANTIC':
+      return ['VECTOR'];
+    case 'KEYWORD':
+    case 'EXACT_ENTITY':
+      return ['STRUCTURED'];
+    case 'HYBRID':
+      return ['STRUCTURED', 'VECTOR'];
+  }
+};
+
+const knowledgeDomainsFor = (
+  analysis: QueryAnalysisResult,
+): EvaluationActual['knowledgeDomains'] => {
+  if (analysis.task === 'MOVIE_RECOMMENDATION') return ['SIMILAR_MOVIES'];
+  if (analysis.task === 'MOVIE_COMPARISON') return ['METADATA'];
+  if (analysis.task === 'DATABASE_STATISTICS') return ['METADATA'];
+  if (analysis.task === 'METADATA_QUERY') return ['METADATA'];
+  if (analysis.task === 'RAG_QUESTION') return ['DETAILED_SUMMARY'];
+
+  return [];
+};
 
 export class DeterministicEvaluationAdapter implements EvaluationAdapter {
   private readonly states = new Map<string, ConversationState>();
@@ -66,87 +105,35 @@ export class DeterministicEvaluationAdapter implements EvaluationAdapter {
     _turnIndex: number,
   ): Promise<EvaluationActual> {
     const startedAt = performance.now();
-    const previous = this.states.get(benchmark.id) ?? ConversationStateService.empty();
-    const state = ConversationStateService.applyAnswerPreferences(previous, turn.query);
-    const route = QueryRouter.route(turn.query, state);
-    if (route.capability === 'GENERAL_CHAT' || route.capability === 'META') {
-      this.states.set(benchmark.id, state);
-      const introduction = /\b(?:who are you|introduce yourself)\b/i.test(turn.query);
-
-      return directActual(
-        route.capability,
-        Intent.GENERAL_CHAT,
-        introduction ? 'INTRODUCTION' : 'GENERAL_CHAT',
-        performance.now() - startedAt,
-        JSON.stringify(state.answerPreferences) !== JSON.stringify(
-          ConversationStateService.empty().answerPreferences,
-        ) || JSON.stringify(previous.answerPreferences)
-          === JSON.stringify(state.answerPreferences),
-      );
-    }
-
-    const plannerStartedAt = performance.now();
-    const context = ContextEntityResolutionEngine.resolve(
-      EntityAliasDictionary.normalizeQuery(turn.query),
-      state,
+    const previous =
+      this.states.get(benchmark.id) ?? ConversationStateService.empty();
+    const state = ConversationStateService.applyAnswerPreferences(
+      previous,
+      turn.query,
     );
-    const extraction = EntityExtractionEngine.extract({
-      originalQuery: turn.query,
-      resolvedQuery: context.rewrittenQuery,
-      resolvedContextEntities: context.resolvedEntities,
-      conversationContext: context.activeContext,
-    });
-    const linkedEntities = extraction.entities.map((entity) => ({
-      id: `evaluation:${entity.type.toLocaleLowerCase()}:${entity.normalizedValue
-        .toLocaleLowerCase().replace(/\s+/g, '-')}`,
-      type: entity.type,
-      title: entity.normalizedValue,
-      aliases: [],
-      confidence: entity.confidence,
-      metadata: { evaluationFallback: true },
-    }));
-    const semantic = SemanticIntentEngine.understand({
-      originalQuery: turn.query,
-      resolvedQuery: context.rewrittenQuery,
-      conversationContext: context.activeContext,
-      linkedEntities,
-      linkedRelationships: [],
-    });
-    const ir = MovieQueryIRCompiler.compile({
-      originalQuery: turn.query,
-      resolvedQuery: context.rewrittenQuery,
-      contextResolution: context,
-      linkedEntities,
-      semanticIntent: semantic,
-    });
-    let plan;
-    try {
-      plan = QueryPlannerService.planIr(ir);
-    } catch {
-      plan = HeuristicRouterService.fallback(context.rewrittenQuery);
-    }
+    const canonical = QueryPreprocessingService.process(turn.query);
+    const plannerStartedAt = performance.now();
+    const analysis = await QueryAnalysisEngine.analyze(
+      canonical,
+      offlineAnalysis,
+    );
+    const plan = TaskPlanner.plan(canonical, analysis);
     const plannerMs = performance.now() - plannerStartedAt;
-    const composerStartedAt = performance.now();
-    const answerType = AnswerComposer.answerTypeFor(plan.rewrittenQuery, plan);
-    const knowledge = KnowledgeRouter.route(answerType, ir);
-    const composerMs = performance.now() - composerStartedAt;
     const nextState = ConversationStateService.updateAfterPlan(state, plan);
     this.states.set(benchmark.id, nextState);
-    const entities = [
-      ir.primaryEntity?.value,
-      ...ir.secondaryEntities.map(({ value }) => value),
-    ].filter((value): value is string => Boolean(value));
+    const entities = analysis.entities.map(({ normalizedValue }) =>
+      normalizedValue,
+    );
 
     return {
-      capability: route.capability,
-      intent: plan.intent,
+      capability: capabilityFor(analysis.intent),
+      intent: analysis.intent,
       entities,
-      relationships: ir.relationships.map(({ subject, relation, object }) =>
-        `${subject}|${relation}|${object}`),
-      retrievalRoute: [...new Set(knowledge.routes.map(({ method }) => method))],
-      knowledgeDomains: knowledge.routes.map(({ section }) => section),
-      answerType,
-      constraints: ir.constraints,
+      relationships: [],
+      retrievalRoute: retrievalRouteFor(analysis.retrievalStrategy),
+      knowledgeDomains: knowledgeDomainsFor(analysis),
+      answerType: answerTypeFor(analysis.task),
+      constraints: analysis.constraints,
       movies: entities,
       recommendations: [],
       citations: [],
@@ -154,21 +141,19 @@ export class DeterministicEvaluationAdapter implements EvaluationAdapter {
       unsupportedClaims: 0,
       factualClaims: 0,
       memoryEntities: nextState.activeEntities,
-      resolvedPronouns: Object.keys(context.resolvedPronouns),
-      preferencesPreserved: JSON.stringify(nextState.answerPreferences)
+      resolvedPronouns:
+        analysis.task === 'FOLLOW_UP_CONVERSATION' ? ['reference'] : [],
+      preferencesPreserved:
+        JSON.stringify(nextState.answerPreferences)
         === JSON.stringify(state.answerPreferences),
-      cacheHit: knowledge.reuseProfile,
+      cacheHit: false,
       latencyMs: performance.now() - startedAt,
       plannerMs,
       retrievalMs: 0,
-      composerMs,
+      composerMs: 0,
       llmMs: 0,
       tokens: 0,
-      plannerBypassed: [
-        'GENERAL_CHAT', 'MOVIE_FACT', 'ENTITY_LOOKUP', 'PROPERTY_LOOKUP',
-        'SECTION_QUERY', 'LIST_RECOMMENDATION', 'DISCOVERY', 'RANKING',
-        'SUMMARY', 'CLARIFICATION',
-      ].includes(ir.task),
+      plannerBypassed: true,
       plannerRetries: 0,
       plannerFallback: false,
       promptSize: 0,

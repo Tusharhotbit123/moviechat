@@ -1,9 +1,56 @@
-import type {
-  AnswerType,
-  KnowledgeSection,
-  QueryCapability,
-} from '@/interfaces';
 import type { Intent } from '@/interfaces/query-understanding';
+
+export type EvaluationCapability =
+  | 'GENERAL_CHAT'
+  | 'MOVIE_KNOWLEDGE'
+  | 'RECOMMENDATIONS'
+  | 'COMPARISON'
+  | 'DISCOVERY'
+  | 'META';
+
+export type EvaluationAnswerType =
+  | 'SUMMARY'
+  | 'PLOT'
+  | 'ENDING'
+  | 'FACT'
+  | 'FACT_COLLECTION'
+  | 'TRIVIA'
+  | 'CAST'
+  | 'DIRECTOR'
+  | 'TIMELINE'
+  | 'COMPARISON'
+  | 'RECOMMENDATION'
+  | 'SEARCH_RESULTS'
+  | 'GENERAL_CHAT'
+  | 'INTRODUCTION'
+  | 'UNKNOWN';
+
+export type EvaluationKnowledgeDomain =
+  | 'METADATA'
+  | 'PLOT'
+  | 'DETAILED_SUMMARY'
+  | 'ENDING'
+  | 'CHARACTERS'
+  | 'CAST'
+  | 'CREW'
+  | 'PRODUCTION'
+  | 'BEHIND_THE_SCENES'
+  | 'BUDGET'
+  | 'BOX_OFFICE'
+  | 'AWARDS'
+  | 'CRITICAL_RECEPTION'
+  | 'THEMES'
+  | 'GENRES'
+  | 'RATINGS'
+  | 'TRIVIA'
+  | 'QUOTES'
+  | 'SOUNDTRACK'
+  | 'FILMING_LOCATIONS'
+  | 'TIMELINE'
+  | 'SIMILAR_MOVIES'
+  | 'RECOMMENDATION_GRAPH'
+  | 'FRANCHISE'
+  | 'RELEASE_INFORMATION';
 
 export type EvaluationCategory =
   | 'RECOMMENDATION' | 'FOLLOW_UP' | 'PLOT' | 'ENDING' | 'AWARDS'
@@ -26,15 +73,15 @@ export interface EvaluationRules {
 }
 
 export interface BenchmarkExpectation {
-  capability: QueryCapability;
+  capability: EvaluationCapability;
   intent: Intent;
   entities: string[];
   relationships: string[];
   retrievalRoute: Array<'STRUCTURED' | 'VECTOR' | 'GRAPH' | 'NONE'>;
-  knowledgeDomains: KnowledgeSection[];
+  knowledgeDomains: EvaluationKnowledgeDomain[];
   movies: string[];
   constraints: Record<string, unknown>;
-  answerType: AnswerType;
+  answerType: EvaluationAnswerType;
 }
 
 export interface BenchmarkTurn {
@@ -60,13 +107,13 @@ export interface RecommendationCandidate {
 }
 
 export interface EvaluationActual {
-  capability: QueryCapability;
+  capability: EvaluationCapability;
   intent: Intent;
   entities: string[];
   relationships: string[];
   retrievalRoute: Array<'STRUCTURED' | 'VECTOR' | 'GRAPH' | 'NONE'>;
-  knowledgeDomains: KnowledgeSection[];
-  answerType: AnswerType;
+  knowledgeDomains: EvaluationKnowledgeDomain[];
+  answerType: EvaluationAnswerType;
   constraints: Record<string, unknown>;
   movies: string[];
   recommendations: RecommendationCandidate[];

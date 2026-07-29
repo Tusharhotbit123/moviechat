@@ -1,7 +1,7 @@
 import type { ChatMessage } from '@/interfaces/chat';
 import type { LLMGateway, LlmChatRequest } from '@/interfaces/llm';
 import { estimatePromptTokens, parseSse, request } from './http-client.js';
-import { plannerProviderError, providerError } from './gateway-errors.js';
+import { providerError } from './gateway-errors.js';
 
 interface GeminiOptions {
   model: string;
@@ -42,12 +42,11 @@ const mapMessages = (messages: ChatMessage[]) => {
   };
 };
 
-const body = (input: LlmChatRequest, structured = false) => ({
+const body = (input: LlmChatRequest) => ({
   ...mapMessages(input.messages),
   generationConfig: {
-    temperature: input.temperature ?? (structured ? 0 : 0.2),
+    temperature: input.temperature ?? 0.2,
     ...(input.maxTokens ? { maxOutputTokens: input.maxTokens } : {}),
-    ...(structured ? { responseMimeType: 'application/json' } : {}),
   },
 });
 
@@ -61,18 +60,15 @@ const content = (response: GeminiResponse): string => rawContent(response).trim(
 const complete = async (
   options: GeminiOptions,
   input: LlmChatRequest,
-  structured = false,
-  timeoutMs?: number,
-  operation: 'planner' | 'answer' = 'answer',
 ): Promise<GeminiResponse> => {
   const response = await request(endpoint(options, 'generateContent'), {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(body(input, structured)),
-  }, timeoutMs, {
+    body: JSON.stringify(body(input)),
+  }, undefined, {
     provider: 'gemini',
     model: options.model,
-    operation,
+    operation: 'answer',
     promptTokenEstimate: estimatePromptTokens(input.messages),
     ...(input.maxTokens !== undefined
       ? { completionTokenLimit: input.maxTokens } : {}),
@@ -82,24 +78,19 @@ const complete = async (
 };
 
 export const createGeminiGateway = (options: GeminiOptions): LLMGateway => {
-  const chat = async (input: LlmChatRequest, structured = false) => {
+  const chat = async (input: LlmChatRequest) => {
     try {
-      return content(await complete(options, input, structured));
+      return content(await complete(options, input));
     } catch (error) {
-      throw providerError('gemini', structured ? 'structured request' : 'request', error);
+      throw providerError('gemini', 'request', error);
     }
   };
 
   return {
     name: 'gemini',
     model: options.model,
-    plannerModel: options.model,
-    chatModel: options.model,
     initialize: async () => undefined,
-    generate: ({ prompt, ...generation }) =>
-      chat({ messages: [{ role: 'user', content: prompt }], ...generation }),
     chat: (input) => chat(input),
-    structuredChat: (input) => chat(input, true),
     stream: async function* (input) {
       try {
         const response = await request(
@@ -125,31 +116,6 @@ export const createGeminiGateway = (options: GeminiOptions): LLMGateway => {
         }
       } catch (error) {
         throw providerError('gemini', 'streaming', error);
-      }
-    },
-    jsonChat: async ({ messages, maxTokens, timeoutMs }) => {
-      try {
-        const result = await complete(
-          options,
-          { messages, maxTokens, temperature: 0 },
-          true,
-          timeoutMs,
-          'planner',
-        );
-
-        return {
-          content: content(result),
-          usage: {
-            ...(result.usageMetadata?.promptTokenCount !== undefined
-              ? { promptTokens: result.usageMetadata.promptTokenCount } : {}),
-            ...(result.usageMetadata?.candidatesTokenCount !== undefined
-              ? { completionTokens: result.usageMetadata.candidatesTokenCount } : {}),
-            ...(result.usageMetadata?.totalTokenCount !== undefined
-              ? { totalTokens: result.usageMetadata.totalTokenCount } : {}),
-          },
-        };
-      } catch (error) {
-        throw plannerProviderError('gemini', error);
       }
     },
   };

@@ -1,5 +1,4 @@
 import type { LLMGateway, LlmChatRequest } from '@/interfaces/llm';
-import { QueryPlannerError } from '@/exceptions';
 import { logger } from '@/logger';
 import {
   estimatePromptTokens,
@@ -8,14 +7,12 @@ import {
 } from './http-client.js';
 import {
   isProviderHttpError,
-  plannerProviderError,
   providerError,
 } from './gateway-errors.js';
 
 interface OllamaOptions {
   model: string;
   baseUrl: string;
-  plannerTimeoutMs?: number;
   answerTimeoutMs?: number;
   healthTimeoutMs?: number;
   readinessTimeoutMs?: number;
@@ -71,101 +68,17 @@ const ollamaError = (
         : error,
     );
 
-const answerSchema = {
-  type: 'object',
-  properties: {
-    answer: { type: 'string' },
-    mentionedMovieIds: { type: 'array', items: { type: 'string' } },
-    recommendedMovieIds: { type: 'array', items: { type: 'string' } },
-    citations: { type: 'array', items: { type: 'string' } },
-    confidence: { type: 'number', minimum: 0, maximum: 1 },
-  },
-  required: [
-    'answer',
-    'mentionedMovieIds',
-    'recommendedMovieIds',
-    'citations',
-    'confidence',
-  ],
-  additionalProperties: false,
-} as const;
-
-const plannerSchema = {
-  type: 'object',
-  properties: {
-    intent: { type: 'string' },
-    requestedEntities: { type: 'array', items: { type: 'string' } },
-    requestedEvidence: { type: 'array', items: { type: 'string' } },
-    constraints: {
-      type: 'object',
-      properties: {
-        filters: { type: 'object' },
-        limit: { type: 'integer', minimum: 1 },
-      },
-      required: ['filters'],
-      additionalProperties: false,
-    },
-    comparisonTargets: { type: 'array', items: { type: 'string' } },
-    followUpReferences: { type: 'array', items: { type: 'string' } },
-    aggregation: {
-      anyOf: [
-        { type: 'null' },
-        {
-          type: 'object',
-          properties: {
-            type: { enum: ['COUNT', 'GROUP_BY'] },
-            field: { type: 'string' },
-          },
-          required: ['type'],
-          additionalProperties: false,
-        },
-      ],
-    },
-    sorting: {
-      anyOf: [
-        { type: 'null' },
-        {
-          type: 'object',
-          properties: {
-            field: { type: 'string' },
-            direction: { enum: ['asc', 'desc'] },
-          },
-          required: ['field', 'direction'],
-          additionalProperties: false,
-        },
-      ],
-    },
-    needsClarification: { type: 'boolean' },
-    rewrittenQuery: { type: 'string' },
-  },
-  required: [
-    'intent',
-    'requestedEntities',
-    'requestedEvidence',
-    'constraints',
-    'comparisonTargets',
-    'followUpReferences',
-    'aggregation',
-    'sorting',
-    'needsClarification',
-    'rewrittenQuery',
-  ],
-  additionalProperties: false,
-} as const;
-
 const payload = (
   options: OllamaOptions,
   input: LlmChatRequest,
-  format?: 'json' | Record<string, unknown>,
   stream = false,
 ) => ({
   model: options.model,
   messages: input.messages,
   stream,
-  ...(format ? { format } : {}),
   ...(options.keepAlive ? { keep_alive: options.keepAlive } : {}),
   options: {
-    temperature: input.temperature ?? (format ? 0 : 0.2),
+    temperature: input.temperature ?? 0.2,
     ...(input.maxTokens ? { num_predict: input.maxTokens } : {}),
     ...(options.contextLength ? { num_ctx: options.contextLength } : {}),
   },
@@ -175,19 +88,17 @@ const complete = async (
   options: OllamaOptions,
   input: LlmChatRequest,
   configuration: {
-    format?: 'json' | Record<string, unknown>;
-    operation: 'planner' | 'answer';
     timeoutMs: number;
   },
 ): Promise<OllamaResponse> => {
   const response = await request(endpoint(options.baseUrl, '/api/chat'), {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(payload(options, input, configuration.format)),
+    body: JSON.stringify(payload(options, input)),
   }, configuration.timeoutMs, {
     provider: 'ollama',
     model: options.model,
-    operation: configuration.operation,
+    operation: 'answer',
     promptTokenEstimate: estimatePromptTokens(input.messages),
     ...(input.maxTokens !== undefined
       ? { completionTokenLimit: input.maxTokens } : {}),
@@ -198,7 +109,7 @@ const complete = async (
     {
       provider: 'ollama',
       model: options.model,
-      operation: configuration.operation,
+      operation: 'answer',
       promptTokens: result.prompt_eval_count,
       completionTokens: result.eval_count,
       totalDurationMs: result.total_duration === undefined
@@ -217,24 +128,18 @@ const complete = async (
 };
 
 export const createOllamaGateway = (options: OllamaOptions): LLMGateway => {
-  const plannerTimeoutMs = options.plannerTimeoutMs ?? 10_000;
   const answerTimeoutMs = options.answerTimeoutMs ?? 120_000;
   const healthTimeoutMs = options.healthTimeoutMs ?? 5_000;
   const readinessTimeoutMs = options.readinessTimeoutMs ?? answerTimeoutMs;
 
-  const chat = async (
-    input: LlmChatRequest,
-    format?: 'json' | Record<string, unknown>,
-  ) => {
+  const chat = async (input: LlmChatRequest) => {
     try {
       return (await complete(options, input, {
-        ...(format ? { format } : {}),
-        operation: 'answer',
         timeoutMs: answerTimeoutMs,
       })).message?.content?.trim() ?? '';
     } catch (error) {
       throw ollamaError(
-        format ? 'structured request' : 'request',
+        'request',
         error,
         answerTimeoutMs,
         options.model,
@@ -283,7 +188,7 @@ export const createOllamaGateway = (options: OllamaOptions): LLMGateway => {
           temperature: 0,
           maxTokens: 2,
         },
-        { operation: 'answer', timeoutMs: readinessTimeoutMs },
+        { timeoutMs: readinessTimeoutMs },
       );
     } catch (error) {
       throw ollamaError(
@@ -298,20 +203,15 @@ export const createOllamaGateway = (options: OllamaOptions): LLMGateway => {
   return {
     name: 'ollama',
     model: options.model,
-    plannerModel: options.model,
-    chatModel: options.model,
     initialize: readinessCheck,
     healthCheck,
-    generate: ({ prompt, ...generation }) =>
-      chat({ messages: [{ role: 'user', content: prompt }], ...generation }),
     chat: (input) => chat(input),
-    structuredChat: (input) => chat(input, answerSchema),
     stream: async function* (input) {
       try {
         const response = await request(endpoint(options.baseUrl, '/api/chat'), {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify(payload(options, input, undefined, true)),
+          body: JSON.stringify(payload(options, input, true)),
         }, answerTimeoutMs, {
           provider: 'ollama',
           model: options.model,
@@ -327,47 +227,6 @@ export const createOllamaGateway = (options: OllamaOptions): LLMGateway => {
         }
       } catch (error) {
         throw ollamaError('streaming', error, answerTimeoutMs, options.model);
-      }
-    },
-    jsonChat: async ({ messages, maxTokens }) => {
-      try {
-        const result = await complete(
-          options,
-          { messages, maxTokens, temperature: 0 },
-          {
-            format: plannerSchema,
-            operation: 'planner',
-            timeoutMs: plannerTimeoutMs,
-          },
-        );
-        const promptTokens = result.prompt_eval_count;
-        const completionTokens = result.eval_count;
-
-        return {
-          content: result.message?.content?.trim() ?? '',
-          usage: {
-            ...(promptTokens !== undefined ? { promptTokens } : {}),
-            ...(completionTokens !== undefined ? { completionTokens } : {}),
-            ...(promptTokens !== undefined && completionTokens !== undefined
-              ? { totalTokens: promptTokens + completionTokens } : {}),
-          },
-        };
-      } catch (error) {
-        if (isUnavailable(error))
-          throw new QueryPlannerError(
-            'PLANNER_NETWORK_ERROR',
-            unavailableMessage,
-            true,
-            { cause: error },
-          );
-        if (isProviderHttpError(error) && error.timedOut)
-          throw new QueryPlannerError(
-            'PLANNER_TIMEOUT',
-            `ollama planner timed out after ${plannerTimeoutMs}ms`,
-            false,
-            { cause: error },
-          );
-        throw plannerProviderError('ollama', error);
       }
     },
   };
