@@ -1,4 +1,4 @@
-import { parse } from "csv-parse/sync";
+import { parse } from "csv-parse/browser/esm/sync";
 
 export const MAX_CSV_BYTES = 10 * 1024 * 1024;
 

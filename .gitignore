@@ -5,7 +5,7 @@ node_modules/
 # Build and test output
 dist/
 coverage/
-backend/evaluation/
+evaluation-output/
 .vite/
 *.tsbuildinfo
 
@@ -31,3 +31,4 @@ Thumbs.db
 *.tmp
 *.swp
 *~
+backend/models/
