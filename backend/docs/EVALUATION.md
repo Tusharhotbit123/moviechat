@@ -1,36 +1,48 @@
-# MovieChat Evaluation Framework
+# Testing and evaluation
 
-Run the deterministic, offline quality gate:
+Use three levels of validation.
+
+## 1. Code checks
+
+```bash
+pnpm typecheck
+pnpm lint
+pnpm test
+```
+
+These commands check strict TypeScript, code rules, unit tests, integration
+tests, route tests, and architecture boundaries.
+
+## 2. Offline quality gate
 
 ```bash
 pnpm evaluate:ci
 ```
 
-This evaluates 535 benchmark scenarios containing 595 turns. The corpus covers
-recommendations, factual domains, comparisons, ambiguity, greetings, and
-multi-turn context behavior. It does not call a live LLM or external retrieval
-provider, making results reproducible in pull requests.
+The deterministic benchmark covers intent, entities, constraints, retrieval
+routing, recommendations, greetings, ambiguity, and multi-turn context. It does
+not call a live LLM or retrieval provider, so results are repeatable in CI.
 
-Reports are written to `evaluation-output/`:
+Reports are written to the ignored `evaluation-output/` directory:
 
-- `latest.json`: complete metrics and per-turn results
-- `failures.json`: expected/actual values, failing stage, reason, and suggested
-  root cause
-- `dashboard.md`: current quality, performance percentiles, category failures,
-  and regression history
-- `history.json`: the latest 100 evaluation runs
+- `latest.json` contains metrics and per-turn results.
+- `failures.json` explains failed expectations.
+- `dashboard.md` gives a readable summary.
+- `history.json` keeps recent runs.
 
-Quality thresholds live in `evaluation.thresholds.json`. CI fails when any
-configured threshold is missed. Raise thresholds when an improvement becomes
-the new baseline; do not lower them without reviewing the failure report.
+Thresholds live in `evaluation.thresholds.json`. Raise a threshold when an
+improvement becomes the new baseline. Do not lower one without reviewing the
+failures.
 
-## Evaluation modes
+## 3. Live smoke test
 
-`DeterministicEvaluationAdapter` evaluates routing, semantic intent, entity and
-relationship extraction, constraints, knowledge domains, context resolution,
-and planner/composer latency without network access.
+```bash
+pnpm smoke
+```
 
-`EvaluationRunner` accepts any `EvaluationAdapter`. Provider-backed or recorded
-adapters can populate answer claims, citations, recommendations, token usage,
-and LLM latency to run the same grounding and recommendation metrics against
-full end-to-end responses.
+This runs representative conversations through the real configured pipeline.
+It requires PostgreSQL, Redis, local analysis models, catalog data, and the
+selected LLM provider.
+
+Offline evaluation protects deterministic behavior. The smoke test checks that
+the assembled runtime system actually works.

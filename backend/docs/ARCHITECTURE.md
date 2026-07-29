@@ -1,71 +1,89 @@
-# Architecture
+# Backend architecture
 
-## Request layering
+MovieChat is a modular TypeScript application. Each layer has one job:
 
-```mermaid
-flowchart LR
-  HTTP --> Middleware --> Controller --> Zod[DTO validation] --> Service --> Repository --> Prisma --> PostgreSQL
-  Service --> Cache[Redis cache]
-  Service --> Provider[External provider interfaces]
-  Service --> Queue[BullMQ]
+```text
+HTTP request
+    ↓
+Middleware        authentication, security, request IDs, validation
+    ↓
+Controller        HTTP input and output only
+    ↓
+Service           application and domain rules
+    ↓
+Repository        database access only
+    ↓
+PostgreSQL / Redis / external provider
 ```
 
-`app.ts` composes infrastructure and domain dependencies. The source tree uses centralized MVC/layer folders with domain-specific subfolders. Services depend on narrow interfaces at external boundaries, keeping HTTP, business logic, and persistence concerns separate.
+Dependencies point inward through small interfaces. Provider-specific code stays
+in gateways, database code stays in repositories, and HTTP code stays in
+controllers.
 
-## Entity relationships
+## Main runtime components
 
-```mermaid
-erDiagram
-  User ||--o{ UserRole : has
-  Role ||--o{ UserRole : assigned
-  Role ||--o{ RolePermission : grants
-  Permission ||--o{ RolePermission : included
-  User ||--o{ Session : owns
-  Session ||--o{ RefreshToken : rotates
-  User ||--o{ Conversation : starts
-  Conversation ||--o{ Message : contains
-  KnowledgeDocument ||--o{ KnowledgeChunk : splits
-  User ||--o{ AuditLog : acts
+- **Express API** serves authentication, conversations, chat, movies, search,
+  and administration routes.
+- **PostgreSQL and Prisma** store users, sessions, conversations, catalog data,
+  knowledge documents, and chunks.
+- **PGVector** supports semantic retrieval over stored knowledge.
+- **Redis** stores caches and BullMQ queue state.
+- **BullMQ workers** process ingestion, embeddings, movie synchronization,
+  cleanup, and summaries.
+- **TurnOrchestrator** runs the chat stages in a fixed order.
+- **LLMFactory** supplies the configured planner and answer gateways.
+
+## Chat responsibility boundaries
+
+```text
+Preprocessing → Analysis → Planning → Retrieval
+      → Context → Prompt → Generation → Post-processing
 ```
 
-## Authentication flow
+Query Analysis owns semantic decisions. Later stages consume its immutable
+result and do not classify the query again. Retrieval finds evidence but does
+not build prompts. Context Assembly organizes evidence but does not rewrite it.
+Prompt Assembly uses deterministic templates. Generation only calls the
+configured model. Post-processing only cleans and formats the answer.
 
-```mermaid
-sequenceDiagram
-  participant C as Client
-  participant A as Auth service
-  participant DB as PostgreSQL
-  C->>A: credentials + device ID
-  A->>DB: verify user, upsert device session
-  A->>DB: store refresh token hash/family
-  A-->>C: access + refresh JWT
-  C->>A: refresh JWT
-  A->>DB: verify unused hash and session
-  A->>DB: atomically mark used + insert replacement
-  A-->>C: rotated pair
-  Note over A,DB: Reuse revokes the entire family
+See [Chat pipeline](CHAT_PIPELINE.md) for the complete request flow.
+
+## Authentication
+
+Passwords are hashed with Argon2id. Login returns a short-lived access token and
+a refresh token. Refresh tokens rotate on use, and only their hashes are stored.
+Reusing an old refresh token revokes its token family.
+
+Protected routes use bearer authentication:
+
+```http
+Authorization: Bearer <access-token>
 ```
 
-## RAG and ETL
+Administrator routes additionally require the `ADMIN` or `SUPER_ADMIN` role.
 
-```mermaid
-flowchart TD
-  Source[TMDB / Wikipedia / Markdown / PDF / JSON] --> Extract --> Normalize --> Clean --> Dedupe --> Chunk --> Metadata --> Embed --> PGV[(pgvector)] --> Redis
-  Query --> QE[Query embedding] --> Hybrid[Vector + full-text search] --> Filter --> Rank --> Compress[Context selection] --> Prompt --> LLM --> SSE
+## Background work
+
+The API adds jobs to BullMQ. The worker consumes those jobs separately:
+
+```text
+API → Redis/BullMQ → Worker → PostgreSQL/PGVector
 ```
 
-JSON and Markdown adapters are implemented. All future connectors implement `DocumentSource`, so PDF, Wikipedia, and TMDB ingestion can be added without changing the ETL orchestration.
+Local development starts both processes with `pnpm dev`. Production should run
+`pnpm start` and `pnpm worker` as separate process types so they can scale
+independently.
 
-## Worker flow
+## Source layout
 
-```mermaid
-flowchart LR
-  API --> BullMQ --> E[Embedding worker]
-  BullMQ --> K[Knowledge ETL worker]
-  BullMQ --> M[Movie sync worker]
-  BullMQ --> C[Cleanup worker]
-  BullMQ --> S[Summary worker]
-  E & K & M & C & S --> Logs[Pino logs]
-```
-
-Jobs retry five times with exponential backoff. Consumers run separately through `pnpm worker`; scale the worker process independently from the API.
+| Directory          | Responsibility                           |
+| ------------------ | ---------------------------------------- |
+| `src/controllers`  | HTTP handlers                            |
+| `src/dto`          | Request validation schemas               |
+| `src/services`     | Application logic and pipeline engines   |
+| `src/repositories` | Persistence                              |
+| `src/gateways`     | External provider adapters               |
+| `src/interfaces`   | Shared contracts                         |
+| `src/routes`       | Route registration                       |
+| `src/middleware`   | Authentication, validation, and security |
+| `src/workers`      | BullMQ consumers                         |

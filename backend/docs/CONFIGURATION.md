@@ -1,0 +1,128 @@
+# Backend configuration
+
+Copy `.env.example` to `.env` before starting the backend:
+
+```bash
+cp .env.example .env
+```
+
+The application validates configuration during startup and stops with a clear
+error when a required value is missing.
+
+## Required local values
+
+The included Docker Compose file exposes PostgreSQL and Redis on these host
+ports:
+
+```dotenv
+DATABASE_URL=postgresql://moviechat:moviechat@localhost:5434/moviechat?schema=public
+REDIS_URL=redis://localhost:6380
+```
+
+Use different random values of at least 32 characters:
+
+```dotenv
+JWT_ACCESS_SECRET=replace-with-a-long-random-value
+JWT_REFRESH_SECRET=replace-with-another-long-random-value
+```
+
+The frontend and admin dashboard are allowed by default:
+
+```dotenv
+CORS_ORIGINS=http://localhost:3000,http://localhost:3001
+```
+
+## Local query-analysis models
+
+Intent and emotion models are stored under `MODEL_ROOT`:
+
+```dotenv
+MODEL_ROOT=./models
+INTENT_MODEL_PATH=intent
+EMOTION_MODEL_PATH=emotion
+```
+
+Install them once:
+
+```bash
+pnpm download-models
+```
+
+At runtime, Transformers.js uses local files only. Missing or incomplete model
+directories fail startup; the application never downloads a model
+automatically.
+
+## LLM providers
+
+Answer generation supports `groq`, `ollama`, `gemini`, and `openrouter`.
+Query analysis and task planning do not use the answer provider.
+
+Groq is the recommended setup:
+
+```dotenv
+ANSWER_PROVIDER=groq
+ANSWER_MODEL=llama-3.3-70b-versatile
+GROQ_API_KEY=your-key
+```
+
+For fully local generation with Ollama:
+
+```dotenv
+ANSWER_PROVIDER=ollama
+ANSWER_MODEL=qwen2.5:3b
+OLLAMA_BASE_URL=http://localhost:11434
+```
+
+Install the Ollama model with `ollama pull qwen2.5:3b`.
+
+API keys are required only for selected hosted providers:
+
+- `GROQ_API_KEY`
+- `GEMINI_API_KEY`
+- `OPENROUTER_API_KEY`
+
+## Debugging and logs
+
+Detailed debug APIs and pipeline traces are disabled by default:
+
+```dotenv
+DEBUG_API_ENABLED=false
+DEBUG_PIPELINE=false
+```
+
+Enable them only in local development. Debug APIs are never mounted in
+production.
+
+Chat request records are written to one filtered JSONL file:
+
+```dotenv
+LOG_FILE_ENABLED=true
+LOG_FILE_PATH=./logs/chat.jsonl
+LOG_LEVEL=info
+```
+
+The file keeps request IDs, major stage summaries, failures, and the
+user/assistant conversation. It excludes startup, worker, health-check, and
+low-level processor noise. Secrets, vectors, embeddings, and full prompts are
+redacted.
+
+## Administrator account
+
+Configure credentials and then run `pnpm seed:admin`:
+
+```dotenv
+ADMIN_SEED_EMAIL=admin@moviechat.ai
+ADMIN_SEED_PASSWORD=use-a-strong-password
+```
+
+In development, administrator access tokens may use
+`DEVELOPMENT_ADMIN_ACCESS_TOKEN_TTL`. Production access tokens always use the
+normal `ACCESS_TOKEN_TTL`.
+
+## External data
+
+- `TMDB_API_TOKEN` enables TMDB movie discovery.
+- `MEDIAWIKI_*` configures Wikipedia ingestion.
+
+Defaults and all available variables are documented directly in
+[`.env.example`](../.env.example).
