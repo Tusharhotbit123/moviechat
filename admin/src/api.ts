@@ -93,16 +93,132 @@ export type Conversation = {
 };
 
 type Envelope<T> = { success: true; data: T; meta?: { total: number } };
-const tokenKey = 'moviechat_admin_token';
-const imageBase = 'https://image.tmdb.org/t/p';
+type AuthTokens = {
+  accessToken: string;
+  refreshToken: string;
+  expiresIn: string;
+};
 
-async function request<T>(path: string, options: RequestInit = {}): Promise<Envelope<T>> {
-  const token = localStorage.getItem(tokenKey);
+const accessTokenKey = 'moviechat_admin_access_token';
+const legacyTokenKey = 'moviechat_admin_token';
+const refreshTokenKey = 'moviechat_admin_refresh_token';
+const deviceIdKey = 'moviechat_admin_device_id';
+const authExpiredEvent = 'moviechat:auth-expired';
+const imageBase = 'https://image.tmdb.org/t/p';
+let refreshInFlight: Promise<string> | null = null;
+
+const clearAuth = () => {
+  localStorage.removeItem(accessTokenKey);
+  localStorage.removeItem(legacyTokenKey);
+  localStorage.removeItem(refreshTokenKey);
+};
+
+const accessToken = () =>
+  localStorage.getItem(accessTokenKey) ?? localStorage.getItem(legacyTokenKey);
+
+const storeTokens = (tokens: AuthTokens) => {
+  localStorage.setItem(accessTokenKey, tokens.accessToken);
+  localStorage.setItem(refreshTokenKey, tokens.refreshToken);
+  localStorage.removeItem(legacyTokenKey);
+};
+
+const decodeAccessClaims = (
+  token: string,
+): { exp?: number; roles?: string[] } | null => {
+  try {
+    const payload = token.split('.')[1];
+    if (!payload) return null;
+    const normalized = payload.replace(/-/g, '+').replace(/_/g, '/');
+
+    return JSON.parse(atob(normalized)) as { exp?: number; roles?: string[] };
+  } catch {
+    return null;
+  }
+};
+
+const hasAdminRole = (token: string): boolean =>
+  decodeAccessClaims(token)?.roles?.some((role) =>
+    ['ADMIN', 'SUPER_ADMIN'].includes(role),
+  ) ?? false;
+
+const rawRequest = async (
+  path: string,
+  options: RequestInit,
+  token?: string,
+): Promise<Response> => {
   const headers = new Headers(options.headers);
   if (token) headers.set('Authorization', `Bearer ${token}`);
   if (options.body && !(options.body instanceof FormData))
     headers.set('Content-Type', 'application/json');
-  const response = await fetch(`${API_URL}${path}`, { ...options, headers });
+
+  return fetch(`${API_URL}${path}`, { ...options, headers });
+};
+
+const rotateAccessToken = async (failedAccessToken: string): Promise<string> => {
+  const currentAccessToken = accessToken();
+  if (currentAccessToken && currentAccessToken !== failedAccessToken)
+    return currentAccessToken;
+  if (refreshInFlight) return refreshInFlight;
+  refreshInFlight = (async () => {
+    const refreshToken = localStorage.getItem(refreshTokenKey);
+    if (!refreshToken) throw new Error('Your session has expired. Please sign in again.');
+    const response = await rawRequest('/auth/refresh', {
+      method: 'POST',
+      body: JSON.stringify({ refreshToken }),
+    });
+    const body = (await response.json().catch(() => null)) as
+      | Envelope<AuthTokens>
+      | { error?: { message?: string } }
+      | null;
+    if (!response.ok || !body || !('data' in body)) {
+      throw new Error(
+        body && 'error' in body
+          ? body.error?.message ?? 'Session refresh failed'
+          : 'Session refresh failed',
+      );
+    }
+    storeTokens(body.data);
+
+    return body.data.accessToken;
+  })().finally(() => {
+    refreshInFlight = null;
+  });
+
+  return refreshInFlight;
+};
+
+const authenticatedFetch = async (
+  path: string,
+  options: RequestInit = {},
+): Promise<Response> => {
+  let token = accessToken();
+  if (!token) {
+    clearAuth();
+    window.dispatchEvent(new Event(authExpiredEvent));
+    throw new Error('Please sign in to continue.');
+  }
+  let response = await rawRequest(path, options, token);
+  if (response.status !== 401) return response;
+  try {
+    token = await rotateAccessToken(token);
+    response = await rawRequest(path, options, token);
+    if (response.status === 401) {
+      clearAuth();
+      window.dispatchEvent(new Event(authExpiredEvent));
+    }
+
+    return response;
+  } catch (error) {
+    clearAuth();
+    window.dispatchEvent(new Event(authExpiredEvent));
+    throw error;
+  }
+};
+
+async function request<T>(path: string, options: RequestInit = {}): Promise<Envelope<T>> {
+  const response = path.startsWith('/auth/login')
+    ? await rawRequest(path, options)
+    : await authenticatedFetch(path, options);
   const body = (await response.json().catch(() => null)) as {
     error?: { message?: string };
   } | null;
@@ -113,26 +229,61 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<Enve
 }
 
 export const api = {
+  authExpiredEvent,
   image: (path?: string | null, size = 'w500') =>
     path ? `${imageBase}/${size}${path}` : '',
-  isAuthenticated: () => Boolean(localStorage.getItem(tokenKey)),
-  logout: () => localStorage.removeItem(tokenKey),
+  isAuthenticated: () => {
+    const token = accessToken();
+    if (!token || !hasAdminRole(token)) {
+      clearAuth();
+
+      return false;
+    }
+    const claims = decodeAccessClaims(token);
+    const accessValid = typeof claims?.exp === 'number' && claims.exp * 1000 > Date.now();
+
+    return accessValid || Boolean(localStorage.getItem(refreshTokenKey));
+  },
+  logout: async () => {
+    try {
+      if (accessToken())
+        await authenticatedFetch('/auth/logout', {
+          method: 'POST',
+          body: JSON.stringify({ allDevices: false }),
+        });
+    } finally {
+      clearAuth();
+    }
+  },
   login: async (email: string, password: string) => {
     const result = await request<{
       user: { displayName: string; roles: string[] };
-      tokens: { accessToken: string };
+      tokens: AuthTokens;
     }>('/auth/login', {
       method: 'POST',
       body: JSON.stringify({
         email,
         password,
-        deviceId: crypto.randomUUID(),
+        deviceId:
+          localStorage.getItem(deviceIdKey) ??
+          (() => {
+            const id = crypto.randomUUID();
+            localStorage.setItem(deviceIdKey, id);
+
+            return id;
+          })(),
         deviceName: 'Admin Studio',
       }),
     });
-    if (!result.data.user.roles.some((role) => ['ADMIN', 'SUPER_ADMIN'].includes(role)))
+    if (!result.data.user.roles.some((role) => ['ADMIN', 'SUPER_ADMIN'].includes(role))) {
+      await rawRequest(
+        '/auth/logout',
+        { method: 'POST', body: JSON.stringify({ allDevices: false }) },
+        result.data.tokens.accessToken,
+      ).catch(() => undefined);
       throw new Error('This account does not have admin access');
-    localStorage.setItem(tokenKey, result.data.tokens.accessToken);
+    }
+    storeTokens(result.data.tokens);
 
     return result.data.user;
   },
@@ -158,9 +309,7 @@ export const api = {
   cacheStatus: () =>
     request<CacheStatus>('/admin/etl/cache-status').then((r) => r.data),
   downloadLogs: async (id: string) => {
-    const response = await fetch(`${API_URL}/admin/jobs/${id}/logs/download`, {
-      headers: { Authorization: `Bearer ${localStorage.getItem(tokenKey) ?? ''}` },
-    });
+    const response = await authenticatedFetch(`/admin/jobs/${id}/logs/download`);
     if (!response.ok) throw new Error(`Log download failed (${response.status})`);
     const url = URL.createObjectURL(await response.blob());
     const link = document.createElement('a');
@@ -201,10 +350,9 @@ export const api = {
     message: string,
     onEvent: (event: string, data: Record<string, unknown>) => void,
   ) => {
-    const response = await fetch(`${API_URL}/chat/${conversationId}/stream`, {
+    const response = await authenticatedFetch(`/chat/${conversationId}/stream`, {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${localStorage.getItem(tokenKey) ?? ''}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({ message }),

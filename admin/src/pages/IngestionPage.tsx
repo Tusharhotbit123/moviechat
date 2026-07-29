@@ -65,7 +65,11 @@ export function IngestionPage() {
     void refresh().catch((reason: Error) => setError(reason.message));
   }, [refresh]);
   useEffect(() => {
-    if (!job) return;
+    if (
+      !job ||
+      !['WAITING', 'ACTIVE', 'PAUSED', 'DELAYED'].includes(job.status)
+    )
+      return;
     const poll = async () => {
       const [jobs, output] = await Promise.all([
         api.ingestionHistory(),
@@ -78,7 +82,7 @@ export function IngestionPage() {
     const timer = window.setInterval(() => void poll().catch(() => undefined), 1500);
 
     return () => clearInterval(timer);
-  }, [job?.id]);
+  }, [job?.id, job?.status]);
   useEffect(() => {
     if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight;
   }, [logs]);
@@ -119,13 +123,34 @@ export function IngestionPage() {
       setLoading(false);
     }
   };
-  const snapshot: IngestionSnapshot = job?.result ?? {
-    total: preview.length,
-    completed: 0,
-    imported: 0,
-    failed: 0,
-    skipped: 0,
-    movies: [],
+  const rawSnapshot = job?.result;
+  const snapshot: IngestionSnapshot = {
+    total: Number(rawSnapshot?.total ?? preview.length),
+    completed: Number(rawSnapshot?.completed ?? 0),
+    imported: Number(rawSnapshot?.imported ?? 0),
+    failed: Number(rawSnapshot?.failed ?? 0),
+    skipped: Number(rawSnapshot?.skipped ?? 0),
+    ...(typeof rawSnapshot?.currentMovie === 'string' ||
+    rawSnapshot?.currentMovie === null
+      ? { currentMovie: rawSnapshot.currentMovie }
+      : {}),
+    ...(rawSnapshot?.currentStage
+      ? { currentStage: rawSnapshot.currentStage }
+      : {}),
+    ...(typeof rawSnapshot?.totalChunks === 'number'
+      ? { totalChunks: rawSnapshot.totalChunks }
+      : {}),
+    ...(typeof rawSnapshot?.totalEmbeddings === 'number'
+      ? { totalEmbeddings: rawSnapshot.totalEmbeddings }
+      : {}),
+    ...(typeof rawSnapshot?.elapsedMs === 'number'
+      ? { elapsedMs: rawSnapshot.elapsedMs }
+      : {}),
+    ...(typeof rawSnapshot?.estimatedRemainingMs === 'number' ||
+    rawSnapshot?.estimatedRemainingMs === null
+      ? { estimatedRemainingMs: rawSnapshot.estimatedRemainingMs }
+      : {}),
+    movies: Array.isArray(rawSnapshot?.movies) ? rawSnapshot.movies : [],
   };
   const percent = snapshot.total
     ? Math.round((snapshot.completed / snapshot.total) * 100)
@@ -191,7 +216,11 @@ export function IngestionPage() {
             {job.status === 'ACTIVE' && (
               <Button
                 icon={<Pause />}
-                onClick={() => void api.pauseJob(job.id).then(refresh)}
+                onClick={() =>
+                  void api.pauseJob(job.id).then(refresh).catch((reason: Error) =>
+                    setError(reason.message),
+                  )
+                }
               >
                 Pause
               </Button>
@@ -199,7 +228,11 @@ export function IngestionPage() {
             {job.status === 'PAUSED' && (
               <Button
                 icon={<Play />}
-                onClick={() => void api.resumeJob(job.id).then(refresh)}
+                onClick={() =>
+                  void api.resumeJob(job.id).then(refresh).catch((reason: Error) =>
+                    setError(reason.message),
+                  )
+                }
               >
                 Resume
               </Button>
@@ -207,12 +240,23 @@ export function IngestionPage() {
             {job.status === 'FAILED' && (
               <Button
                 icon={<RotateCcw />}
-                onClick={() => void api.retry(job.id).then(refresh)}
+                onClick={() =>
+                  void api.retry(job.id).then(refresh).catch((reason: Error) =>
+                    setError(reason.message),
+                  )
+                }
               >
                 Retry
               </Button>
             )}
-            <Button icon={<Download />} onClick={() => void api.downloadLogs(job.id)}>
+            <Button
+              icon={<Download />}
+              onClick={() =>
+                void api.downloadLogs(job.id).catch((reason: Error) =>
+                  setError(reason.message),
+                )
+              }
+            >
               Download logs
             </Button>
             {!active && (
