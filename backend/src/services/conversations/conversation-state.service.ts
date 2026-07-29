@@ -1,4 +1,8 @@
 import { z } from 'zod';
+import {
+  answerPreferencesSchema,
+  type AnswerPreferences,
+} from '@/interfaces/answers';
 import type { ExecutionResult } from '@/interfaces/execution';
 import {
   CONVERSATION_TOPICS,
@@ -7,12 +11,28 @@ import {
   type ConversationTopic,
   type EvidenceSection,
 } from '@/interfaces/conversations';
-import { Intent, queryPlanSchema, type QueryPlan } from '@/interfaces/query-understanding';
+import {
+  Intent,
+  linkedEntitySchema,
+  queryPlanSchema,
+  type QueryPlan,
+} from '@/interfaces/query-understanding';
 import type { StructuredGeneration } from '@/interfaces/pipeline';
 
 const stateSchema = z.object({
   activeEntities: z.array(z.string()).default([]),
   activeMovie: z.string().nullable().default(null),
+  activeLinkedEntities: z.array(linkedEntitySchema).default([]),
+  answerPreferences: answerPreferencesSchema.default({
+    answerLength: 'MEDIUM',
+    spoilerPreference: 'ASKED_ONLY',
+    recommendationStyle: 'BALANCED',
+    preferredGenres: [],
+    explanationDepth: 'STANDARD',
+  }),
+  activeFranchise: z.string().nullable().default(null),
+  activePeople: z.array(z.string()).default([]),
+  activeGenre: z.string().nullable().default(null),
   activeTopic: z.enum(CONVERSATION_TOPICS).default('GENERAL'),
   lastEvidenceSections: z.array(z.enum(EVIDENCE_SECTIONS)).default([]),
   lastRecommendation: z.preprocess(
@@ -23,6 +43,7 @@ const stateSchema = z.object({
   lastAssistantMovies: z.array(z.string()).default([]),
   lastComparedMovies: z.array(z.string()).default([]),
   lastQueryPlan: queryPlanSchema.nullable().default(null),
+  semanticHistory: z.array(queryPlanSchema).max(12).default([]),
   turnIndex: z.number().int().nonnegative().default(0),
   lastRecommendationTurn: z.number().int().nonnegative().nullable().default(null),
   lastComparisonTurn: z.number().int().nonnegative().nullable().default(null),
@@ -83,7 +104,11 @@ const topicsByPlannerSection: Record<string, ConversationTopic> = {
 const topicFor = (plan: QueryPlan, previous: ConversationTopic): ConversationTopic => {
   const plannedTopic = topicsByPlannerSection[plan.section?.trim().toLowerCase() ?? ''];
   if (plannedTopic) return plannedTopic;
-  if (plan.intent === Intent.RECOMMENDATION) return 'GENERAL';
+  if ([
+    Intent.RECOMMENDATION,
+    Intent.LIST_RECOMMENDATION,
+    Intent.SIMILAR_MOVIES,
+  ].includes(plan.intent)) return 'GENERAL';
   if (plan.intent === Intent.MOVIE_FACT) return 'GENERAL';
 
   return previous;
@@ -119,12 +144,24 @@ export class ConversationStateService {
     return {
       activeEntities: [],
       activeMovie: null,
+      activeLinkedEntities: [],
+      answerPreferences: {
+        answerLength: 'MEDIUM',
+        spoilerPreference: 'ASKED_ONLY',
+        recommendationStyle: 'BALANCED',
+        preferredGenres: [],
+        explanationDepth: 'STANDARD',
+      },
+      activeFranchise: null,
+      activePeople: [],
+      activeGenre: null,
       activeTopic: 'GENERAL',
       lastEvidenceSections: [],
       lastRecommendation: [],
       lastAssistantMovies: [],
       lastComparedMovies: [],
       lastQueryPlan: null,
+      semanticHistory: [],
       turnIndex: 0,
       lastRecommendationTurn: null,
       lastComparisonTurn: null,
@@ -143,6 +180,11 @@ export class ConversationStateService {
     return JSON.stringify({
       activeEntities: state.activeEntities,
       activeMovie: state.activeMovie,
+      activeLinkedEntities: state.activeLinkedEntities ?? [],
+      answerPreferences: state.answerPreferences,
+      activeFranchise: state.activeFranchise,
+      activePeople: state.activePeople,
+      activeGenre: state.activeGenre,
       activeTopic: state.activeTopic,
       lastEvidenceSections: state.lastEvidenceSections,
       lastRecommendation: state.lastRecommendation,
@@ -150,6 +192,12 @@ export class ConversationStateService {
       lastComparedMovies: state.lastComparedMovies,
       turnIndex: state.turnIndex,
       pendingClarification: state.pendingClarification,
+      semanticHistory: state.semanticHistory.map((plan) => ({
+        intent: plan.intent,
+        entities: plan.entities,
+        section: plan.section,
+        rewrittenQuery: plan.rewrittenQuery,
+      })),
       lastQueryPlan: state.lastQueryPlan ? {
         intent: state.lastQueryPlan.intent,
         entities: state.lastQueryPlan.entities,
@@ -160,6 +208,46 @@ export class ConversationStateService {
     });
   }
 
+  static applyAnswerPreferences(
+    state: ConversationState,
+    query: string,
+  ): ConversationState {
+    const preferences: AnswerPreferences = { ...state.answerPreferences };
+    if (/\b(?:longer|long|more detailed|in depth|in-depth)\s+(?:answers?|responses?)\b/i.test(query)
+      || /\b(?:answer|respond|explain)\b.*\b(?:longer|in detail|in depth)\b/i.test(query))
+      preferences.answerLength = 'LONG';
+    if (/\b(?:shorter|short|brief|concise)\s+(?:answers?|responses?)\b/i.test(query)
+      || /\b(?:answer|respond|explain)\b.*\b(?:briefly|concisely)\b/i.test(query))
+      preferences.answerLength = 'SHORT';
+    if (/\b(?:medium|normal)\s+(?:length\s+)?(?:answers?|responses?)\b/i.test(query))
+      preferences.answerLength = 'MEDIUM';
+    if (/\b(?:no|avoid|without)\s+spoilers?\b/i.test(query))
+      preferences.spoilerPreference = 'AVOID';
+    if (/\bspoilers?\s+(?:are|is)\s+(?:fine|okay|ok|allowed)\b/i.test(query))
+      preferences.spoilerPreference = 'ALLOW';
+    if (/\b(?:deep|detailed|thorough)\s+explanations?\b/i.test(query))
+      preferences.explanationDepth = 'DETAILED';
+    if (/\b(?:simple|basic)\s+explanations?\b/i.test(query))
+      preferences.explanationDepth = 'SIMPLE';
+    if (/\bdiverse\s+recommendations?\b/i.test(query))
+      preferences.recommendationStyle = 'DIVERSE';
+    if (/\bconcise\s+recommendations?\b/i.test(query))
+      preferences.recommendationStyle = 'CONCISE';
+    if (/\bdetailed\s+recommendations?\b/i.test(query))
+      preferences.recommendationStyle = 'DETAILED';
+    const genre = query.match(
+      /\b(?:prefer|like|favour|favor)\s+(?:the\s+)?(sci-fi|science fiction|comedy|horror|thriller|romance|drama|action|fantasy)\b/i,
+    )?.[1];
+    if (genre)
+      preferences.preferredGenres = [...new Set([
+        ...preferences.preferredGenres,
+        genre.toLocaleLowerCase() === 'sci-fi' ? 'Science Fiction'
+          : genre.replace(/\b\w/g, (letter) => letter.toLocaleUpperCase()),
+      ])];
+
+    return { ...state, answerPreferences: preferences };
+  }
+
   static updateAfterPlan(state: ConversationState, plan: QueryPlan, result?: ExecutionResult): ConversationState {
 
     const topic = topicFor(plan, state.activeTopic);
@@ -167,6 +255,9 @@ export class ConversationStateService {
     const planEntities = plan.intent === Intent.GENERAL_CHAT || plan.intent === Intent.CLARIFICATION
       ? []
       : plan.entities;
+    const linkedMovies = (plan.linkedEntities ?? [])
+      .filter(({ type }) => type === 'MOVIE')
+      .map(({ title }) => title);
     const entityMovie = rows.find(({ title }) => planEntities.some((entity) => String(title).toLowerCase() === entity.toLowerCase()));
     const onlyMovie = rows.length === 1 ? rows[0] : undefined;
     const isComparison = plan.intent === Intent.COMPARISON;
@@ -175,7 +266,9 @@ export class ConversationStateService {
       : String(
         entityMovie?.title
           ?? onlyMovie?.title
-          ?? (planEntities.length === 1 ? planEntities[0] : undefined)
+          ?? (linkedMovies.length === 1 ? linkedMovies[0] : undefined)
+          ?? (plan.linkedEntities === undefined && planEntities.length === 1
+            ? planEntities[0] : undefined)
           ?? state.activeMovie
           ?? '',
       ) || null;
@@ -185,16 +278,44 @@ export class ConversationStateService {
         ...planEntities,
       ])
       : state.lastComparedMovies;
+    const directors = orderedUnique([
+      ...[plan.filters.director].flat()
+        .filter((value): value is string => typeof value === 'string'),
+      ...(plan.linkedEntities ?? [])
+        .filter(({ type }) => type === 'DIRECTOR')
+        .map(({ title }) => title),
+    ]);
+    const actors = orderedUnique([
+      ...[plan.filters.actor].flat()
+        .filter((value): value is string => typeof value === 'string'),
+      ...(plan.linkedEntities ?? [])
+        .filter(({ type }) => type === 'ACTOR' || type === 'PERSON')
+        .map(({ title }) => title),
+    ]);
+    const genre = [plan.filters.genre].flat()
+      .find((value): value is string => typeof value === 'string');
+    const franchise = [plan.filters.collection].flat()
+      .find((value): value is string => typeof value === 'string');
+    const linkedFranchise = plan.linkedEntities?.find(({ type }) =>
+      type === 'FRANCHISE')?.title;
 
     return {
       activeEntities: orderedUnique([...planEntities, ...(activeMovie ? [activeMovie] : []), ...state.activeEntities]),
       activeMovie,
+      activeLinkedEntities: plan.linkedEntities?.length
+        ? plan.linkedEntities : state.activeLinkedEntities ?? [],
+      answerPreferences: state.answerPreferences,
+      activeFranchise: franchise ?? linkedFranchise
+        ?? (planEntities.length ? null : state.activeFranchise),
+      activePeople: orderedUnique([...directors, ...actors]),
+      activeGenre: genre ?? (planEntities.length ? null : state.activeGenre),
       activeTopic: topic,
       lastEvidenceSections: evidenceForTopic[topic],
       lastRecommendation: state.lastRecommendation,
       lastAssistantMovies: state.lastAssistantMovies,
       lastComparedMovies: comparedMovies,
       lastQueryPlan: plan,
+      semanticHistory: state.semanticHistory,
       turnIndex: state.turnIndex,
       lastRecommendationTurn: state.lastRecommendationTurn,
       lastComparisonTurn: state.lastComparisonTurn,
@@ -233,6 +354,7 @@ export class ConversationStateService {
         ? actualSections
         : plan.executionPlan.operations.length ? planned.lastEvidenceSections : [],
       lastQueryPlan: plan,
+      semanticHistory: [...state.semanticHistory, plan].slice(-12),
       turnIndex,
       lastComparisonTurn: plan.intent === Intent.COMPARISON
         ? turnIndex
@@ -273,7 +395,11 @@ export class ConversationStateService {
         .map((id) => titleById.get(id))
         .filter((title): title is string => Boolean(title))
       : assistantMovies;
-    const isRecommendation = plan.intent === Intent.RECOMMENDATION;
+    const isRecommendation = [
+      Intent.RECOMMENDATION,
+      Intent.LIST_RECOMMENDATION,
+      Intent.SIMILAR_MOVIES,
+    ].includes(plan.intent);
     const activeMovie = plan.intent === Intent.COMPARISON
       ? null
       : isRecommendation && assistantMovies.length

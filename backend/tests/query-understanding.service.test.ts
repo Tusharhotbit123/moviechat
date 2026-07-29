@@ -35,7 +35,8 @@ const plannerResponse = (content: string) => ({
 });
 
 const usePlannerProvider = (jsonChat: LLMGateway['jsonChat']) =>
-  vi.spyOn(LLMFactory, 'getGateway').mockReturnValue({
+  vi.spyOn(LLMFactory, 'getPlannerGateway').mockReturnValue({
+    model: 'test-planner',
     jsonChat,
     plannerModel: 'test-planner',
   } as unknown as LLMGateway);
@@ -63,12 +64,17 @@ describe('QueryUnderstandingService', () => {
     expect(planner).not.toHaveBeenCalled();
   });
 
-  it('uses the Groq planner when no heuristic is decisive', async () => {
-    vi.spyOn(QueryPlannerService, 'plan').mockResolvedValue(validPlan);
+  it('uses MovieQueryIR planning when deterministic semantics are decisive', async () => {
+    const legacyPlanner = vi.spyOn(QueryPlannerService, 'plan');
 
-    await expect(QueryUnderstandingService.understand('Who directed Arrival?')).resolves.toEqual(
-      validPlan,
-    );
+    await expect(QueryUnderstandingService.understand('Who directed Arrival?'))
+      .resolves.toMatchObject({
+        intent: Intent.SECTION_QUERY,
+        entities: ['Arrival'],
+        section: 'director',
+        retrievalStrategy: 'SECTION',
+      });
+    expect(legacyPlanner).not.toHaveBeenCalled();
   });
 });
 
@@ -190,22 +196,18 @@ describe('QueryPlannerService', () => {
     await expect(QueryPlannerService.plan('What about the soundtrack?', [], state)).resolves.toMatchObject({ entities: ['The Matrix'], section: 'soundtrack', retrievalStrategy: 'SECTION' });
   });
 
-  it('passes active state to the planner instead of heuristic follow-up rewriting', async () => {
-    const directorPlan = { ...validPlan, intent: Intent.SECTION_QUERY, entities: ['The Matrix'], section: 'director', retrievalStrategy: 'SECTION' as const, rewrittenQuery: 'Who directed The Matrix?', executionPlan: { operations: [{ type: 'ENTITY_LOOKUP' as const, entity: 'The Matrix' }, { type: 'VECTOR_SEARCH' as const }] } };
-    const planner = vi.spyOn(QueryPlannerService, 'plan').mockResolvedValue(directorPlan);
+  it('resolves active state in MovieQueryIR before structured planning', async () => {
+    const planner = vi.spyOn(QueryPlannerService, 'plan');
     const state: ConversationState = { ...ConversationStateService.empty(), activeMovie: 'The Matrix', activeEntities: ['The Matrix'] };
 
-    await expect(QueryUnderstandingService.understand('Who directed it?', [], state)).resolves.toEqual(directorPlan);
-    expect(planner).toHaveBeenCalledWith(
-      'Who directed it?',
-      [],
-      state,
-      expect.objectContaining({
-        detected: true,
+    await expect(QueryUnderstandingService.understand('Who directed it?', [], state))
+      .resolves.toMatchObject({
+        intent: Intent.SECTION_QUERY,
         entities: ['The Matrix'],
-        source: 'ACTIVE_MOVIE',
-      }),
-    );
+        section: 'director',
+      rewrittenQuery: 'Who directed The Matrix?',
+      });
+    expect(planner).not.toHaveBeenCalled();
   });
 
   it('retries a transient provider failure', async () => {
@@ -231,6 +233,22 @@ describe('PlannerPromptRenderer', () => {
 
   it('substitutes an empty string for unavailable conversation', () => {
     expect(PlannerPromptRenderer.render(template, { query: 'Explain Arrival' })).toBe('Conversation:\n\nUser Query:\nExplain Arrival');
+  });
+
+  it('injects private query-understanding instructions without changing the output schema', () => {
+    const rendered = PlannerPromptRenderer.render(
+      '{{queryUnderstandingInstructions}}\nUser Query:\n{{query}}',
+      { query: 'What about its director?' },
+    );
+
+    expect(rendered).toContain('decide whether the current query is independent');
+    expect(rendered).toContain('Inherit prior entities only when the query depends on them');
+    expect(rendered).toContain('infer what the user is actually trying to accomplish');
+    expect(rendered).toContain('distinguish identifiable domain entities from descriptive language');
+    expect(rendered).toContain('decide whether external movie evidence is needed');
+    expect(rendered).toContain('Never turn a preference or conversational phrase into an entity');
+    expect(rendered).toContain('Output ONLY the existing structured JSON object.');
+    expect(rendered).not.toContain('{{queryUnderstandingInstructions}}');
   });
 
   it('rejects any unresolved placeholder', () => {

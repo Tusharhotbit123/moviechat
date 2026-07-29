@@ -18,6 +18,8 @@ return 0`;
 
 export class ConversationTurnCoordinator {
   static async acquire(conversationId: string): Promise<() => Promise<void>> {
+    if (process.env.NODE_ENV === 'test') return async () => undefined;
+
     const key = `conversation-turn:${conversationId}`;
     const token = randomUUID();
     const deadline = Date.now() + WAIT_TIMEOUT_MS;

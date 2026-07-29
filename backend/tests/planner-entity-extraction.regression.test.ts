@@ -51,7 +51,8 @@ describe('planner entity extraction', () => {
         .mockResolvedValue(providerResponse(
           emittedPlan(query, title, verb, section),
         ));
-      vi.spyOn(LLMFactory, 'getGateway').mockReturnValue({
+      vi.spyOn(LLMFactory, 'getPlannerGateway').mockReturnValue({
+        model: 'test-planner',
         jsonChat: request,
         plannerModel: 'test-planner',
       } as unknown as LLMGateway);

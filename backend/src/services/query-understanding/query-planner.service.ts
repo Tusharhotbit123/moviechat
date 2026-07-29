@@ -4,11 +4,14 @@ import { logger } from '@/logger';
 import { LLMFactory } from '@/services/llm';
 import { HeuristicRouterService } from './heuristic-router.service.js';
 import {
-  INTENT_LABELS,
+  INTENT_VALUES,
   Intent,
   queryPlanSchema,
   queryPlanShapeSchema,
   type QueryPlan,
+  type MovieQueryIR,
+  type MovieQueryTask,
+  type ReasoningPlan,
 } from '@/interfaces/query-understanding';
 import { PlannerPromptRenderer } from './planner-prompt-renderer.service.js';
 import type { ConversationState } from '@/interfaces/conversations';
@@ -18,6 +21,7 @@ import { PlannerEntitySanitizer } from './planner-entity-sanitizer.service.js';
 import { z } from 'zod';
 import type { SemanticFrame } from '@/interfaces/pipeline';
 import { LogicalPlanBuilder, LogicalPlanValidator, QueryOptimizer } from '@/services/pipeline';
+import type { NlpQueryAnalysis } from './nlp-query-analyzer.service.js';
 
 interface PlannerResponse {
   content: string;
@@ -52,14 +56,122 @@ const semanticFrameSchema: z.ZodType<SemanticFrame> = z.object({
   }).strict().nullable(),
   needsClarification: z.boolean(),
   rewrittenQuery: z.string().min(1),
+  linkedEntities: queryPlanShapeSchema.shape.linkedEntities,
+  anchorMovie: queryPlanShapeSchema.shape.anchorMovie,
 }).strict();
 
 export class QueryPlannerService {
+  static planIr(ir: MovieQueryIR, reasoning?: ReasoningPlan): QueryPlan {
+    const intentByTask: Record<MovieQueryTask, Intent> = {
+      GENERAL_CHAT: Intent.GENERAL_CHAT,
+      MOVIE_FACT: Intent.MOVIE_FACT,
+      ENTITY_LOOKUP: Intent.ENTITY_INFO,
+      PROPERTY_LOOKUP: ir.section ? Intent.SECTION_QUERY : Intent.ENTITY_INFO,
+      SECTION_QUERY: Intent.SECTION_QUERY,
+      RECOMMENDATION: Intent.RECOMMENDATION,
+      LIST_RECOMMENDATION: Intent.LIST_RECOMMENDATION,
+      SIMILAR_MOVIES: Intent.SIMILAR_MOVIES,
+      DISCOVERY: Intent.DISCOVERY,
+      COMPARISON: Intent.COMPARISON,
+      RANKING: Intent.DISCOVERY,
+      EXPLANATION: Intent.EXPLANATION,
+      WHY_QUESTION: Intent.WHY_QUESTION,
+      HOW_QUESTION: Intent.HOW_QUESTION,
+      OPINION: Intent.OPINION,
+      SUMMARY: Intent.SECTION_QUERY,
+      CLARIFICATION: Intent.CLARIFICATION,
+      ANALYSIS: Intent.EXPLANATION,
+    };
+    const intent = intentByTask[ir.task];
+    const supportedFilterKeys = new Set([
+      'title',
+      'genre',
+      'language',
+      'year',
+      'runtime',
+      'director',
+      'actor',
+      'country',
+      'certification',
+      'award',
+      'collection',
+      'excludeSpoilers',
+      'followUpAction',
+      'relationship',
+    ]);
+    const filters = Object.fromEntries(
+      Object.entries(ir.constraints).filter(([key]) =>
+        supportedFilterKeys.has(key)),
+    ) as QueryPlan['filters'];
+    const movieEntities = [ir.primaryEntity, ...ir.secondaryEntities]
+      .filter((candidate): candidate is NonNullable<typeof candidate> =>
+        Boolean(candidate))
+      .filter(({ type }) => type === 'MOVIE')
+      .map(({ normalizedValue }) => normalizedValue);
+    const requestedEvidence = ir.properties?.length
+      ? ir.properties.map((property) =>
+        property.toLocaleLowerCase().replaceAll('_', ' '))
+      : ir.section
+      ? [ir.section.toLocaleLowerCase().replaceAll('_', ' ')]
+      : ir.property ? [ir.property.toLocaleLowerCase().replaceAll('_', ' ')] : [];
+    const count = typeof ir.constraints.count === 'number'
+      ? Math.min(ir.constraints.count, 50) : undefined;
+    const frame: SemanticFrame = {
+      intent,
+      requestedEntities: movieEntities,
+      requestedEvidence,
+      constraints: {
+        filters,
+        ...(count !== undefined ? { limit: count } : {}),
+      },
+      comparisonTargets: intent === Intent.COMPARISON ? movieEntities : [],
+      followUpReferences: [...ir.conversation.resolvedReferences],
+      aggregation: ir.constraints.aggregate === 'COUNT'
+        ? { type: 'COUNT' }
+        : null,
+      sorting: [
+        Intent.RECOMMENDATION,
+        Intent.LIST_RECOMMENDATION,
+      ].includes(intent) || ir.task === 'RANKING'
+        ? {
+          field: typeof ir.constraints.sort === 'string'
+            ? ir.constraints.sort.toLocaleLowerCase()
+            : reasoning?.executionPlan.rankingStrategy
+            ?.toLocaleLowerCase().includes('chronological')
+            ? 'release_date' : reasoning?.executionPlan.rankingStrategy
+              ?.toLocaleLowerCase().includes('rating')
+              ? 'rating' : 'popularity',
+          direction: typeof ir.constraints.sort === 'string'
+            && ir.constraints.sort.toLocaleUpperCase() === 'RELEASE_DATE'
+            ? 'asc' : 'desc',
+        }
+        : null,
+      needsClarification: ir.task === 'CLARIFICATION',
+      rewrittenQuery: ir.normalizedQuery,
+      linkedEntities: ir.linkedEntities,
+      anchorMovie: ir.anchorMovie,
+    };
+    const plan = QueryPlannerService.compileSemanticFrame(frame);
+    logger.info({
+      task: ir.task,
+      confidence: ir.confidence,
+      reasoningGoal: reasoning?.goal ?? null,
+      reasoningType: reasoning?.reasoningType ?? null,
+      selectedExecutors: reasoning?.executionPlan.executors ?? [],
+      plannerOutput: plan,
+      executionPlan: plan.executionPlan,
+      retrievalStrategy: plan.retrievalStrategy,
+    }, 'MovieQueryIR execution planning completed');
+
+    return plan;
+  }
+
   static async plan(
     query: string,
     conversation?: unknown,
     conversationState?: ConversationState | string,
     references?: ResolvedConversationReferences,
+    nlpAnalysis?: NlpQueryAnalysis,
   ): Promise<QueryPlan> {
     const startedAt = performance.now();
 
@@ -70,6 +182,7 @@ export class QueryPlannerService {
           conversation,
           conversationState,
           references,
+          nlpAnalysis,
         );
         const plan = QueryPlanValidator.normalize(
           PlannerEntitySanitizer.sanitize(
@@ -87,7 +200,7 @@ export class QueryPlannerService {
         logger.info(
           {
             durationMs: Math.round(performance.now() - startedAt),
-            model: LLMFactory.getGateway().plannerModel,
+            model: LLMFactory.getPlannerGateway().model,
             intent: plan.intent,
             promptTokens: response.usage.promptTokens,
             completionTokens: response.usage.completionTokens,
@@ -102,7 +215,7 @@ export class QueryPlannerService {
           error instanceof QueryPlannerError && error.code === 'PLANNER_MALFORMED_RESPONSE';
         if (malformed && malformedAttempt === 0) {
           logger.warn(
-            { model: LLMFactory.getGateway().plannerModel },
+            { model: LLMFactory.getPlannerGateway().model },
             'Retrying malformed query plan once',
           );
           continue;
@@ -121,7 +234,7 @@ export class QueryPlannerService {
         logger.warn(
           {
             durationMs: Math.round(performance.now() - startedAt),
-            model: LLMFactory.getGateway().plannerModel,
+            model: LLMFactory.getPlannerGateway().model,
             fallbackIntent: fallback.intent,
             error,
           },
@@ -145,18 +258,25 @@ export class QueryPlannerService {
     conversation?: unknown,
     conversationState?: unknown,
     references?: ResolvedConversationReferences,
+    nlpAnalysis?: NlpQueryAnalysis,
   ): Promise<PlannerResponse> {
 
 
 
     const renderedPrompt = PlannerPromptRenderer.render(
       QueryPlannerService.promptTemplate(),
-      { query, conversation, conversationState, resolvedReferences: references },
+      {
+        query,
+        conversation,
+        conversationState,
+        resolvedReferences: references,
+        nlpAnalysis,
+      },
     );
 
     for (let attempt = 0; attempt <= 1; attempt += 1) {
       try {
-        return await LLMFactory.getGateway().jsonChat({
+        return await LLMFactory.getPlannerGateway().jsonChat({
           messages: [
             { role: 'system', content: renderedPrompt },
             { role: 'user', content: query },
@@ -219,6 +339,8 @@ export class QueryPlannerService {
       needsClarification: frame.needsClarification,
       rewrittenQuery: frame.rewrittenQuery,
       executionPlan: { operations: [] },
+      linkedEntities: frame.linkedEntities,
+      anchorMovie: frame.anchorMovie,
     };
     const logical = LogicalPlanValidator.validate(LogicalPlanBuilder.build(frame));
     const physical = QueryOptimizer.optimize(logical, seed);
@@ -324,20 +446,34 @@ export class QueryPlannerService {
   private static systemPrompt(): string {
     return `You are a movie semantic parser. Return one valid JSON object and nothing else.
 Required keys: intent, requestedEntities, requestedEvidence, constraints, comparisonTargets, followUpReferences, aggregation, sorting, needsClarification, rewrittenQuery.
-Allowed intents: ${INTENT_LABELS.join(', ')}.
+Allowed intents: ${INTENT_VALUES.join(', ')}.
 Never choose retrieval strategies or execution operations. Those are produced deterministically downstream.
+DeterministicNlpAnalysis is a fast preprocessing signal containing a candidate intent, confidence, entities, constraints, references, POS tags, dependency hints, and named entities. Verify it against the current query and conversation. Preserve a high-confidence prediction unless the query is ambiguous or the deterministic analysis demonstrably conflicts with explicit wording. When confidence is low, perform full semantic interpretation. Never copy analyzer metadata into the output or add fields to the schema.
 
 Intent definitions, in priority order:
 - GENERAL_CHAT: greetings or casual conversation.
 - COMPARISON: compare two or more movies.
 - RECOMMENDATION: suggest movies based on preferences.
+- LIST_RECOMMENDATION: return a ranked or count-limited recommendation list.
+- SIMILAR_MOVIES: recommend movies similar to a concrete seed movie.
 - DISCOVERY: search for movies matching criteria, such as "sci-fi movies from 2020", "movies directed by Nolan", or "horror movies under 2 hours".
 - SECTION_QUERY: ask about a specific aspect such as ending, plot, themes, characters, cast, director, music, soundtrack, awards, ratings, box office, reception, reviews, or legacy.
 - MOVIE_FACT: request information about one or more specific movies that is not a comparison or section query.
+- ENTITY_INFO: ask for information about a person, studio, franchise, or character.
+- EXPLANATION: ask to explain or interpret a movie-related subject.
+- WHY_QUESTION: ask why a movie-related event, choice, or interpretation holds.
+- HOW_QUESTION: ask how a movie-related event, production detail, or interpretation works.
+- OPINION: ask for an evaluation or viewpoint about a known movie.
 - CLARIFICATION: use ONLY when the request cannot be understood. Do not use it merely because details or filters are absent.
 
 requestedEntities must include every explicitly named movie that is the subject of the request. People, genres, years, languages, franchises, and other constraints belong in constraints.filters, not requestedEntities.
 requestedEntities must never contain instruction words or imperative verbs. Words such as "Give", "Provide", "Walk", "Summarize", "Explain", and "Tell" are not entities merely because they are capitalized at the start of a sentence.
+An entity must be an identifiable domain entity, never a free-form description. Domain entities include movie titles, franchises, actors, directors, studios, and characters. Because requestedEntities drives movie ENTITY_LOOKUP, put only concrete movie titles there. Represent directors with filters.director, actors with filters.actor, franchises with filters.collection, and other supported attributes with their existing filter or evidence fields.
+User preferences and viewing context are not entities. This includes moods, genres, themes, qualities, timing, and descriptive phrases such as "happy ending", "funny", "sad", "emotional", "romantic", "horror", "family friendly", "sci-fi", "underrated", "recent", "short", "long", "feel-good", and "to watch right now". Preserve these preferences in rewrittenQuery, requestedEvidence, or supported constraints.filters; never copy the surrounding phrase into requestedEntities.
+The phrase "similar to X" or "like X" is a preference relationship: extract X only when X is an identifiable movie title. Never extract "similar to", "like", or the rest of the descriptive phrase.
+Recommendation requests include asking what to watch, asking for suggestions, or describing desired genres, moods, themes, qualities, runtime, or other preferences. Classify them as RECOMMENDATION even when no title is present. An empty requestedEntities array is valid and expected for unanchored recommendations.
+Never invent an entity from leftover words after removing "suggest", "recommend", "movie", or similar request language. If no identifiable movie title exists, requestedEntities must be [].
+Entity-free RECOMMENDATION plans use catalog and semantic recommendation retrieval and must not produce ENTITY_LOOKUP. The deterministic compiler creates execution operations; do not simulate them in the JSON.
 Emit only the complete proper name, never a command token split from it. Preserve command-like words when they are part of a complete title, such as "Walk the Line".
 Examples:
 - "Give me the themes of The Matrix" has entities ["The Matrix"], never ["The Matrix","Give"].
@@ -345,6 +481,14 @@ Examples:
 - "Summarize Memento" has entities ["Memento"], never ["Memento","Summarize"].
 - "Tell me about Her" has entities ["Her"], never ["Her","Tell"].
 - "Who composed the score for Interstellar?" has entities ["Interstellar"].
+Recommendation examples:
+- "Suggest a comedy." => intent RECOMMENDATION, requestedEntities [], constraints.filters.genre "Comedy".
+- "Recommend something with a happy ending." => intent RECOMMENDATION, requestedEntities []; "happy ending" is preference evidence, not a title.
+- "I want a feel-good movie." => intent RECOMMENDATION, requestedEntities []; "feel-good" is a mood preference, not a title.
+- "Recommend movies like Interstellar." => intent RECOMMENDATION, requestedEntities ["Interstellar"]; only "Interstellar" is a movie entity.
+- "Best Nolan movies." => intent RECOMMENDATION, requestedEntities [], constraints.filters.director "Christopher Nolan"; "Nolan movies" is not a title.
+- "Suggest a thriller under two hours." => intent RECOMMENDATION, requestedEntities [], constraints.filters.genre "Thriller" and a runtime upper bound; the descriptive phrase is not an entity.
+- "Suggest me a good movie to watch right now, something with a happy ending." => intent RECOMMENDATION, requestedEntities []; neither "to watch right now" nor "something with a happy ending" is an entity.
 The current user query is authoritative for intent and requested evidence. Never let activeTopic override a clear new request. Use activeTopic only when the current query is genuinely ambiguous about what aspect is being discussed.
 ConversationState is authoritative for omitted entity references. Resolve it/that from activeMovie or the most recent single-item list; resolve them from lastAssistantMovies, lastRecommendation, or lastComparedMovies; resolve first/second/other by ordered position in those lists. Ask for clarification only when state and recent conversation leave multiple genuinely unresolved referents.
 Merge resolved conversation references with every explicitly named entity; never replace or discard explicit entities. For example, if "this movie" resolves to "The Lord of the Rings: The Fellowship of the Ring", then "Compare this movie with Interstellar" is COMPARISON with both entities and one ENTITY_LOOKUP for each.
@@ -368,6 +512,9 @@ Never answer the question. Never provide movie facts.`;
   private static promptTemplate(): string {
     return `${QueryPlannerService.systemPrompt()}
 
+Query understanding procedure:
+{{queryUnderstandingInstructions}}
+
 Conversation:
 {{conversation}}
 
@@ -376,6 +523,9 @@ ConversationState:
 
 ResolvedReferences:
 {{resolvedReferences}}
+
+DeterministicNlpAnalysis:
+{{nlpAnalysis}}
 
 User Query:
 {{query}}`;

@@ -3,14 +3,8 @@ import type { EvidenceItem } from '@/interfaces/evidence';
 import type { PromptBudget } from '@/interfaces/pipeline';
 
 const estimate = (value: string): number => Math.ceil(value.length / 4);
-const modelLimits: Array<{ pattern: RegExp; input: number; completion: number }> = [
-  { pattern: /llama-3\.3-70b/i, input: 10_000, completion: 1_500 },
-  { pattern: /llama-3\.1-8b/i, input: 10_000, completion: 1_000 },
-];
-
-const limitsFor = (model: string) =>
-  modelLimits.find(({ pattern }) => pattern.test(model))
-  ?? { input: 8_000, completion: 1_000 };
+const normalized = (value: string): string =>
+  value.toLocaleLowerCase().replace(/[^\p{L}\p{N}\s]/gu, '').replace(/\s+/g, ' ').trim();
 
 export class PromptBudgeter {
   static budget(input: {
@@ -19,10 +13,13 @@ export class PromptBudgeter {
     evidence: EvidenceItem[];
     maxInputTokens?: number;
     reservedCompletionTokens?: number;
+    maxEvidenceItems?: number;
+    maxSections?: number;
   }): PromptBudget {
-    const modelLimit = limitsFor(input.model);
-    const maxInputTokens = input.maxInputTokens ?? modelLimit.input;
-    const reservedCompletionTokens = input.reservedCompletionTokens ?? modelLimit.completion;
+    const maxInputTokens = input.maxInputTokens ?? 6_000;
+    const reservedCompletionTokens = input.reservedCompletionTokens ?? 1_200;
+    const maxEvidenceItems = input.maxEvidenceItems ?? 5;
+    const maxSections = input.maxSections ?? 3;
     const available = Math.max(0, maxInputTokens - reservedCompletionTokens);
     const messages = [...input.messages];
     let fixedTokens = messages.reduce((sum, message) =>
@@ -34,9 +31,48 @@ export class PromptBudgeter {
     }
     let total = fixedTokens;
     const evidence: EvidenceItem[] = [];
+    const excludedEvidence: PromptBudget['excludedEvidence'] = [];
+    const sections = new Set<string>();
+    const seen = new Set<string>();
+    const originalEstimatedTokens = fixedTokens + input.evidence.reduce(
+      (sum, item) => sum + estimate(item.text) + 24,
+      0,
+    );
     for (const item of input.evidence) {
+      const key = normalized(item.text);
+      if (seen.has(key)) {
+        excludedEvidence.push({
+          chunkId: item.provenance.chunkId,
+          reason: 'DUPLICATE',
+        });
+        continue;
+      }
+
+      if (evidence.length >= maxEvidenceItems) {
+        excludedEvidence.push({
+          chunkId: item.provenance.chunkId,
+          reason: 'ITEM_BUDGET',
+        });
+        continue;
+      }
+      const section = item.section?.toLocaleLowerCase() ?? 'unknown';
+      if (!sections.has(section) && sections.size >= maxSections) {
+        excludedEvidence.push({
+          chunkId: item.provenance.chunkId,
+          reason: 'SECTION_BUDGET',
+        });
+        continue;
+      }
       const tokens = estimate(item.text) + 24;
-      if (total + tokens > available) continue;
+      if (total + tokens > available) {
+        excludedEvidence.push({
+          chunkId: item.provenance.chunkId,
+          reason: 'TOKEN_BUDGET',
+        });
+        continue;
+      }
+      seen.add(key);
+      sections.add(section);
       evidence.push(item);
       total += tokens;
     }
@@ -47,9 +83,16 @@ export class PromptBudgeter {
       reservedCompletionTokens,
       estimatedTokens: total,
       evidence,
+      excludedEvidence,
       messages,
       truncated: evidence.length !== input.evidence.length
         || messages.length !== input.messages.length,
+      originalEstimatedTokens,
+      promptReductionPercent: originalEstimatedTokens
+        ? Math.max(0, (originalEstimatedTokens - total) / originalEstimatedTokens * 100)
+        : 0,
+      evidenceCountBefore: input.evidence.length,
+      evidenceCountAfter: evidence.length,
     };
   }
 }

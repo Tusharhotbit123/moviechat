@@ -124,5 +124,100 @@
         "he gains supernatural powers"
       ]
     }
+  },
+  {
+    "id": "structured-budget",
+    "description": "Routes an exact budget request through structured knowledge.",
+    "turns": ["What was the budget of Interstellar?"],
+    "expect": {
+      "intent": "SECTION_QUERY",
+      "entities": ["Interstellar"],
+      "answerMustNotFallback": true
+    }
+  },
+  {
+    "id": "plot",
+    "description": "Retrieves plot evidence without unrelated catalog sections.",
+    "turns": ["Explain the plot of Inception without spoilers."],
+    "expect": {
+      "entities": ["Inception"],
+      "minimumChunks": 1,
+      "answerMustNotFallback": true
+    }
+  },
+  {
+    "id": "ending",
+    "description": "Uses the ending-specific composer and grounded evidence.",
+    "turns": ["Explain the ending of Inception."],
+    "expect": {
+      "entities": ["Inception"],
+      "minimumChunks": 1,
+      "answerMustNotFallback": true
+    }
+  },
+  {
+    "id": "constrained-recommendation",
+    "description": "Preserves mood and runtime recommendation constraints.",
+    "turns": ["Recommend an uplifting science-fiction movie under two hours."],
+    "expect": {
+      "intent": "RECOMMENDATION",
+      "minimumRecommendations": 1,
+      "answerMustNotFallback": true
+    }
+  },
+  {
+    "id": "franchise-alias",
+    "description": "Links a franchise abbreviation to its canonical entity.",
+    "turns": ["List the LOTR movies in release order."],
+    "expect": {
+      "entities": ["The Lord of the Rings"],
+      "answerMustNotFallback": true
+    }
+  },
+  {
+    "id": "movie-typo",
+    "description": "Resolves a common movie-title misspelling.",
+    "turns": ["What was the budget of intersteller?"],
+    "expect": {
+      "entities": ["Interstellar"],
+      "answerMustNotFallback": true
+    }
+  },
+  {
+    "id": "director-filmography",
+    "description": "Retrieves a director filmography as a relationship query.",
+    "turns": ["List Christopher Nolan movies."],
+    "expect": {
+      "answerMustNotFallback": true
+    }
+  },
+  {
+    "id": "character-lookup",
+    "description": "Resolves a character-to-actor query.",
+    "turns": ["Who played Neo in The Matrix?"],
+    "expect": {
+      "entities": ["The Matrix"],
+      "answerMustNotFallback": true
+    }
+  },
+  {
+    "id": "structural-clarification",
+    "description": "Stops unresolved pronouns before retrieval.",
+    "turns": ["Who directed it?"],
+    "expect": {
+      "intent": "CLARIFICATION",
+      "maximumChunks": 0
+    }
+  },
+  {
+    "id": "mixed-intent",
+    "description": "Preserves comparison followed by a recommendation request.",
+    "turns": ["Compare Interstellar and Arrival, then recommend which one to watch."],
+    "expect": {
+      "intent": "COMPARISON",
+      "entities": ["Interstellar", "Arrival"],
+      "minimumChunks": 2,
+      "answerMustNotFallback": true
+    }
   }
 ]

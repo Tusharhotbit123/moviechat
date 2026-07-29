@@ -92,7 +92,18 @@ export class ExecutionEngine {
           return accumulated;
         }
       } else {
-        accumulated = mergeExecutionResults(accumulated, result);
+        const replacesCandidateScope = operation.type === 'SORT'
+          || operation.type === 'LIMIT';
+        accumulated = replacesCandidateScope
+          ? {
+            ...mergeExecutionResults(accumulated, result),
+            structuredData: {
+              ...accumulated.structuredData,
+              ...result.structuredData,
+            },
+            documents: result.documents,
+          }
+          : mergeExecutionResults(accumulated, result);
       }
       const latencyMs = Math.round(performance.now() - operationStartedAt);
       accumulated.metadata = { ...accumulated.metadata, [`${executor.id}LatencyMs`]: latencyMs };

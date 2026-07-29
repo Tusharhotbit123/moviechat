@@ -41,8 +41,16 @@ const strategyFor = (plan: QueryPlan): RetrievalStrategy => {
   if (plan.intent === Intent.GENERAL_CHAT || plan.intent === Intent.CLARIFICATION) return 'NONE';
   if (plan.intent === Intent.COMPARISON) return 'COMPARISON';
   if (plan.intent === Intent.SECTION_QUERY) return 'SECTION';
-  if (plan.intent === Intent.MOVIE_FACT) return 'HYBRID';
-  if (plan.intent === Intent.RECOMMENDATION)
+  if ([
+    Intent.MOVIE_FACT,
+    Intent.ENTITY_INFO,
+    Intent.SIMILAR_MOVIES,
+    Intent.EXPLANATION,
+    Intent.WHY_QUESTION,
+    Intent.HOW_QUESTION,
+    Intent.OPINION,
+  ].includes(plan.intent)) return 'HYBRID';
+  if ([Intent.RECOMMENDATION, Intent.LIST_RECOMMENDATION].includes(plan.intent))
     return plan.executionPlan.operations.some(({ type }) => type === 'VECTOR_SEARCH')
       ? 'HYBRID' : 'CATALOG';
   if (plan.executionPlan.operations.some(({ type }) =>
@@ -57,8 +65,14 @@ const canonicalOperations = (plan: QueryPlan, entities: string[]): Operation[] =
   let operations = [...plan.executionPlan.operations];
   const entityScoped = [
     Intent.MOVIE_FACT,
+    Intent.ENTITY_INFO,
     Intent.SECTION_QUERY,
     Intent.COMPARISON,
+    Intent.SIMILAR_MOVIES,
+    Intent.EXPLANATION,
+    Intent.WHY_QUESTION,
+    Intent.HOW_QUESTION,
+    Intent.OPINION,
   ].includes(plan.intent);
   if (entityScoped) {
     const nonEntity = operations.filter(({ type }) => type !== 'ENTITY_LOOKUP');
@@ -69,8 +83,14 @@ const canonicalOperations = (plan: QueryPlan, entities: string[]): Operation[] =
   }
   const requiresVector = [
     Intent.MOVIE_FACT,
+    Intent.ENTITY_INFO,
     Intent.SECTION_QUERY,
     Intent.COMPARISON,
+    Intent.SIMILAR_MOVIES,
+    Intent.EXPLANATION,
+    Intent.WHY_QUESTION,
+    Intent.HOW_QUESTION,
+    Intent.OPINION,
   ].includes(plan.intent);
   if (requiresVector && !operations.some(({ type }) => type === 'VECTOR_SEARCH'))
     operations.push({ type: 'VECTOR_SEARCH' });
@@ -91,10 +111,22 @@ export class QueryPlanValidator {
     const entities = value.intent === Intent.GENERAL_CHAT ? [] : unique(value.entities);
     const operations = canonicalOperations(value, entities);
     const filters = operationFilters(operations);
+    const planningOnlyFilterKeys = new Set([
+      'excludeSpoilers',
+      'followUpAction',
+      'relationship',
+    ]);
+    const planningOnlyFilters = Object.fromEntries(
+      Object.entries(value.filters)
+        .filter(([key]) => planningOnlyFilterKeys.has(key)),
+    );
     const normalizedPlan: QueryPlan = {
       ...value,
       entities,
-      filters: Object.keys(filters).length ? filters as QueryPlan['filters'] : {},
+      filters: {
+        ...planningOnlyFilters,
+        ...filters,
+      } as QueryPlan['filters'],
       section: value.intent === Intent.SECTION_QUERY
         ? value.section?.trim().toLocaleLowerCase() ?? null
         : null,

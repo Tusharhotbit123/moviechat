@@ -1,0 +1,193 @@
+import type {
+  AnswerType,
+  KnowledgeSection,
+  QueryCapability,
+} from '@/interfaces';
+import type { Intent } from '@/interfaces/query-understanding';
+
+export type EvaluationCategory =
+  | 'RECOMMENDATION' | 'FOLLOW_UP' | 'PLOT' | 'ENDING' | 'AWARDS'
+  | 'BUDGET' | 'RUNTIME' | 'BOX_OFFICE' | 'SEQUEL' | 'PREQUEL'
+  | 'FRANCHISE' | 'ACTOR' | 'DIRECTOR' | 'COMPARISON' | 'TRIVIA'
+  | 'TIMELINE' | 'AMBIGUOUS' | 'PRONOUN_FOLLOW_UP' | 'MULTI_TURN'
+  | 'CONSTRAINT_RECOMMENDATION' | 'GREETING' | 'SMALL_TALK'
+  | 'ALIAS_VARIATION' | 'MISSPELLING' | 'FRANCHISE_WORDING'
+  | 'ABBREVIATION' | 'SHORT_QUERY' | 'INCOMPLETE_QUERY'
+  | 'LIST_QUERY' | 'COUNT_QUERY' | 'RANKING_QUERY' | 'SORTING_QUERY';
+
+export interface EvaluationRules {
+  requireGrounding: boolean;
+  allowGeneralKnowledge: boolean;
+  minimumRecommendationMatches?: number;
+  maximumLatencyMs?: number;
+  maximumTokens?: number;
+  requiredTerms?: string[];
+  forbiddenClaims?: string[];
+}
+
+export interface BenchmarkExpectation {
+  capability: QueryCapability;
+  intent: Intent;
+  entities: string[];
+  relationships: string[];
+  retrievalRoute: Array<'STRUCTURED' | 'VECTOR' | 'GRAPH' | 'NONE'>;
+  knowledgeDomains: KnowledgeSection[];
+  movies: string[];
+  constraints: Record<string, unknown>;
+  answerType: AnswerType;
+}
+
+export interface BenchmarkTurn {
+  query: string;
+  expected: BenchmarkExpectation;
+  rules: EvaluationRules;
+}
+
+export interface MovieChatBenchmark {
+  id: string;
+  category: EvaluationCategory;
+  description: string;
+  turns: BenchmarkTurn[];
+}
+
+export interface RecommendationCandidate {
+  movie: string;
+  genres?: string[];
+  themes?: string[];
+  runtimeMinutes?: number;
+  director?: string;
+  actors?: string[];
+}
+
+export interface EvaluationActual {
+  capability: QueryCapability;
+  intent: Intent;
+  entities: string[];
+  relationships: string[];
+  retrievalRoute: Array<'STRUCTURED' | 'VECTOR' | 'GRAPH' | 'NONE'>;
+  knowledgeDomains: KnowledgeSection[];
+  answerType: AnswerType;
+  constraints: Record<string, unknown>;
+  movies: string[];
+  recommendations: RecommendationCandidate[];
+  citations: string[];
+  supportedCitationIds: string[];
+  unsupportedClaims: number;
+  factualClaims: number;
+  memoryEntities: string[];
+  resolvedPronouns: string[];
+  preferencesPreserved: boolean;
+  cacheHit: boolean;
+  latencyMs: number;
+  plannerMs: number;
+  retrievalMs: number;
+  composerMs: number;
+  llmMs: number;
+  tokens: number;
+  plannerBypassed: boolean;
+  plannerRetries: number;
+  plannerFallback: boolean;
+  promptSize: number;
+  evidenceCount: number;
+  promptReductionPercent: number;
+}
+
+export interface MetricScores {
+  intentAccuracy: number;
+  entityLinkingAccuracy: number;
+  relationshipAccuracy: number;
+  knowledgeRoutingAccuracy: number;
+  recommendationAccuracy: number;
+  citationCoverage: number;
+  hallucinationRate: number;
+  constraintSatisfaction: number;
+  conversationMemoryAccuracy: number;
+  pronounResolution: number;
+  contextPreservation: number;
+  followUpResolution: number;
+  preferencePersistence: number;
+  precisionAtK: number;
+  recallAtK: number;
+  diversity: number;
+  genreMatch: number;
+  themeMatch: number;
+  runtimeMatch: number;
+  directorSimilarity: number;
+  actorSimilarity: number;
+}
+
+export interface EvaluationFailure {
+  benchmarkId: string;
+  turn: number;
+  category: EvaluationCategory;
+  expected: BenchmarkExpectation;
+  actual: EvaluationActual;
+  pipelineStage: string;
+  failureReason: string;
+  suggestedRootCause: string;
+}
+
+export interface EvaluationCaseResult {
+  benchmarkId: string;
+  turn: number;
+  category: EvaluationCategory;
+  scores: MetricScores;
+  passed: boolean;
+  failures: EvaluationFailure[];
+  performance: Pick<
+    EvaluationActual,
+    'latencyMs' | 'plannerMs' | 'retrievalMs' | 'composerMs' | 'llmMs' | 'tokens'
+  >;
+  cacheHit: boolean;
+  telemetry: Pick<
+    EvaluationActual,
+    | 'plannerBypassed' | 'plannerRetries' | 'plannerFallback'
+    | 'promptSize' | 'evidenceCount' | 'promptReductionPercent'
+  >;
+}
+
+export interface EvaluationReport {
+  schemaVersion: 1;
+  generatedAt: string;
+  benchmarkCount: number;
+  turnCount: number;
+  overallScore: number;
+  intentAccuracy: number;
+  retrievalAccuracy: number;
+  recommendationAccuracy: number;
+  conversationAccuracy: number;
+  citationCoverage: number;
+  groundingAccuracy: number;
+  hallucinationRate: number;
+  constraintSatisfaction: number;
+  averageLatencyMs: number;
+  averageTokens: number;
+  cacheHitRate: number;
+  plannerBypassRate: number;
+  plannerSuccessRate: number;
+  plannerRetryRate: number;
+  plannerFallbackRate: number;
+  averagePromptSize: number;
+  averageEvidenceCount: number;
+  entityExtractionAccuracy: number;
+  aliasResolutionAccuracy: number;
+  franchiseResolutionAccuracy: number;
+  clarificationRate: number;
+  promptTokenReduction: number;
+  performance: {
+    latency: Percentiles;
+    retrieval: Percentiles;
+    planner: Percentiles;
+    composer: Percentiles;
+    llm: Percentiles;
+  };
+  failuresByCategory: Record<string, number>;
+  failures: EvaluationFailure[];
+  results: EvaluationCaseResult[];
+}
+
+export interface Percentiles {
+  p50: number;
+  p95: number;
+  p99: number;
+}

@@ -17,7 +17,12 @@ export class LogicalPlanBuilder {
         required: true,
       })),
     ];
-    if ([Intent.DISCOVERY, Intent.RECOMMENDATION].includes(frame.intent))
+    if ([
+      Intent.DISCOVERY,
+      Intent.RECOMMENDATION,
+      Intent.LIST_RECOMMENDATION,
+      Intent.SIMILAR_MOVIES,
+    ].includes(frame.intent))
       requirements.push({ id: 'catalog', kind: 'CATALOG', required: true });
     if (frame.aggregation)
       requirements.push({ id: 'aggregation', kind: 'AGGREGATION', required: true });

@@ -13,6 +13,7 @@ const include = {
   genres: { include: { genre: true } },
   people: { include: { person: true } },
   awards: { include: { award: true } },
+  aliases: true,
 } satisfies Prisma.MovieInclude;
 
 type MovieRow = Prisma.MovieGetPayload<{ include: typeof include }>;
@@ -33,8 +34,13 @@ export const serializeCatalogMovie = (movie: MovieRow): CatalogMovie => ({
   boxOffice: movie.boxOffice?.toString() ?? null,
   wikipediaUrl: movie.wikipediaUrl,
   genres: movie.genres.map(({ genre }) => genre.name),
-  people: movie.people.map(({ person, role }) => ({ name: person.name, role })),
+  people: movie.people.map(({ person, role }) => ({
+    id: person.id,
+    name: person.name,
+    role,
+  })),
   awards: movie.awards.map(({ award, category, won }) => ({ name: award.name, category, won })),
+  aliases: movie.aliases.map(({ alias }) => alias),
 });
 
 const textFilter = (value: string | string[]): Prisma.StringFilter =>
@@ -114,3 +120,129 @@ export const PostgresCatalogRepository: CatalogRepositoryContract = {
 };
 
 export const catalogMovieTitle = (movie: CatalogMovie): string => String(movie.title ?? 'Untitled');
+
+export interface CatalogAliasRecord {
+  id: string;
+  type: 'MOVIE' | 'FRANCHISE' | 'ACTOR' | 'DIRECTOR' | 'STUDIO' | 'CHARACTER';
+  title: string;
+  aliases: string[];
+  metadata: Record<string, unknown>;
+}
+
+const strings = (value: unknown): string[] =>
+  Array.isArray(value)
+    ? value.flatMap((item) => typeof item === 'string'
+      ? [item]
+      : item && typeof item === 'object' && 'name' in item
+        ? [String(item.name)] : [])
+    : typeof value === 'string' ? [value] : [];
+
+const aliasRecordKey = (record: Pick<CatalogAliasRecord, 'type' | 'title'>): string =>
+  `${record.type}:${record.title.toLocaleLowerCase()}`;
+
+export const listCatalogAliasRecords = async (): Promise<CatalogAliasRecord[]> => {
+  const movies = (await rows()).map(serializeCatalogMovie);
+  const records = new Map<string, CatalogAliasRecord>();
+  const add = (record: CatalogAliasRecord) => {
+    const key = aliasRecordKey(record);
+    const current = records.get(key);
+    records.set(key, current
+      ? { ...current, aliases: [...new Set([...current.aliases, ...record.aliases])] }
+      : record);
+  };
+
+  for (const movie of movies) {
+    const id = String(movie.id);
+    const title = String(movie.title);
+    add({
+      id,
+      type: 'MOVIE',
+      title,
+      aliases: [
+        ...strings(movie.originalTitle),
+        ...strings(movie.aliases),
+      ],
+      metadata: movie,
+    });
+
+    if (typeof movie.collection === 'string' && movie.collection.trim())
+      add({
+        id: `catalog:franchise:${movie.collection.toLocaleLowerCase()
+          .replace(/[^\p{L}\p{N}]+/gu, '-')}`,
+        type: 'FRANCHISE',
+        title: movie.collection,
+        aliases: [],
+        metadata: { collection: movie.collection },
+      });
+    for (const person of Array.isArray(movie.people) ? movie.people : []) {
+      const value = person as Record<string, unknown>;
+      const role = value.role === 'DIRECTOR' ? 'DIRECTOR'
+        : value.role === 'ACTOR' ? 'ACTOR' : null;
+      if (!role || typeof value.name !== 'string') continue;
+      add({
+        id: typeof value.id === 'string'
+          ? value.id
+          : `catalog:${role.toLocaleLowerCase()}:${value.name.toLocaleLowerCase()}`,
+        type: role,
+        title: value.name,
+        aliases: [],
+        metadata: { role },
+      });
+    }
+    for (const studio of strings(movie.studios ?? movie.productionCompanies))
+      add({
+        id: `catalog:studio:${studio.toLocaleLowerCase()
+          .replace(/[^\p{L}\p{N}]+/gu, '-')}`,
+        type: 'STUDIO',
+        title: studio,
+        aliases: [],
+        metadata: { studio },
+      });
+    for (const character of strings(movie.characters))
+      add({
+        id: `catalog:character:${character.toLocaleLowerCase()
+          .replace(/[^\p{L}\p{N}]+/gu, '-')}`,
+        type: 'CHARACTER',
+        title: character,
+        aliases: [],
+        metadata: { character },
+      });
+  }
+
+  return [...records.values()];
+};
+
+export const findCatalogRelationshipMovies = async (input: {
+  type: CatalogAliasRecord['type'];
+  title: string;
+}): Promise<CatalogMovie[]> => {
+  if (input.type === 'FRANCHISE')
+    return (await rows({
+      collection: { contains: input.title, mode: 'insensitive' },
+    }, { releaseDate: 'asc' })).map(serializeCatalogMovie);
+  if (input.type === 'ACTOR' || input.type === 'DIRECTOR')
+    return (await rows({
+      people: {
+        some: {
+          role: input.type,
+          person: { name: { equals: input.title, mode: 'insensitive' } },
+        },
+      },
+    }, { releaseDate: 'asc' })).map(serializeCatalogMovie);
+
+  const movies = (await rows()).map(serializeCatalogMovie);
+  if (input.type === 'STUDIO')
+    return movies.filter((movie) =>
+      strings(movie.studios ?? movie.productionCompanies)
+        .some((studio) => studio.localeCompare(input.title, undefined, {
+          sensitivity: 'base',
+        }) === 0));
+  if (input.type === 'CHARACTER')
+    return movies.filter((movie) =>
+      strings(movie.characters).some((character) =>
+        character.localeCompare(input.title, undefined, {
+          sensitivity: 'base',
+        }) === 0));
+
+  return [];
+};

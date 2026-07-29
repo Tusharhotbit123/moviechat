@@ -3,7 +3,7 @@ import type { ExecutionResult } from '@/interfaces/execution';
 
 const normalized = (value: unknown) => String(value ?? '').replace(/\s+\(film\)$/i, '').trim().toLowerCase();
 const sectionCoverage: Record<string, string[]> = {
-  director: ['director', 'summary', 'lead'],
+  director: ['director', 'crew', 'summary', 'lead'],
   ending: ['ending', 'plot', 'themes'],
   quality: ['quality', 'reception', 'reviews', 'legacy'],
   characters: ['characters', 'cast', 'plot'],
@@ -11,6 +11,13 @@ const sectionCoverage: Record<string, string[]> = {
   score: ['score', 'music'],
   summary: ['summary', 'overview', 'lead'],
   overview: ['overview', 'summary', 'lead'],
+  cast: ['cast', 'characters'],
+  production: ['production', 'crew', 'behind_the_scenes'],
+  trivia: ['trivia', 'production', 'behind_the_scenes'],
+  timeline: ['timeline', 'plot'],
+  budget: ['budget', 'metadata'],
+  awards: ['awards', 'metadata'],
+  'box office': ['box_office', 'metadata'],
 };
 
 export class EvidenceCoverageValidator {

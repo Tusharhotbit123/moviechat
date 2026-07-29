@@ -7,6 +7,7 @@ A standalone, production-oriented Express + TypeScript modular monolith for AI-a
 ```bash
 cp .env.example .env
 pnpm install
+pnpm download-models
 pnpm prisma:generate
 psql "$DATABASE_URL" -f prisma/vector-indexes.sql
 pnpm dev
@@ -14,9 +15,32 @@ pnpm dev
 
 `pnpm dev` starts PostgreSQL and Redis, applies pending migrations, and runs both the API and BullMQ worker in watch mode. The API is at `http://localhost:4000/api/v1`, Swagger UI at `/docs`, and liveness at `/health/live`.
 
+All chat requests are saved to the single `logs/chat.jsonl` file. Every record
+retains its Request ID, keeping each trace identifiable from `REQUEST START`
+through preprocessing, analysis, planning, retrieval, context, prompt metadata,
+generation, the user/assistant conversation record, failures, and
+`REQUEST COMPLETE`. Startup, worker, and unrelated HTTP logs are excluded.
+Low-level processor events, classifier rankings, provider diagnostics, and
+duplicate access logs are also filtered out.
+Configure the file with `LOG_FILE_PATH`, or disable persistence with
+`LOG_FILE_ENABLED=false`.
+
+`pnpm download-models` is a one-time online setup step. It downloads the
+Transformers.js-compatible intent model into `models/intent` and emotion model
+into `models/emotion`. Existing valid model snapshots are skipped. At runtime,
+Transformers.js uses `local_files_only: true` with remote model access disabled,
+so the API can start and analyze queries without contacting Hugging Face.
+
+Startup validates both local snapshots, including their configuration,
+tokenizer, and quantized ONNX files. If either snapshot is absent or incomplete,
+startup stops and instructs the operator to run `pnpm download-models`.
+
 ## AI configuration
 
-Query planning and response generation use Groq through the shared `LLMGateway` contract and `LLMFactory`. Planner and chat models are configured independently through `GROQ_PLANNER_MODEL` and `GROQ_CHAT_MODEL`. Non-obvious queries use temperature `0`, JSON-object mode, and strict Zod `QueryPlan` validation. `LLM_PLANNER_TIMEOUT_MS` controls planner request timeouts.
+Query planning and response generation use the shared `LLMGateway` contract and
+`LLMFactory`. Planner and answer providers/models are independently configured
+through `PLANNER_PROVIDER`, `PLANNER_MODEL`, `ANSWER_PROVIDER`, and
+`ANSWER_MODEL`. See [docs/LLM_PROVIDERS.md](docs/LLM_PROVIDERS.md).
 
 After retrieval, final grounded responses use the configured Groq chat model. Planner output is never presented as an answer or treated as movie facts.
 
@@ -24,7 +48,10 @@ After retrieval, final grounded responses use the configured Groq chat model. Pl
 
 Every chat request produces one validated `QueryPlan`. Obvious greetings, comparisons, recommendations, catalog lists, and aggregate requests are handled by local heuristics. All other requests use the lightweight Groq planner. Transient failures and malformed output are retried once; persistent failures use a minimal heuristic retrieval plan unless the query contains a genuinely unresolved reference.
 
-The plan contains `intent`, `entities`, `section`, `filters`, `retrievalStrategy`, `needsClarification`, and `rewrittenQuery`. Retrieval and response prompting consume this plan rather than independently interpreting the raw query. `llama-3.1-8b-instant` is reserved for planning; `GROQ_CHAT_MODEL` generates user-facing answers.
+The plan contains `intent`, `entities`, `section`, `filters`,
+`retrievalStrategy`, `needsClarification`, and `rewrittenQuery`. Retrieval and
+response prompting consume this plan rather than independently interpreting
+the raw query.
 
 Each plan also contains a backward-compatible `executionPlan.operations` array with `VECTOR_SEARCH`, `ENTITY_LOOKUP`, `CATALOG_SCAN`, `METADATA_FILTER`, `SORT`, `LIMIT`, `COUNT`, and `GROUP_BY`. Schema rules prevent catalog enumeration, filtering, counting, sorting, and grouping plans from using vector search.
 
@@ -52,6 +79,7 @@ Conversations persist a private `ConversationState` containing ordered active en
 | `pnpm test`           | Vitest suite                |
 | `pnpm smoke`          | Developer conversational smoke tests |
 | `pnpm tmdb:health`    | Diagnose TMDB DNS, HTTPS, and authentication |
+| `pnpm download-models` | Download and validate local query-analysis models |
 | `pnpm prisma:migrate` | Development migration       |
 
 ## Developer smoke tests

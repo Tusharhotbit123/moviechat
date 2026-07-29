@@ -26,4 +26,20 @@ describe('PromptService', () => {
     expect(messages[0]?.content).toContain('You may recommend, rate, compare');
     expect(messages.at(-1)).toEqual({ role: 'user', content: 'Who directed it?' });
   });
+
+  it('allows recommendation fallback while prohibiting fabricated citations', () => {
+    const messages = PromptService.buildRecommendation(
+      'Suggest a good romcom movie',
+      [],
+      [],
+    );
+
+    expect(messages[0]?.content).toContain('continue using your general movie knowledge');
+    expect(messages[0]?.content).toContain('Never invent a database citation or movie ID');
+    expect(messages[0]?.content).toContain('OPTIONAL SOURCE BLOCKS:\n(none)');
+    expect(messages.at(-1)).toEqual({
+      role: 'user',
+      content: 'Suggest a good romcom movie',
+    });
+  });
 });

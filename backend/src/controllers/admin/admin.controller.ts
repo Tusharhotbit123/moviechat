@@ -81,7 +81,10 @@ export class AdminController {
     if (!id) throw new BadRequestException('Job ID is required');
     const result = await AdminService.jobLogs(id);
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-    res.setHeader('Content-Disposition', `attachment; filename="wikipedia-ingestion-${id}.log"`);
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="wikipedia-ingestion-${id}.log"`,
+    );
 
     return res.send(result.logs.join('\n'));
   }

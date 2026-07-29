@@ -5,12 +5,19 @@ import { logger } from '@/logger';
 export const redis = new Redis(env.REDIS_URL, {
   maxRetriesPerRequest: null,
   enableReadyCheck: true,
+  lazyConnect: env.NODE_ENV === 'test'
+    || process.env.MOVIECHAT_OFFLINE_EVALUATION === '1',
 });
 
 redis.on('error', (error) => logger.error({ error }, 'Redis error'));
 
 export const createRedisConnection = (): Redis =>
-  new Redis(env.REDIS_URL, { maxRetriesPerRequest: null, enableReadyCheck: true });
+  new Redis(env.REDIS_URL, {
+    maxRetriesPerRequest: null,
+    enableReadyCheck: true,
+    lazyConnect: env.NODE_ENV === 'test'
+      || process.env.MOVIECHAT_OFFLINE_EVALUATION === '1',
+  });
 
 export const bullConnection = (() => {
   const url = new URL(env.REDIS_URL);

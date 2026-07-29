@@ -1,5 +1,6 @@
 import { NotFoundException } from '@/exceptions';
 import type { Prisma } from '@prisma/client';
+import { logger } from '@/logger';
 import { ConversationRepository } from '@/repositories/conversations';
 import { ConversationStateService } from '@/services/conversations';
 import { ConversationTurnCoordinator } from '@/services/conversations';
@@ -74,6 +75,18 @@ export class ConversationManagerService {
           ...(result.execution ? result.execution.metadata : {}),
         } as Prisma.InputJsonValue,
       },
+    );
+
+    logger.info(
+      {
+        chatConversation: true,
+        conversationId,
+        userMessage: query,
+        assistantMessage: result.answer,
+        outcome: result.status,
+        latencyMs,
+      },
+      'Chat conversation completed',
     );
 
     yield { event: 'done', data: { messageId: stored.id, latencyMs } };

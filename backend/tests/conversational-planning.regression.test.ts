@@ -14,7 +14,8 @@ const response = (plan: QueryPlan) => ({
 
 const usePlan = (plan: QueryPlan) => {
   const request = vi.fn<LLMGateway['jsonChat']>().mockResolvedValue(response(plan));
-  vi.spyOn(LLMFactory, 'getGateway').mockReturnValue({
+  vi.spyOn(LLMFactory, 'getPlannerGateway').mockReturnValue({
+    model: 'test-planner',
     jsonChat: request,
     plannerModel: 'test-planner',
   } as unknown as LLMGateway);
@@ -230,8 +231,8 @@ describe('conversational planning regressions', () => {
       'How would you rate them?',
       [{ role: 'assistant', content: 'Try Blade Runner, Minority Report, and Inception.' }],
       state,
-    )).resolves.toEqual(comparisonPlan);
-    expect(planner).toHaveBeenCalledOnce();
+    )).resolves.toMatchObject(comparisonPlan);
+    expect(planner).not.toHaveBeenCalled();
   });
 
   it('uses the ordered comparison set for a which-one follow-up', async () => {

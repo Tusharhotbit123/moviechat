@@ -5,7 +5,9 @@ import { connectDatabase, disconnectDatabase } from '@/config';
 import { redis } from '@/config';
 import { logger } from '@/logger';
 import { LLMFactory } from '@/services/llm';
+import { ModelManager } from '@/services/query-understanding';
 
+await ModelManager.validateConfiguration();
 await connectDatabase();
 await redis.ping();
 await LLMFactory.initialize();
@@ -20,7 +22,11 @@ const shutdown = (signal: string) => {
   shuttingDown = true;
   logger.info({ signal }, 'Graceful shutdown');
   server.close(() => {
-    void Promise.all([disconnectDatabase(), redis.quit()]).finally(() => process.exit(0));
+    void Promise.all([
+      disconnectDatabase(),
+      redis.quit(),
+      ModelManager.dispose(),
+    ]).finally(() => process.exit(0));
   });
   setTimeout(() => process.exit(1), 10_000).unref();
 };

@@ -1,35 +1,25 @@
 import type { ChatMessage, TurnOutcome, TurnOutcomeStatus } from '@/interfaces/chat';
 import type { ConversationState } from '@/interfaces/conversations';
+import type { ContextAssemblyResult } from '@/interfaces/context';
 import type { ExecutionResult } from '@/interfaces/execution';
-import type { RetrievedChunk } from '@/interfaces/rag';
-import type { QueryPlan } from '@/interfaces/query-understanding';
-import { Intent } from '@/interfaces/query-understanding';
-import { logger } from '@/logger';
+import type { GenerationResult } from '@/interfaces/generation';
+import type { ResponsePostProcessingResult } from '@/interfaces/postprocessing';
+import type { PromptAssemblyResult } from '@/interfaces/prompt';
+import type { QueryAnalysisResult, QueryPlan } from '@/interfaces/query-understanding';
+import type { RetrievalEngineResult } from '@/interfaces/retrieval';
+import { logger, PipelineTrace } from '@/logger';
+import { ContextAssemblyEngine } from '@/services/context-assembly';
 import { ConversationStateService } from '@/services/conversations';
-import { ExecutionEngine } from '@/services/execution';
-import { QueryUnderstandingService } from '@/services/query-understanding';
-import { buildGeneralChatPrompt, buildRagPrompt } from './prompt.service.js';
+import { LLMGenerationEngine } from '@/services/generation';
+import { ResponsePostProcessingEngine } from '@/services/postprocessing';
+import { QueryPreprocessingService, type CanonicalQuery } from '@/services/preprocessing';
+import { PromptAssemblyEngine } from '@/services/prompt-assembly';
+import { QueryAnalysisEngine, TaskPlanner } from '@/services/query-understanding';
+import { RetrievalEngine } from '@/services/retrieval-engine';
 import {
   GENERATION_FAILURE_RESPONSE,
-  GroundedAnswerService,
   INSUFFICIENT_EVIDENCE_RESPONSE,
 } from './grounded-answer.service.js';
-import { LlmChatService } from './llm-chat.service.js';
-import {
-  EvidenceCoverageValidator,
-  ExecutionGraphBuilder,
-  GroundingValidator,
-  LogicalPlanBuilder,
-  LogicalPlanValidator,
-  PhysicalPlanValidator,
-  PromptBudgeter,
-  QueryNormalizer,
-  QueryOptimizer,
-  SemanticFrameService,
-  StructuredGenerationService,
-} from '@/services/pipeline';
-import { LLMFactory } from '@/services/llm';
-import type { StructuredGeneration } from '@/interfaces/pipeline';
 
 export interface TurnOrchestratorInput {
   query: string;
@@ -39,294 +29,288 @@ export interface TurnOrchestratorInput {
 }
 
 export interface TurnOrchestratorOptions {
+  /** Compatibility seam for callers that provide message-based generation. */
   generate?: (messages: ChatMessage[]) => Promise<string>;
+  analyze?: (query: CanonicalQuery) => Promise<QueryAnalysisResult>;
+  plan?: (query: CanonicalQuery, analysis: QueryAnalysisResult) => QueryPlan;
+  retrieve?: (
+    query: CanonicalQuery,
+    analysis: QueryAnalysisResult,
+  ) => Promise<RetrievalEngineResult>;
+  assembleContext?: (
+    query: CanonicalQuery,
+    analysis: QueryAnalysisResult,
+    retrieval: RetrievalEngineResult,
+    input: TurnOrchestratorInput,
+  ) => Promise<ContextAssemblyResult>;
+  assemblePrompt?: (
+    query: CanonicalQuery,
+    analysis: QueryAnalysisResult,
+    context: ContextAssemblyResult,
+  ) => PromptAssemblyResult;
+  generatePrompt?: (prompt: PromptAssemblyResult) => Promise<GenerationResult>;
+  postprocess?: (
+    generation: GenerationResult,
+    retrieval: RetrievalEngineResult,
+    analysis: QueryAnalysisResult,
+  ) => ResponsePostProcessingResult;
 }
 
-const legacyGeneration = (answer: string): StructuredGeneration => ({
-  answer: GroundedAnswerService.sanitize(answer),
-  mentionedMovieIds: [],
-  recommendedMovieIds: [],
-  citations: [],
-  confidence: 0.5,
+const toDocuments = (retrieval: RetrievalEngineResult) =>
+  retrieval.chunks.map((chunk) => ({
+    id: chunk.id,
+    documentId: chunk.id,
+    title: chunk.section ?? chunk.source,
+    content: chunk.text,
+    sourceUri: chunk.source,
+    score: chunk.score,
+    metadata: {
+      ...(chunk.section ? { section: chunk.section } : {}),
+    },
+  }));
+
+const executionResult = (
+  retrieval: RetrievalEngineResult,
+  analysis: QueryAnalysisResult,
+): ExecutionResult => ({
+  structuredData: {},
+  documents: toDocuments(retrieval),
+  metadata: {
+    queryAnalysis: analysis,
+    retrievalStrategy: retrieval.strategy,
+    retrievalLatencyMs: retrieval.retrievalTimeMs,
+    retrievedChunks: retrieval.totalChunks,
+  },
 });
+
+const generatedThroughCompatibilitySeam = async (
+  prompt: PromptAssemblyResult,
+  generate: (messages: ChatMessage[]) => Promise<string>,
+): Promise<GenerationResult> => {
+  const startedAt = performance.now();
+  const response = await generate([
+    { role: 'system', content: prompt.systemPrompt },
+    { role: 'user', content: prompt.userPrompt },
+  ]);
+
+  return Object.freeze({
+    response,
+    model: 'injected',
+    provider: 'injected',
+    inputTokens: prompt.estimatedTokens,
+    outputTokens: Math.ceil(response.length / 4),
+    generationTimeMs: performance.now() - startedAt,
+    finishReason: 'stop',
+  });
+};
 
 const outcome = (
   status: TurnOutcomeStatus,
   input: TurnOrchestratorInput,
   plan: QueryPlan | null,
   answer: string,
-  sources: RetrievedChunk[],
   execution: ExecutionResult | null,
   stateAfter: ConversationState,
   error?: unknown,
-): TurnOutcome => ({
-  status,
-  query: input.query,
-  plan,
-  answer,
-  sources,
-  execution,
-  stateBefore: input.state,
-  stateAfter,
-  ...(error ? { error: error instanceof Error ? error.message : String(error) } : {}),
-});
+): TurnOutcome => {
+  logger.info({
+    status,
+    intent: plan?.intent ?? null,
+    retrievalStrategy: plan?.retrievalStrategy ?? null,
+    retrievedChunks: execution?.documents.length ?? 0,
+  }, 'MovieChat turn completed');
 
-const logGenerationFailure = (
-  error: unknown,
-  input: TurnOrchestratorInput,
-  plan: QueryPlan,
-  execution: ExecutionResult | null,
-): void => {
-  logger.error(
-    {
-      error,
-      errorMessage: error instanceof Error ? error.message : String(error),
-      query: input.query,
-      intent: plan.intent,
-      retrievalStrategy: plan.retrievalStrategy,
-      retrievedChunks: execution?.documents.length ?? 0,
-      evidenceItems: execution?.evidence?.items.length ?? 0,
-    },
-    'Answer generation failed after conversational planning',
-  );
+  return {
+    status,
+    query: input.query,
+    plan,
+    answer,
+    sources: execution?.documents ?? [],
+    execution,
+    stateBefore: input.state,
+    stateAfter,
+    ...(error ? { error: error instanceof Error ? error.message : String(error) } : {}),
+  };
 };
+
+const conversation = (
+  history: TurnOrchestratorInput['history'],
+): Array<{ role: 'user' | 'assistant'; content: string }> =>
+  history.flatMap(({ role, content }) =>
+    role === 'user' || role === 'assistant' ? [{ role, content }] : []);
 
 export class TurnOrchestrator {
   static async run(
     input: TurnOrchestratorInput,
     options: TurnOrchestratorOptions = {},
   ): Promise<TurnOutcome> {
-
-    const generate = options.generate ?? ((messages) => LlmChatService.structured(messages));
+    const requestStartedAt = performance.now();
+    const preprocessStartedAt = performance.now();
+    const canonical = QueryPreprocessingService.process(input.query);
+    PipelineTrace.stage('PREPROCESS', '🧹', {
+      canonicalQuery: canonical.originalQuery,
+      normalizedQuery: canonical.normalizedQuery,
+      language: canonical.language,
+    }, preprocessStartedAt);
+    const conversationState = ConversationStateService.applyAnswerPreferences(
+      input.state,
+      input.query,
+    );
+    let analysis: QueryAnalysisResult;
     let plan: QueryPlan;
 
     try {
-      const normalized = QueryNormalizer.normalize(input.query);
+      const analysisStartedAt = performance.now();
+      analysis = await (options.analyze ?? QueryAnalysisEngine.analyze)(canonical);
+      PipelineTrace.stage('QUERY ANALYSIS', '🧠', {
+        intent: analysis.intent,
+        task: analysis.task,
+        emotion: analysis.emotion,
+        sentiment: analysis.sentiment,
+        confidence: analysis.confidence,
+        intentConfidence: analysis.intentConfidence,
+        emotionConfidence: analysis.emotionConfidence,
+        deterministicConfidence: analysis.deterministicConfidence,
+        overallConfidence: analysis.overallConfidence,
+        entities: analysis.entities,
+        constraints: analysis.constraints,
+        retrievalStrategy: analysis.retrievalStrategy,
+      }, analysisStartedAt);
 
-      plan = await QueryUnderstandingService.understand(
-        normalized.value,
-        input.history,
-        input.state,
-      );
+      const plannerStartedAt = performance.now();
+      plan = (options.plan ?? TaskPlanner.plan)(canonical, analysis);
+      PipelineTrace.stage('TASK PLANNER', '📋', {
+        operationsSelected: plan.executionPlan.operations.map(({ type }) => type),
+      }, plannerStartedAt);
     } catch (error) {
+      PipelineTrace.failure('QUERY_ANALYSIS_OR_TASK_PLANNER', error, requestStartedAt);
+
       return outcome(
         'PLANNING_FAILURE',
         input,
         null,
         INSUFFICIENT_EVIDENCE_RESPONSE,
-        [],
         null,
-        input.state,
+        conversationState,
         error,
       );
     }
 
-    
-    if (plan.intent === Intent.GENERAL_CHAT || plan.intent === Intent.CLARIFICATION) {
-      try {
-        const raw = await generate(buildGeneralChatPrompt(plan.rewrittenQuery, input.history));
-        const generated = options.generate
-          ? legacyGeneration(raw)
-          : StructuredGenerationService.parse(raw);
-        const answer = GroundedAnswerService.sanitize(generated.answer);
-        const state = ConversationStateService.updateAfterResponse(
-          input.state,
-          plan,
-          answer,
-          undefined,
-          generated,
-        );
-
-        return outcome(
-          plan.intent === Intent.CLARIFICATION ? 'NEEDS_CLARIFICATION' : 'SUCCESS',
-          input,
-          plan,
-          answer,
-          [],
-          null,
-          state,
-        );
-      } catch (error) {
-        logGenerationFailure(error, input, plan, null);
-
-        return outcome(
-          'GENERATION_FAILURE',
-          input,
-          plan,
-          GENERATION_FAILURE_RESPONSE,
-          [],
-          null,
-          input.state,
-          error,
-        );
-      }
-    }
-
-    let execution: ExecutionResult;
+    let retrieval: RetrievalEngineResult;
     try {
-      const frame = SemanticFrameService.fromLegacyPlan(plan);
-      const logical = LogicalPlanValidator.validate(LogicalPlanBuilder.build(frame));
-      const physical = PhysicalPlanValidator.validate(QueryOptimizer.optimize(logical, plan));
-      const graph = ExecutionGraphBuilder.build(physical);
-      execution = await ExecutionEngine.executeGraph(graph, physical, plan);
-      execution.metadata = {
-        ...execution.metadata,
-        semanticFrame: frame,
-        logicalPlan: logical,
-        physicalPlan: physical,
-        executionGraph: graph,
-      };
+      const retrievalStartedAt = performance.now();
+      retrieval = await (options.retrieve ?? RetrievalEngine.retrieve)(canonical, analysis);
+      PipelineTrace.stage('RETRIEVAL', '🔍', {
+        retrievalStrategy: retrieval.strategy,
+        numberOfDocuments: retrieval.totalChunks,
+        topResults: retrieval.chunks.slice(0, 5).map((chunk) => ({
+          title: chunk.section ?? chunk.source,
+          score: chunk.score,
+        })),
+        retrievalTimeMs: retrieval.retrievalTimeMs,
+      }, retrievalStartedAt);
     } catch (error) {
+      PipelineTrace.failure('RETRIEVAL', error, requestStartedAt);
+
       return outcome(
         'RETRIEVAL_FAILURE',
         input,
         plan,
         INSUFFICIENT_EVIDENCE_RESPONSE,
-        [],
         null,
-        input.state,
+        conversationState,
         error,
       );
     }
-    const entityStatus = execution.metadata.entityResolutionStatus;
-    if (entityStatus === 'NEEDS_CLARIFICATION'
-      || entityStatus === 'NO_ENTITY_MATCH') {
-      const status = entityStatus;
-      const prompt = buildGeneralChatPrompt(
-        status === 'NEEDS_CLARIFICATION'
-          ? `Ask the user to clarify which movie they mean.`
-          : `Explain briefly that the movie could not be found.`,
-        input.history,
-      );
-      try {
-        const answer = GroundedAnswerService.sanitize(await generate(prompt));
 
-        return outcome(
-          status,
-          input,
-          plan,
-          answer,
-          [],
-          execution,
-          ConversationStateService.updateAfterEntityFailure(
-            input.state,
-            plan,
-            execution,
-          ),
-        );
-      } catch (error) {
-        logGenerationFailure(error, input, plan, execution);
-
-        return outcome(
-          'GENERATION_FAILURE',
-          input,
-          plan,
-          GENERATION_FAILURE_RESPONSE,
-          [],
-          execution,
-          input.state,
-          error,
-        );
-      }
-    }
+    const execution = executionResult(retrieval, analysis);
     const deterministicState = ConversationStateService.updateAfterExecution(
-      input.state,
+      conversationState,
       plan,
       execution,
     );
-    const sources = execution.context?.documents ?? execution.documents;
-    const frame = SemanticFrameService.fromLegacyPlan(plan);
-    const logical = LogicalPlanValidator.validate(LogicalPlanBuilder.build(frame));
-    const coverage = EvidenceCoverageValidator.validate(logical, execution);
-    execution.metadata = { ...execution.metadata, evidenceCoverage: coverage };
-    const confidence = execution.evidence?.items[0]?.confidence ?? 0;
-    if (!coverage.valid || !sources.length || confidence < 0.12)
-      return outcome(
-        'INSUFFICIENT_EVIDENCE',
-        input,
-        plan,
-        INSUFFICIENT_EVIDENCE_RESPONSE,
-        [],
-        execution,
-        deterministicState,
-      );
 
     try {
-      const initialMessages = buildRagPrompt(
-        plan.rewrittenQuery,
-        input.history,
-        [],
-        input.summary,
+      const contextStartedAt = performance.now();
+      const context = await (
+        options.assembleContext
+        ?? ((query, result, retrieved, turn) =>
+          ContextAssemblyEngine.assemble(query, result, {
+            retrieval: retrieved,
+            conversation: conversation(turn.history),
+          }))
+      )(canonical, analysis, retrieval, input);
+      PipelineTrace.stage('CONTEXT', '📚', {
+        numberOfChunks: context.totalBlocks,
+        estimatedTokens: context.estimatedTokens,
+        contextTimeMs: context.processingTimeMs,
+      }, contextStartedAt);
+
+      const promptStartedAt = performance.now();
+      const prompt = (options.assemblePrompt ?? PromptAssemblyEngine.assemble)(
+        canonical,
+        analysis,
+        context,
       );
-      const budget = PromptBudgeter.budget({
-        model: LLMFactory.getGateway().chatModel,
-        messages: initialMessages,
-        evidence: execution.evidence?.items ?? [],
-      });
-      const selectedIds = new Set(budget.evidence.map(({ provenance }) => provenance.chunkId));
-      const budgetedSources = sources.filter(({ id }) => selectedIds.has(id));
-      const budgetedHistory = budget.messages.slice(1, -1);
-      const messages = buildRagPrompt(
-        plan.rewrittenQuery,
-        budgetedHistory,
-        budgetedSources,
-        input.summary,
-      );
-      execution.metadata = {
-        ...execution.metadata,
-        promptBudget: {
-          model: budget.model,
-          estimatedTokens: budget.estimatedTokens,
-          maxInputTokens: budget.maxInputTokens,
-          reservedCompletionTokens: budget.reservedCompletionTokens,
-          truncated: budget.truncated,
-        },
-      };
-      const raw = await generate(messages);
-      const generated = options.generate
-        ? legacyGeneration(raw)
-        : StructuredGenerationService.parse(raw);
-      const grounding = GroundingValidator.validate(generated, execution);
-      execution.metadata = { ...execution.metadata, grounding };
-      if (!grounding.valid)
-        return outcome(
-          'INSUFFICIENT_EVIDENCE',
-          input,
-          plan,
-          INSUFFICIENT_EVIDENCE_RESPONSE,
-          budgetedSources,
-          execution,
-          deterministicState,
-        );
-      const answer = GroundedAnswerService.sanitize(generated.answer);
-      if (!answer || answer === INSUFFICIENT_EVIDENCE_RESPONSE)
-        return outcome(
-          'INSUFFICIENT_EVIDENCE',
-          input,
-          plan,
-          INSUFFICIENT_EVIDENCE_RESPONSE,
-          budgetedSources,
-          execution,
-          deterministicState,
-        );
-      const state = ConversationStateService.updateAfterAssistantResponse(
+      PipelineTrace.stage('PROMPT', '🤖', {
+        promptTemplate: prompt.template,
+        promptSize: prompt.estimatedTokens,
+      }, promptStartedAt);
+
+      const generationStartedAt = performance.now();
+      const generation = options.generatePrompt
+        ? await options.generatePrompt(prompt)
+        : options.generate
+          ? await generatedThroughCompatibilitySeam(prompt, options.generate)
+          : await LLMGenerationEngine.generate(prompt);
+      PipelineTrace.stage('GENERATION', '💡', {
+        llmProvider: generation.provider,
+        model: generation.model,
+        generationTimeMs: generation.generationTimeMs,
+        inputTokens: generation.inputTokens,
+        outputTokens: generation.outputTokens,
+      }, generationStartedAt);
+
+      const responseStartedAt = performance.now();
+      const response = (options.postprocess
+        ?? ((generated, retrieved, result) =>
+          ResponsePostProcessingEngine.process({
+            generation: generated,
+            sources: retrieved.chunks.map((chunk) => ({
+              id: chunk.id,
+              source: chunk.source,
+              ...(chunk.section ? { section: chunk.section } : {}),
+            })),
+            metadata: {
+              intent: result.intent,
+              task: result.task,
+              emotion: result.emotion,
+              confidence: result.confidence,
+              retrievalStrategy: result.retrievalStrategy,
+            },
+          })))(generation, retrieval, analysis);
+      PipelineTrace.stage('RESPONSE', '📤', {
+        finalResponsePreview: response.message,
+        totalRequestTimeMs: Math.round(
+          (performance.now() - requestStartedAt) * 100,
+        ) / 100,
+      }, responseStartedAt);
+      const stateAfter = ConversationStateService.updateAfterAssistantResponse(
         deterministicState,
         plan,
-        answer,
+        response.message,
         execution,
-        generated,
       );
 
-      return outcome('SUCCESS', input, plan, answer, budgetedSources, execution, state);
+      return outcome('SUCCESS', input, plan, response.message, execution, stateAfter);
     } catch (error) {
-      logGenerationFailure(error, input, plan, execution);
+      PipelineTrace.failure('CONTEXT_PROMPT_GENERATION_OR_RESPONSE', error, requestStartedAt);
 
       return outcome(
         'GENERATION_FAILURE',
         input,
         plan,
         GENERATION_FAILURE_RESPONSE,
-        sources,
         execution,
         deterministicState,
         error,

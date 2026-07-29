@@ -22,14 +22,37 @@ export class QueryOptimizer {
         type: 'ENTITY_LOOKUP' as const,
         entity,
       })));
-      const metadata = Object.keys(frame.constraints.filters).length
-        ? { type: 'METADATA_FILTER' as const, ...frame.constraints.filters } as Operation
+      const metadataKeys = new Set([
+        'title', 'genre', 'language', 'year', 'runtime', 'director', 'actor',
+        'country', 'certification', 'award', 'collection',
+      ]);
+      const metadataFilters = Object.fromEntries(
+        Object.entries(frame.constraints.filters)
+          .filter(([key]) => metadataKeys.has(key)),
+      );
+      const metadata = Object.keys(metadataFilters).length
+        ? { type: 'METADATA_FILTER' as const, ...metadataFilters } as Operation
         : null;
       if (metadata) operations.push(metadata);
       if (frame.intent === Intent.DISCOVERY && !metadata)
         operations.push({ type: 'CATALOG_SCAN' });
-      if ([Intent.MOVIE_FACT, Intent.SECTION_QUERY, Intent.COMPARISON, Intent.RECOMMENDATION]
-        .includes(frame.intent)
+      if ([Intent.RECOMMENDATION, Intent.LIST_RECOMMENDATION].includes(frame.intent)
+        && frame.requestedEntities.length === 0
+        && !metadata)
+        operations.push({ type: 'CATALOG_SCAN' });
+      if ([
+        Intent.MOVIE_FACT,
+        Intent.ENTITY_INFO,
+        Intent.SECTION_QUERY,
+        Intent.COMPARISON,
+        Intent.SIMILAR_MOVIES,
+        Intent.EXPLANATION,
+        Intent.WHY_QUESTION,
+        Intent.HOW_QUESTION,
+        Intent.OPINION,
+      ].includes(frame.intent)
+        || ([Intent.RECOMMENDATION, Intent.LIST_RECOMMENDATION].includes(frame.intent)
+          && (Boolean(metadata) || frame.requestedEntities.length > 0))
         || (frame.intent === Intent.DISCOVERY && metadata
           && legacy.executionPlan.operations.some(({ type }) => type === 'VECTOR_SEARCH')))
         operations.push({ type: 'VECTOR_SEARCH' });
@@ -71,9 +94,19 @@ export class QueryOptimizer {
     if (frame.needsClarification || frame.intent === Intent.GENERAL_CHAT) return 'NONE';
     if (frame.intent === Intent.COMPARISON) return 'COMPARISON';
     if (frame.intent === Intent.SECTION_QUERY) return 'SECTION';
-    if (frame.intent === Intent.MOVIE_FACT) return 'HYBRID';
+    if ([
+      Intent.MOVIE_FACT,
+      Intent.ENTITY_INFO,
+      Intent.SIMILAR_MOVIES,
+      Intent.EXPLANATION,
+      Intent.WHY_QUESTION,
+      Intent.HOW_QUESTION,
+      Intent.OPINION,
+    ].includes(frame.intent)) return 'HYBRID';
     if (frame.aggregation) return 'AGGREGATE';
-    if (frame.intent === Intent.RECOMMENDATION) return 'HYBRID';
+    if ([Intent.RECOMMENDATION, Intent.LIST_RECOMMENDATION].includes(frame.intent))
+      return operations.some(({ type }) => type === 'VECTOR_SEARCH')
+        ? 'HYBRID' : 'CATALOG';
     if (operations.some(({ type }) => type === 'VECTOR_SEARCH')) return 'HYBRID';
 
     return 'CATALOG';

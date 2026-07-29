@@ -11,11 +11,16 @@ export class TokenService {
     refresh: RefreshClaims,
     refreshExpiresAt: Date,
   ): Promise<TokenPair> {
+    const accessTokenTtl =
+      env.NODE_ENV === 'development' &&
+      access.roles.some((role) => role === 'ADMIN' || role === 'SUPER_ADMIN')
+        ? env.DEVELOPMENT_ADMIN_ACCESS_TOKEN_TTL
+        : env.ACCESS_TOKEN_TTL;
     const accessToken = await new SignJWT({ ...access })
       .setProtectedHeader({ alg: 'HS256' })
       .setSubject(access.sub)
       .setIssuedAt()
-      .setExpirationTime(env.ACCESS_TOKEN_TTL)
+      .setExpirationTime(accessTokenTtl)
       .sign(accessKey);
     const refreshToken = await new SignJWT({
       sid: refresh.sid,
@@ -29,7 +34,7 @@ export class TokenService {
       .setExpirationTime(refreshExpiresAt)
       .sign(refreshKey);
 
-    return { accessToken, refreshToken, expiresIn: env.ACCESS_TOKEN_TTL };
+    return { accessToken, refreshToken, expiresIn: accessTokenTtl };
   }
 
   static async verifyAccess(token: string): Promise<AccessClaims> {

@@ -1,0 +1,236 @@
+{
+  "info": {
+    "_postman_id": "a9f81499-6523-43cd-95d4-d67ddb159b60",
+    "name": "MovieChat Query Preprocessing",
+    "description": "Admin authentication, deterministic preprocessing diagnostics, and health checks.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [{ "key": "token", "value": "{{adminJwt}}", "type": "string" }]
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:4000" },
+    { "key": "adminEmail", "value": "admin@moviechat.ai" },
+    { "key": "adminPassword", "value": "replace-with-a-strong-password" },
+    { "key": "adminJwt", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "Admin Login",
+      "request": {
+        "auth": { "type": "noauth" },
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"{{adminEmail}}\",\n  \"password\": \"{{adminPassword}}\",\n  \"deviceId\": \"postman-admin-debug\",\n  \"deviceName\": \"Postman\"\n}"
+        },
+        "url": "{{baseUrl}}/api/v1/auth/login"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Login succeeded', () => pm.response.to.have.status(200));",
+              "const body = pm.response.json();",
+              "const accessToken = body.data.tokens.accessToken;",
+              "pm.environment.set('adminJwt', accessToken);",
+              "pm.collectionVariables.set('adminJwt', accessToken);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Health Check",
+      "request": {
+        "auth": { "type": "noauth" },
+        "method": "GET",
+        "url": "{{baseUrl}}/health/live"
+      }
+    },
+    {
+      "name": "Query Preprocessing Debug",
+      "auth": { "type": "noauth" },
+      "item": [
+        {
+          "name": "Normal sentence",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"query\":\"Recommend a science fiction movie.\"}"
+            },
+            "url": "{{baseUrl}}/api/debug/preprocess"
+          }
+        },
+        {
+          "name": "Mixed casing",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"query\":\"ShOw Me MoViEs LiKe ArRiVaL\"}"
+            },
+            "url": "{{baseUrl}}/api/debug/preprocess"
+          }
+        },
+        {
+          "name": "Slang",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\"query\":\"idk btw, pls suggest one\"}" },
+            "url": "{{baseUrl}}/api/debug/preprocess"
+          }
+        },
+        {
+          "name": "Unicode text",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\"query\":\"Ａｍéｌｉｅ और सिनेमा\"}" },
+            "url": "{{baseUrl}}/api/debug/preprocess"
+          }
+        },
+        {
+          "name": "Multiple spaces",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\"query\":\"show    me   thrillers\"}" },
+            "url": "{{baseUrl}}/api/debug/preprocess"
+          }
+        },
+        {
+          "name": "Emojis",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\"query\":\"funny movies 😂🍿\"}" },
+            "url": "{{baseUrl}}/api/debug/preprocess"
+          }
+        },
+        {
+          "name": "URLs",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"query\":\"What is listed at https://example.com/movies?q=classic\"}"
+            },
+            "url": "{{baseUrl}}/api/debug/preprocess"
+          }
+        },
+        {
+          "name": "Numbers",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"query\":\"Top 10 movies from 1999 under 120 minutes\"}"
+            },
+            "url": "{{baseUrl}}/api/debug/preprocess"
+          }
+        },
+        {
+          "name": "Multiple sentences",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"query\":\"I liked Arrival. What is similar? Keep it recent!\"}"
+            },
+            "url": "{{baseUrl}}/api/debug/preprocess"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Query Analysis Debug",
+      "request": {
+        "auth": { "type": "noauth" },
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"query\":\"Recommend a good science fiction movie\"}"
+        },
+        "url": "{{baseUrl}}/api/debug/analyze"
+      }
+    },
+    {
+      "name": "Retrieval Debug",
+      "request": {
+        "auth": { "type": "noauth" },
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"query\":\"Tell me about the plot of Arrival\",\"topK\":8}"
+        },
+        "url": "{{baseUrl}}/api/debug/retrieve"
+      }
+    },
+    {
+      "name": "Context Assembly Debug",
+      "request": {
+        "auth": { "type": "noauth" },
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"query\":\"Tell me about the plot of Arrival\",\"topK\":8,\"conversation\":[{\"role\":\"user\",\"content\":\"I prefer spoiler-free answers.\"}],\"metadata\":{\"spoilers\":false}}"
+        },
+        "url": "{{baseUrl}}/api/debug/context"
+      }
+    },
+    {
+      "name": "Prompt Assembly Debug",
+      "request": {
+        "auth": { "type": "noauth" },
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"query\":\"Compare Arrival and Interstellar\",\"topK\":8}"
+        },
+        "url": "{{baseUrl}}/api/debug/prompt"
+      }
+    },
+    {
+      "name": "LLM Generation Debug",
+      "request": {
+        "auth": { "type": "noauth" },
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"template\":\"GREETING\",\"systemPrompt\":\"You are MovieChat. Reply warmly and briefly.\",\"userPrompt\":\"Hello\",\"estimatedTokens\":12}"
+        },
+        "url": "{{baseUrl}}/api/debug/generate"
+      }
+    },
+    {
+      "name": "Response Post Processing Debug",
+      "request": {
+        "auth": { "type": "noauth" },
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"generation\":{\"response\":\"Arrival was released in 2016 [[source:arrival-plot]].\",\"model\":\"debug-model\",\"provider\":\"groq\",\"inputTokens\":20,\"outputTokens\":12,\"generationTimeMs\":40,\"finishReason\":\"stop\"},\"sources\":[{\"id\":\"arrival-plot\",\"source\":\"wikipedia\",\"section\":\"plot\"}]}"
+        },
+        "url": "{{baseUrl}}/api/debug/postprocess"
+      }
+    }
+  ]
+}

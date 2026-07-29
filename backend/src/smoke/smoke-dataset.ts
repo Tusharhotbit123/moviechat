@@ -27,4 +27,4 @@ const scenarioSchema = z.object({
 }).strict();
 
 export const loadSmokeScenarios = async (path: string): Promise<SmokeScenario[]> =>
-  z.array(scenarioSchema).length(10).parse(JSON.parse(await readFile(path, 'utf8')));
+  z.array(scenarioSchema).min(20).parse(JSON.parse(await readFile(path, 'utf8')));

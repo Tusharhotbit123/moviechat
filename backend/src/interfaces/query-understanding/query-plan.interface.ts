@@ -1,20 +1,30 @@
 import { z } from 'zod';
+import { linkedEntitySchema } from './entity-linking.interface.js';
 
 export enum Intent {
   GENERAL_CHAT = 'GENERAL_CHAT',
   MOVIE_FACT = 'MOVIE_FACT',
+  ENTITY_INFO = 'ENTITY_INFO',
   SECTION_QUERY = 'SECTION_QUERY',
   COMPARISON = 'COMPARISON',
   RECOMMENDATION = 'RECOMMENDATION',
+  LIST_RECOMMENDATION = 'LIST_RECOMMENDATION',
+  SIMILAR_MOVIES = 'SIMILAR_MOVIES',
   DISCOVERY = 'DISCOVERY',
+  EXPLANATION = 'EXPLANATION',
+  WHY_QUESTION = 'WHY_QUESTION',
+  HOW_QUESTION = 'HOW_QUESTION',
+  OPINION = 'OPINION',
   CLARIFICATION = 'CLARIFICATION',
 }
 
-export const INTENT_LABELS = Object.freeze(Object.values(Intent));
-
 export const retrievalStrategySchema = z.enum([
   'NONE',
+  'SEMANTIC',
+  'KEYWORD',
   'HYBRID',
+  'EXACT_ENTITY',
+  'MEMORY',
   'SECTION',
   'COMPARISON',
   'CATALOG',
@@ -89,7 +99,9 @@ export const QUERY_PLAN_SECTIONS = [
   'summary', 'overview', 'synopsis', 'ending', 'plot', 'story', 'cast', 'actors',
   'characters', 'character', 'awards', 'ratings', 'box office', 'soundtrack',
   'score', 'music', 'composer', 'reviews', 'reception', 'production', 'release',
-  'theme', 'themes', 'meaning', 'quality', 'director', 'legacy',
+  'theme', 'themes', 'meaning', 'quality', 'director', 'legacy', 'runtime', 'budget',
+  'lead', 'development', 'filming', 'marketing', 'critical response',
+  'scientific accuracy',
 ] as const;
 
 export const queryPlanShapeSchema = z
@@ -98,12 +110,24 @@ export const queryPlanShapeSchema = z
     entities: z.array(z.string().min(1)).max(20),
     section: z.string().min(1).nullable(),
     filters: z.record(
-      z.union([z.string(), z.number(), z.boolean(), z.array(z.string()), z.null()]),
+      z.union([
+        z.string(),
+        z.number(),
+        z.boolean(),
+        z.array(z.string()),
+        metadataRangeSchema,
+        z.null(),
+      ]),
     ),
     retrievalStrategy: retrievalStrategySchema,
     needsClarification: z.boolean(),
     rewrittenQuery: z.string().min(1),
     executionPlan: executionPlanSchema,
+    linkedEntities: z.array(linkedEntitySchema).optional(),
+    anchorMovie: z.object({
+      id: z.string().min(1),
+      title: z.string().min(1),
+    }).strict().nullable().optional(),
   })
   .strict();
 
@@ -118,12 +142,19 @@ export const queryPlanSchema = queryPlanShapeSchema
       });
     const validStrategies: Record<Intent, RetrievalStrategy[]> = {
       [Intent.GENERAL_CHAT]: ['NONE'],
-      [Intent.MOVIE_FACT]: ['HYBRID'],
-      [Intent.DISCOVERY]: ['CATALOG', 'AGGREGATE', 'HYBRID'],
+      [Intent.MOVIE_FACT]: ['SEMANTIC', 'KEYWORD', 'HYBRID', 'EXACT_ENTITY'],
+      [Intent.ENTITY_INFO]: ['SEMANTIC', 'KEYWORD', 'HYBRID', 'EXACT_ENTITY'],
+      [Intent.DISCOVERY]: ['SEMANTIC', 'KEYWORD', 'CATALOG', 'AGGREGATE', 'HYBRID'],
       [Intent.COMPARISON]: ['COMPARISON'],
       [Intent.RECOMMENDATION]: ['CATALOG', 'HYBRID'],
+      [Intent.LIST_RECOMMENDATION]: ['CATALOG', 'HYBRID'],
+      [Intent.SIMILAR_MOVIES]: ['HYBRID'],
       [Intent.SECTION_QUERY]: ['SECTION'],
-      [Intent.CLARIFICATION]: ['NONE'],
+      [Intent.EXPLANATION]: ['HYBRID'],
+      [Intent.WHY_QUESTION]: ['HYBRID'],
+      [Intent.HOW_QUESTION]: ['HYBRID'],
+      [Intent.OPINION]: ['HYBRID'],
+      [Intent.CLARIFICATION]: ['NONE', 'MEMORY'],
     };
     if (!validStrategies[plan.intent].includes(plan.retrievalStrategy))
       context.addIssue({
@@ -198,8 +229,14 @@ export const queryPlanSchema = queryPlanShapeSchema
       });
     const entityScopedIntent = [
       Intent.MOVIE_FACT,
+      Intent.ENTITY_INFO,
       Intent.SECTION_QUERY,
       Intent.COMPARISON,
+      Intent.SIMILAR_MOVIES,
+      Intent.EXPLANATION,
+      Intent.WHY_QUESTION,
+      Intent.HOW_QUESTION,
+      Intent.OPINION,
     ].includes(plan.intent);
     if (entityScopedIntent) {
       const lookups = operations
@@ -274,7 +311,16 @@ export const queryPlanSchema = queryPlanShapeSchema
       );
       Object.assign(operationFilters, filters);
     }
-    if (JSON.stringify(plan.filters) !== JSON.stringify(operationFilters))
+    const planningOnlyFilters = new Set([
+      'excludeSpoilers',
+      'followUpAction',
+      'relationship',
+    ]);
+    const executablePlanFilters = Object.fromEntries(
+      Object.entries(plan.filters)
+        .filter(([key]) => !planningOnlyFilters.has(key)),
+    );
+    if (JSON.stringify(executablePlanFilters) !== JSON.stringify(operationFilters))
       context.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['filters'],

@@ -14,7 +14,7 @@ export class RetrievalCacheService {
     return `${aggregate._count}:${aggregate._max.updatedAt?.getTime() ?? 0}`;
   }
 
-  static async get<T>(namespace: 'plan' | 'catalog' | 'vector' | 'execution', input: unknown): Promise<T | null> {
+  static async get<T>(namespace: 'plan' | 'catalog' | 'vector' | 'execution' | 'knowledge-profile' | 'recommendation-graph' | 'metadata' | 'awards', input: unknown): Promise<T | null> {
     if (env.NODE_ENV === 'test') return null;
     try {
       return await RedisCacheService.get<T>(`retrieval:${PIPELINE_CACHE_VERSION}:${await RetrievalCacheService.version()}:${namespace}:${digest(input)}`);
@@ -25,7 +25,7 @@ export class RetrievalCacheService {
     }
   }
 
-  static async set<T>(namespace: 'plan' | 'catalog' | 'vector' | 'execution', input: unknown, value: T): Promise<void> {
+  static async set<T>(namespace: 'plan' | 'catalog' | 'vector' | 'execution' | 'knowledge-profile' | 'recommendation-graph' | 'metadata' | 'awards', input: unknown, value: T): Promise<void> {
     if (env.NODE_ENV === 'test') return;
     try {
       await RedisCacheService.set(`retrieval:${PIPELINE_CACHE_VERSION}:${await RetrievalCacheService.version()}:${namespace}:${digest(input)}`, value, 300);

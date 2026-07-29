@@ -8,6 +8,8 @@ import { searchRoutes } from '@/routes/search';
 import { userRoutes } from '@/routes/users';
 import { adminRoutes } from '@/routes/admin';
 import { configurePassport } from '@/services/auth';
+import { debugRoutes } from '@/routes/debug';
+import { env } from '@/config/env.js';
 
 export const buildApiRouter = (): Router => {
   const root = Router();
@@ -21,6 +23,8 @@ export const buildApiRouter = (): Router => {
   api.use('/search', searchRoutes());
   api.use('/admin', adminRoutes());
   root.use(API_PREFIX, api);
+  if (env.NODE_ENV === 'development' && env.DEBUG_API_ENABLED)
+    root.use('/api/debug', debugRoutes());
 
   return root;
 };

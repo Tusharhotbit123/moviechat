@@ -2,7 +2,13 @@ import type { ChatMessage } from '@/interfaces/chat';
 import type { ConversationState } from '@/interfaces/conversations';
 import type { EvidenceItem } from '@/interfaces/evidence';
 import type { ExecutionResult } from '@/interfaces/execution';
-import type { Intent, Operation, QueryPlan, RetrievalStrategy } from '@/interfaces/query-understanding';
+import type {
+  Intent,
+  LinkedEntity,
+  Operation,
+  QueryPlan,
+  RetrievalStrategy,
+} from '@/interfaces/query-understanding';
 
 export interface QueryConstraints {
   filters: QueryPlan['filters'];
@@ -20,6 +26,8 @@ export interface SemanticFrame {
   sorting: { field: string; direction: 'asc' | 'desc' } | null;
   needsClarification: boolean;
   rewrittenQuery: string;
+  linkedEntities?: LinkedEntity[] | undefined;
+  anchorMovie?: { id: string; title: string } | null | undefined;
 }
 
 export interface LogicalRequirement {
@@ -72,8 +80,16 @@ export interface PromptBudget {
   reservedCompletionTokens: number;
   estimatedTokens: number;
   evidence: EvidenceItem[];
+  excludedEvidence: Array<{
+    chunkId: string;
+    reason: 'TOKEN_BUDGET' | 'ITEM_BUDGET' | 'SECTION_BUDGET' | 'DUPLICATE';
+  }>;
   messages: ChatMessage[];
   truncated: boolean;
+  originalEstimatedTokens?: number;
+  promptReductionPercent?: number;
+  evidenceCountBefore?: number;
+  evidenceCountAfter?: number;
 }
 
 export interface StructuredGeneration {

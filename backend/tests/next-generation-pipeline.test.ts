@@ -76,6 +76,27 @@ describe('next-generation execution pipeline', () => {
     expect(physical.estimates.resultSize).toBe(50);
   });
 
+  it('uses recommendation retrieval without entity lookup when no title is present', () => {
+    const recommendation: QueryPlan = {
+      ...plan,
+      intent: Intent.RECOMMENDATION,
+      entities: [],
+      retrievalStrategy: 'HYBRID',
+      rewrittenQuery: 'Recommend something with a happy ending',
+      executionPlan: { operations: [{ type: 'VECTOR_SEARCH' }] },
+    };
+    const frame = SemanticFrameService.fromLegacyPlan(recommendation);
+    const physical = QueryOptimizer.optimize(
+      LogicalPlanBuilder.build(frame),
+      recommendation,
+    );
+
+    expect(physical.operations).toEqual([{ type: 'CATALOG_SCAN' }]);
+    expect(physical.operations).not.toContainEqual(
+      expect.objectContaining({ type: 'ENTITY_LOOKUP' }),
+    );
+  });
+
   it('rejects incomplete comparison evidence before generation', () => {
     const logical = LogicalPlanBuilder.build(SemanticFrameService.fromLegacyPlan(plan));
     const coverage = EvidenceCoverageValidator.validate(logical, {
@@ -130,7 +151,8 @@ describe('next-generation execution pipeline', () => {
   });
 
   it('compiles semantic LLM output into a deterministic physical plan', async () => {
-    vi.spyOn(LLMFactory, 'getGateway').mockReturnValue({
+    vi.spyOn(LLMFactory, 'getPlannerGateway').mockReturnValue({
+      model: 'test-planner',
       plannerModel: 'test-planner',
       jsonChat: vi.fn().mockResolvedValue({
         content: JSON.stringify({
