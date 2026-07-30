@@ -1,0 +1,44 @@
+{
+	acme_ca https://acme-v02.api.letsencrypt.org/directory
+
+	servers {
+		timeouts {
+			read_body 30s
+			read_header 10s
+			write 10m
+			idle 2m
+		}
+	}
+}
+
+api.moviechat.hotbit.tusharsharma.me {
+	encode zstd gzip
+
+	header {
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+	}
+
+	log {
+		output file /var/log/caddy/moviechat-api-access.log {
+			mode 0640
+			roll_size 10MiB
+			roll_keep 10
+			roll_keep_for 720h
+		}
+		format json
+	}
+
+	reverse_proxy localhost:4000 {
+		flush_interval -1
+
+		transport http {
+			versions 1.1
+			dial_timeout 5s
+			response_header_timeout 2m
+			keepalive 30s
+		}
+	}
+}

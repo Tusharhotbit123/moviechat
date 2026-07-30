@@ -11,6 +11,7 @@ Use this page to find the right document quickly.
 | [Knowledge ingestion](INGESTION.md)         | How CSV movie manifests become searchable knowledge    |
 | [Evaluation](EVALUATION.md)                 | Tests, offline quality gates, and live smoke checks    |
 | [Deployment](DEPLOYMENT.md)                 | The production build and release checklist             |
+| [Caddy HTTPS](deployment/caddy.md)          | TLS termination and the production reverse proxy       |
 | [Architecture audit](ARCHITECTURE_AUDIT.md) | The completed cleanup and remaining review items       |
 
 The [backend README](../README.md) contains the quick-start commands. The

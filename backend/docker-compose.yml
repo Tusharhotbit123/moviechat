@@ -45,7 +45,7 @@ services:
       LOG_SERVICE_PORT: '4000'
       RUN_MIGRATIONS: 'true'
     ports:
-      - '${API_PORT:-4000}:4000'
+      - '127.0.0.1:4000:4000'
     depends_on:
       postgres:
         condition: service_healthy
@@ -93,8 +93,6 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-moviechat}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-moviechat}
       POSTGRES_DB: ${POSTGRES_DB:-moviechat}
-    ports:
-      - '127.0.0.1:${POSTGRES_PORT:-5434}:5432'
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -111,8 +109,6 @@ services:
     image: redis:7.4-alpine
     container_name: moviechat-redis
     command: ['redis-server', '--appendonly', 'yes']
-    ports:
-      - '127.0.0.1:${REDIS_PORT:-6380}:6379'
     volumes:
       - redis_data:/data
     healthcheck:

@@ -8,16 +8,21 @@ You do not need Kubernetes, a container registry, or a CI deployment system.
 
 ## What Compose starts
 
-| Service    | Host port | Container port | Purpose                                 |
-| ---------- | --------- | -------------- | --------------------------------------- |
-| `api`      | `4000`    | `4000`         | MovieChat HTTP API                      |
-| `worker`   | None      | None           | BullMQ background jobs                  |
-| `postgres` | `5434`    | `5432`         | PostgreSQL 17 with pgvector             |
-| `redis`    | `6380`    | `6379`         | Persistent queues, cache, and job state |
+| Service    | Host binding     | Container port | Purpose                                 |
+| ---------- | ---------------- | -------------- | --------------------------------------- |
+| `api`      | `127.0.0.1:4000` | `4000`         | MovieChat HTTP API                      |
+| `worker`   | None             | None           | BullMQ background jobs                  |
+| `postgres` | None             | `5432`         | PostgreSQL 17 with pgvector             |
+| `redis`    | None             | `6379`         | Persistent queues, cache, and job state |
 
-Only the API port is publicly bound by Compose. PostgreSQL port `5434` and
-Redis port `6380` listen on `127.0.0.1` only. The worker communicates through
-the private Compose network and does not need a host port.
+The API is reachable only through the VPS loopback interface. PostgreSQL,
+Redis, and the worker are available only on the private Compose network.
+Caddy is the only public service and forwards HTTPS traffic to
+`127.0.0.1:4000`.
+
+Local `pnpm dev` uses `docker-compose.dev.yml` automatically to publish the
+database services on loopback for host-based development. The VPS commands in
+this guide use only `docker-compose.yml`, so those ports remain unpublished.
 
 PostgreSQL and Redis use named Docker volumes. The API applies pending Prisma
 migrations before it starts. Intent, emotion, and retrieval embedding models
@@ -161,13 +166,14 @@ docker compose restart api worker
 
 ## Network exposure
 
-For this development VPS deployment, the API is published directly on
-`API_PORT` (default `4000`). PostgreSQL and Redis remain available on the VPS
-loopback interface for local administration, but Compose does not expose them
-to the public network.
+The API is fixed to `127.0.0.1:4000`; it is not reachable directly from the
+internet. PostgreSQL and Redis do not publish host ports. Use `docker compose
+exec postgres psql ...` or `docker compose exec redis redis-cli` for local
+administration.
 
-If a reverse proxy is added later, terminate TLS there and forward traffic to
-`127.0.0.1:4000`. That proxy is intentionally outside this backend-only setup.
+Install the host-managed HTTPS proxy using the
+[Caddy deployment guide](deployment/caddy.md). Caddy is the only process that
+listens publicly on ports 80 and 443.
 
 ## Backups
 
