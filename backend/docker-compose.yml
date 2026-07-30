@@ -18,6 +18,7 @@ x-backend-environment: &backend-environment
   LOG_REQUEST_CYCLE_ONLY: 'true'
   DEBUG_PIPELINE: 'true'
   KB_TRANSFER_STORAGE_PATH: /app/backend/storage/kb-transfers
+  KB_TRANSFER_USE_DOCKER_POSTGRES_TOOLS: 'false'
 
 x-backend: &backend
   image: moviechat-backend:1.0.0

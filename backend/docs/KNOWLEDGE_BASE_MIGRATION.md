@@ -45,6 +45,9 @@ cannot start during an import.
 - Only one export or import runs at a time.
 - The worker performs the database operation; the API only accepts uploads,
   reports status, and serves completed downloads.
+- During `pnpm dev`, the API and worker run on the host while PostgreSQL and
+  Redis remain development services. The worker uses PostgreSQL 17's tools
+  inside the database service, avoiding host client-version mismatches.
 - PostgreSQL credentials are passed to native tools through process
   environment, never command-line logs.
 - Uploaded archives are restored with an explicit table allowlist.

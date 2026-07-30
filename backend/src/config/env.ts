@@ -76,6 +76,10 @@ export const environmentSchema = z
       .min(1_048_576)
       .max(10_737_418_240)
       .default(2_147_483_648),
+    KB_TRANSFER_USE_DOCKER_POSTGRES_TOOLS: z
+      .enum(['true', 'false'])
+      .default('true')
+      .transform((value) => value === 'true'),
     LOG_LEVEL: z.string().default('info'),
     LOG_PRETTY: z
       .enum(['true', 'false'])

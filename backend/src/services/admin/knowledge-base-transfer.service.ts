@@ -22,10 +22,13 @@ export class KnowledgeBaseTransferService {
   }
 
   static async ensureStorage(): Promise<void> {
+    const mode = env.KB_TRANSFER_USE_DOCKER_POSTGRES_TOOLS ? 0o777 : 0o750;
     await fs.mkdir(KnowledgeBaseTransferService.storageRoot(), {
       recursive: true,
-      mode: 0o750,
+      mode,
     });
+    if (env.KB_TRANSFER_USE_DOCKER_POSTGRES_TOOLS)
+      await fs.chmod(KnowledgeBaseTransferService.storageRoot(), mode);
   }
 
   private static archivePath(id: string, kind: 'export' | 'import'): string {
