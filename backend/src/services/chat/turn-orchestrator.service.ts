@@ -1,5 +1,8 @@
 import type { TurnOutcome, TurnOutcomeStatus } from '@/interfaces/chat';
-import type { ConversationState } from '@/interfaces/conversations';
+import type {
+  ConversationResolutionResult,
+  ConversationState,
+} from '@/interfaces/conversations';
 import type { ContextAssemblyResult } from '@/interfaces/context';
 import type { ExecutionResult } from '@/interfaces/execution';
 import type { GenerationResult } from '@/interfaces/generation';
@@ -9,7 +12,7 @@ import type { QueryAnalysisResult, QueryPlan } from '@/interfaces/query-understa
 import type { RetrievalEngineResult } from '@/interfaces/retrieval';
 import { logger, PipelineTrace } from '@/logger';
 import { ContextAssemblyEngine } from '@/services/context-assembly';
-import { ConversationStateService } from '@/services/conversations';
+import { ConversationResolver, ConversationStateService } from '@/services/conversations';
 import { LLMGenerationEngine } from '@/services/generation';
 import { ResponsePostProcessingEngine } from '@/services/postprocessing';
 import { QueryPreprocessingService, type CanonicalQuery } from '@/services/preprocessing';
@@ -29,7 +32,14 @@ export interface TurnOrchestratorInput {
 }
 
 export interface TurnOrchestratorOptions {
-  analyze?: (query: CanonicalQuery) => Promise<QueryAnalysisResult>;
+  resolveConversation?: (
+    query: CanonicalQuery,
+    state: ConversationState,
+  ) => ConversationResolutionResult;
+  analyze?: (
+    query: CanonicalQuery,
+    resolution: ConversationResolutionResult,
+  ) => Promise<QueryAnalysisResult>;
   plan?: (query: CanonicalQuery, analysis: QueryAnalysisResult) => QueryPlan;
   retrieve?: (
     query: CanonicalQuery,
@@ -90,12 +100,15 @@ const outcome = (
   stateAfter: ConversationState,
   error?: unknown,
 ): TurnOutcome => {
-  logger.info({
-    status,
-    intent: plan?.intent ?? null,
-    retrievalStrategy: plan?.retrievalStrategy ?? null,
-    retrievedChunks: execution?.documents.length ?? 0,
-  }, 'MovieChat turn completed');
+  logger.info(
+    {
+      status,
+      intent: plan?.intent ?? null,
+      retrievalStrategy: plan?.retrievalStrategy ?? null,
+      retrievedChunks: execution?.documents.length ?? 0,
+    },
+    'MovieChat turn completed',
+  );
 
   return {
     status,
@@ -114,7 +127,8 @@ const conversation = (
   history: TurnOrchestratorInput['history'],
 ): Array<{ role: 'user' | 'assistant'; content: string }> =>
   history.flatMap(({ role, content }) =>
-    role === 'user' || role === 'assistant' ? [{ role, content }] : []);
+    role === 'user' || role === 'assistant' ? [{ role, content }] : [],
+  );
 
 export class TurnOrchestrator {
   static async run(
@@ -124,41 +138,87 @@ export class TurnOrchestrator {
     const requestStartedAt = performance.now();
     const preprocessStartedAt = performance.now();
     const canonical = QueryPreprocessingService.process(input.query);
-    PipelineTrace.stage('PREPROCESS', '🧹', {
-      canonicalQuery: canonical.originalQuery,
-      normalizedQuery: canonical.normalizedQuery,
-      language: canonical.language,
-    }, preprocessStartedAt);
+    PipelineTrace.stage(
+      'PREPROCESS',
+      '🧹',
+      {
+        canonicalQuery: canonical.originalQuery,
+        normalizedQuery: canonical.normalizedQuery,
+        language: canonical.language,
+      },
+      preprocessStartedAt,
+    );
     const conversationState = ConversationStateService.applyAnswerPreferences(
       input.state,
       input.query,
+    );
+    const resolverStartedAt = performance.now();
+    const resolution = (options.resolveConversation ?? ConversationResolver.resolve)(
+      canonical,
+      conversationState,
+    );
+    const resolvedCanonical =
+      resolution.resolvedQuery === canonical.originalQuery
+        ? canonical
+        : {
+            ...QueryPreprocessingService.process(resolution.resolvedQuery),
+            originalQuery: canonical.originalQuery,
+          };
+    PipelineTrace.stage(
+      'CONVERSATION RESOLVER',
+      '🧩',
+      {
+        rawQuery: resolution.rawQuery,
+        resolvedQuery: resolution.resolvedQuery,
+        resolvedEntities: resolution.resolvedEntities.map(({ name }) => name),
+        resolvedConstraints: resolution.resolvedConstraints,
+        conversationReferences: resolution.conversationReferences,
+        referenceSource: [
+          ...new Set(resolution.conversationReferences.map(({ source }) => source)),
+        ],
+        recommendationSeedMovie: resolution.recommendationSeedMovie,
+        confidence: resolution.confidence,
+      },
+      resolverStartedAt,
     );
     let analysis: QueryAnalysisResult;
     let plan: QueryPlan;
 
     try {
       const analysisStartedAt = performance.now();
-      analysis = await (options.analyze ?? QueryAnalysisEngine.analyze)(canonical);
-      PipelineTrace.stage('QUERY ANALYSIS', '🧠', {
-        intent: analysis.intent,
-        task: analysis.task,
-        emotion: analysis.emotion,
-        sentiment: analysis.sentiment,
-        confidence: analysis.confidence,
-        intentConfidence: analysis.intentConfidence,
-        emotionConfidence: analysis.emotionConfidence,
-        deterministicConfidence: analysis.deterministicConfidence,
-        overallConfidence: analysis.overallConfidence,
-        entities: analysis.entities,
-        constraints: analysis.constraints,
-        retrievalStrategy: analysis.retrievalStrategy,
-      }, analysisStartedAt);
+      analysis = options.analyze
+        ? await options.analyze(resolvedCanonical, resolution)
+        : await QueryAnalysisEngine.analyze(resolvedCanonical, undefined, resolution);
+      PipelineTrace.stage(
+        'QUERY ANALYSIS',
+        '🧠',
+        {
+          intent: analysis.intent,
+          task: analysis.task,
+          emotion: analysis.emotion,
+          sentiment: analysis.sentiment,
+          confidence: analysis.confidence,
+          intentConfidence: analysis.intentConfidence,
+          emotionConfidence: analysis.emotionConfidence,
+          deterministicConfidence: analysis.deterministicConfidence,
+          overallConfidence: analysis.overallConfidence,
+          entities: analysis.entities,
+          constraints: analysis.constraints,
+          retrievalStrategy: analysis.retrievalStrategy,
+        },
+        analysisStartedAt,
+      );
 
       const plannerStartedAt = performance.now();
-      plan = (options.plan ?? TaskPlanner.plan)(canonical, analysis);
-      PipelineTrace.stage('TASK PLANNER', '📋', {
-        operationsSelected: plan.executionPlan.operations.map(({ type }) => type),
-      }, plannerStartedAt);
+      plan = (options.plan ?? TaskPlanner.plan)(resolvedCanonical, analysis);
+      PipelineTrace.stage(
+        'TASK PLANNER',
+        '📋',
+        {
+          operationsSelected: plan.executionPlan.operations.map(({ type }) => type),
+        },
+        plannerStartedAt,
+      );
     } catch (error) {
       PipelineTrace.failure('QUERY_ANALYSIS_OR_TASK_PLANNER', error, requestStartedAt);
 
@@ -176,16 +236,24 @@ export class TurnOrchestrator {
     let retrieval: RetrievalEngineResult;
     try {
       const retrievalStartedAt = performance.now();
-      retrieval = await (options.retrieve ?? RetrievalEngine.retrieve)(canonical, analysis);
-      PipelineTrace.stage('RETRIEVAL', '🔍', {
-        retrievalStrategy: retrieval.strategy,
-        numberOfDocuments: retrieval.totalChunks,
-        topResults: retrieval.chunks.slice(0, 5).map((chunk) => ({
-          title: chunk.section ?? chunk.source,
-          score: chunk.score,
-        })),
-        retrievalTimeMs: retrieval.retrievalTimeMs,
-      }, retrievalStartedAt);
+      retrieval = await (options.retrieve ?? RetrievalEngine.retrieve)(
+        resolvedCanonical,
+        analysis,
+      );
+      PipelineTrace.stage(
+        'RETRIEVAL',
+        '🔍',
+        {
+          retrievalStrategy: retrieval.strategy,
+          numberOfDocuments: retrieval.totalChunks,
+          topResults: retrieval.chunks.slice(0, 5).map((chunk) => ({
+            title: chunk.section ?? chunk.source,
+            score: chunk.score,
+          })),
+          retrievalTimeMs: retrieval.retrievalTimeMs,
+        },
+        retrievalStartedAt,
+      );
     } catch (error) {
       PipelineTrace.failure('RETRIEVAL', error, requestStartedAt);
 
@@ -205,50 +273,67 @@ export class TurnOrchestrator {
       conversationState,
       plan,
       execution,
+      analysis,
     );
 
     try {
       const contextStartedAt = performance.now();
       const context = await (
-        options.assembleContext
-        ?? ((query, result, retrieved, turn) =>
+        options.assembleContext ??
+        ((query, result, retrieved, turn) =>
           ContextAssemblyEngine.assemble(query, result, {
             retrieval: retrieved,
             conversation: conversation(turn.history),
           }))
-      )(canonical, analysis, retrieval, input);
-      PipelineTrace.stage('CONTEXT', '📚', {
-        numberOfChunks: context.totalBlocks,
-        estimatedTokens: context.estimatedTokens,
-        contextTimeMs: context.processingTimeMs,
-      }, contextStartedAt);
+      )(resolvedCanonical, analysis, retrieval, input);
+      PipelineTrace.stage(
+        'CONTEXT',
+        '📚',
+        {
+          numberOfChunks: context.totalBlocks,
+          estimatedTokens: context.estimatedTokens,
+          contextTimeMs: context.processingTimeMs,
+        },
+        contextStartedAt,
+      );
 
       const promptStartedAt = performance.now();
       const prompt = (options.assemblePrompt ?? PromptAssemblyEngine.assemble)(
-        canonical,
+        resolvedCanonical,
         analysis,
         context,
       );
-      PipelineTrace.stage('PROMPT', '🤖', {
-        promptTemplate: prompt.template,
-        promptSize: prompt.estimatedTokens,
-      }, promptStartedAt);
+      PipelineTrace.stage(
+        'PROMPT',
+        '🤖',
+        {
+          promptTemplate: prompt.template,
+          promptSize: prompt.estimatedTokens,
+        },
+        promptStartedAt,
+      );
 
       const generationStartedAt = performance.now();
       const generation = options.generatePrompt
         ? await options.generatePrompt(prompt)
         : await LLMGenerationEngine.generate(prompt);
-      PipelineTrace.stage('GENERATION', '💡', {
-        llmProvider: generation.provider,
-        model: generation.model,
-        generationTimeMs: generation.generationTimeMs,
-        inputTokens: generation.inputTokens,
-        outputTokens: generation.outputTokens,
-      }, generationStartedAt);
+      PipelineTrace.stage(
+        'GENERATION',
+        '💡',
+        {
+          llmProvider: generation.provider,
+          model: generation.model,
+          generationTimeMs: generation.generationTimeMs,
+          inputTokens: generation.inputTokens,
+          outputTokens: generation.outputTokens,
+        },
+        generationStartedAt,
+      );
 
       const responseStartedAt = performance.now();
-      const response = (options.postprocess
-        ?? ((generated, retrieved, result) =>
+      const response = (
+        options.postprocess ??
+        ((generated, retrieved, result) =>
           ResponsePostProcessingEngine.process({
             generation: generated,
             sources: retrieved.chunks.map((chunk) => ({
@@ -263,13 +348,18 @@ export class TurnOrchestrator {
               confidence: result.confidence,
               retrievalStrategy: result.retrievalStrategy,
             },
-          })))(generation, retrieval, analysis);
-      PipelineTrace.stage('RESPONSE', '📤', {
-        finalResponsePreview: response.message,
-        totalRequestTimeMs: Math.round(
-          (performance.now() - requestStartedAt) * 100,
-        ) / 100,
-      }, responseStartedAt);
+          }))
+      )(generation, retrieval, analysis);
+      PipelineTrace.stage(
+        'RESPONSE',
+        '📤',
+        {
+          finalResponsePreview: response.message,
+          totalRequestTimeMs:
+            Math.round((performance.now() - requestStartedAt) * 100) / 100,
+        },
+        responseStartedAt,
+      );
       const stateAfter = ConversationStateService.updateAfterAssistantResponse(
         deterministicState,
         plan,
@@ -279,7 +369,11 @@ export class TurnOrchestrator {
 
       return outcome('SUCCESS', input, plan, response.message, execution, stateAfter);
     } catch (error) {
-      PipelineTrace.failure('CONTEXT_PROMPT_GENERATION_OR_RESPONSE', error, requestStartedAt);
+      PipelineTrace.failure(
+        'CONTEXT_PROMPT_GENERATION_OR_RESPONSE',
+        error,
+        requestStartedAt,
+      );
 
       return outcome(
         'GENERATION_FAILURE',

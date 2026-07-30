@@ -8,7 +8,6 @@ export const CACHE_KEYS = {
 export const QUEUES = {
   embeddings: 'embeddings',
   knowledgeEtl: 'knowledge-etl',
-  movieSync: 'movie-sync',
   cleanup: 'cleanup',
   summary: 'summary',
 } as const;

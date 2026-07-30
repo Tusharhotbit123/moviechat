@@ -4,10 +4,14 @@ import { env } from '@/config/env.js';
 import { connectDatabase, disconnectDatabase } from '@/config';
 import { redis } from '@/config';
 import { logger } from '@/logger';
+import { LocalEmbeddingService } from '@/services/embeddings';
 import { LLMFactory } from '@/services/llm';
 import { ModelManager } from '@/services/query-understanding';
 
-await ModelManager.validateConfiguration();
+await Promise.all([
+  ModelManager.validateConfiguration(),
+  LocalEmbeddingService.validateConfiguration(),
+]);
 await connectDatabase();
 await redis.ping();
 await LLMFactory.initialize();
@@ -30,7 +34,6 @@ const shutdown = (signal: string) => {
   });
   setTimeout(() => process.exit(1), 10_000).unref();
 };
-
 
 process.on('SIGTERM', () => shutdown('SIGTERM'));
 process.on('SIGINT', () => shutdown('SIGINT'));

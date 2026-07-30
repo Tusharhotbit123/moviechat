@@ -18,11 +18,6 @@ const applicationClasses = [
   'RetrievalService',
   'UserService',
   'EtlService',
-  'LiveMovieSyncService',
-  'CsvDocumentSource',
-  'JsonDocumentSource',
-  'MarkdownDocumentSource',
-  'TmdbDocumentSource',
   'TmdbService',
   'TmdbGateway',
 ];

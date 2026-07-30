@@ -1,4 +1,5 @@
-import type { QueryAnalysisResult } from '@/interfaces/query-understanding';
+import { Intent, type QueryAnalysisResult } from '@/interfaces/query-understanding';
+import type { ConversationResolutionResult } from '@/interfaces/conversations';
 import type { CanonicalQuery } from '@/services/preprocessing';
 import {
   EmotionClassificationNetwork,
@@ -19,9 +20,7 @@ import {
 } from './query-analyzers.service.js';
 
 export type QueryAnalysisDependencies = Readonly<{
-  classifyIntent: (
-    query: string,
-  ) => Promise<Classification | NeuralIntentClassification>;
+  classifyIntent: (query: string) => Promise<Classification | NeuralIntentClassification>;
   classifyEmotion: (query: string) => Promise<Classification>;
 }>;
 
@@ -34,11 +33,16 @@ export class QueryAnalysisEngine {
   static async analyze(
     query: CanonicalQuery,
     dependencies: QueryAnalysisDependencies = defaultDependencies,
+    resolution?: ConversationResolutionResult,
   ): Promise<QueryAnalysisResult> {
     const intent = await dependencies.classifyIntent(query.normalizedQuery);
     const emotion = await dependencies.classifyEmotion(query.normalizedQuery);
-    const deterministic = NlpQueryAnalyzer.analyze(query.originalQuery);
-    const contextRequired = ConversationContextAnalyzer.requiresContext(deterministic);
+    const semanticQuery = resolution?.resolvedQuery ?? query.originalQuery;
+    const deterministic = NlpQueryAnalyzer.analyze(semanticQuery);
+    const contextRequired =
+      ConversationContextAnalyzer.requiresContext(deterministic) ||
+      resolution?.conversationReferences.some(({ status }) => status !== 'RESOLVED') ===
+        true;
     const deterministicConfidence = contextRequired
       ? Math.min(deterministic.confidence, 0.7)
       : deterministic.confidence || 0.82;
@@ -47,26 +51,46 @@ export class QueryAnalysisEngine {
       {
         label: classifiedIntent,
         confidence: intent.confidence,
-        rankings: 'rankings' in intent
-          ? intent.rankings
-          : Object.freeze([]),
+        rankings: 'rankings' in intent ? intent.rankings : Object.freeze([]),
       },
-      query.originalQuery,
+      semanticQuery,
       deterministic,
     );
-    const resolvedIntent = decision.intent;
-    const entities = AnalysisEntityExtractor.extract(deterministic);
-    const constraints = ConstraintExtractor.extract(deterministic);
-    const overallConfidence = decision.usedDeterministicFallback
-      ? deterministicConfidence
-      : intent.confidence;
+    const unresolvedConversationReference =
+      resolution?.conversationReferences.some(({ status }) => status !== 'RESOLVED') ===
+      true;
+    const resolvedIntent = unresolvedConversationReference
+      ? Intent.CLARIFICATION
+      : decision.intent;
+    const entities = new Map(
+      AnalysisEntityExtractor.extract(deterministic).map((entity) => [
+        entity.normalizedValue.toLocaleLowerCase(),
+        entity,
+      ]),
+    );
+    for (const entity of resolution?.resolvedEntities ?? [])
+      entities.set(entity.normalizedName.toLocaleLowerCase(), {
+        type: entity.type,
+        value: entity.name,
+        normalizedValue: entity.normalizedName,
+        confidence: entity.confidence,
+      });
+    const constraints = {
+      ...(resolution?.resolvedConstraints ?? {}),
+      ...ConstraintExtractor.extract(deterministic),
+    };
+    const overallConfidence = unresolvedConversationReference
+      ? (resolution?.confidence ?? 0)
+      : decision.usedDeterministicFallback
+        ? deterministicConfidence
+        : intent.confidence;
 
     return Object.freeze({
       intent: resolvedIntent,
       task: QueryTaskResolver.resolve(resolvedIntent, deterministic),
       emotion: emotion.label,
       sentiment: SentimentAnalyzer.analyze(query.semanticTokens),
-      entities: Object.freeze([...entities]),
+      entities: Object.freeze([...entities.values()]),
       constraints: Object.freeze({ ...constraints }),
       retrievalStrategy: RetrievalStrategyPlanner.plan(resolvedIntent, deterministic),
       intentConfidence: intent.confidence,

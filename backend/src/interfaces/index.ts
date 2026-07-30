@@ -1,6 +1,5 @@
 export * from './auth/index.js';
 export * from './chat/index.js';
-export * from './embeddings/index.js';
 export * from './rag/index.js';
 export * from './llm/index.js';
 export * from './query-understanding/index.js';

@@ -23,16 +23,16 @@ export const environmentSchema = z
       .enum(['true', 'false'])
       .default('false')
       .transform((value) => value === 'true'),
-  DEBUG_API_ENABLED: z
+    DEBUG_API_ENABLED: z
       .enum(['true', 'false'])
       .default('false')
-    .transform((value) => value === 'true'),
-  MODEL_ROOT: z.string().min(1).default('./models'),
-  INTENT_MODEL_PATH: z.string().min(1).default('intent'),
-  EMOTION_MODEL_PATH: z.string().min(1).default('emotion'),
-  INTENT_HIGH_CONFIDENCE: z.coerce.number().min(0).max(1).default(0.7),
-  INTENT_MEDIUM_CONFIDENCE: z.coerce.number().min(0).max(1).default(0.45),
-  INTENT_LOW_CONFIDENCE: z.coerce.number().min(0).max(1).default(0.25),
+      .transform((value) => value === 'true'),
+    MODEL_ROOT: z.string().min(1).default('./models'),
+    INTENT_MODEL_PATH: z.string().min(1).default('intent'),
+    EMOTION_MODEL_PATH: z.string().min(1).default('emotion'),
+    INTENT_HIGH_CONFIDENCE: z.coerce.number().min(0).max(1).default(0.7),
+    INTENT_MEDIUM_CONFIDENCE: z.coerce.number().min(0).max(1).default(0.45),
+    INTENT_LOW_CONFIDENCE: z.coerce.number().min(0).max(1).default(0.25),
     CORS_ORIGINS: z.string().default('http://localhost:3000,http://localhost:3001'),
     ANSWER_PROVIDER: providerSchema,
     ANSWER_MODEL: z.string().min(1),
@@ -67,31 +67,34 @@ export const environmentSchema = z
     MEDIAWIKI_MAX_RETRIES: z.coerce.number().int().min(0).max(10),
     MEDIAWIKI_BACKOFF_MS: z.coerce.number().int().min(100),
     MEDIAWIKI_CACHE_TTL_SECONDS: z.coerce.number().int().min(60),
-    ETL_LIVE_SYNC_ENABLED: z.coerce.boolean().default(true),
-    ETL_LIVE_SYNC_CRON: z.string().default('0 0 */6 * * *'),
-    ETL_LIVE_SYNC_PAGES: z.coerce.number().int().min(1).max(20).default(2),
     ETL_LIVE_SYNC_LANGUAGE: z.string().min(2).default('en-US'),
     ETL_WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(8).default(1),
     LOG_LEVEL: z.string().default('info'),
+    LOG_PRETTY: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((value) => value === 'true'),
+    LOG_REQUEST_CYCLE_ONLY: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((value) => value === 'true'),
+    LOG_SERVICE_NAME: z.string().min(1).optional(),
+    LOG_SERVICE_PORT: z.string().min(1).optional(),
     LOG_FILE_ENABLED: z
       .enum(['true', 'false'])
       .default('true')
       .transform((value) => value === 'true'),
-    LOG_FILE_PATH: z.string().min(1).default('./logs/chat.jsonl'),
+    LOG_FILE_PATH: z.string().min(1).default('./logs/conversations.log'),
   })
   .superRefine((value, context) => {
-    if (
-      !(
-        value.INTENT_LOW_CONFIDENCE
-        < value.INTENT_MEDIUM_CONFIDENCE
-        && value.INTENT_MEDIUM_CONFIDENCE < value.INTENT_HIGH_CONFIDENCE
-      )
-    )
+    if (!(
+      value.INTENT_LOW_CONFIDENCE < value.INTENT_MEDIUM_CONFIDENCE &&
+      value.INTENT_MEDIUM_CONFIDENCE < value.INTENT_HIGH_CONFIDENCE
+    ))
       context.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['INTENT_MEDIUM_CONFIDENCE'],
-        message:
-          'Intent confidence thresholds must satisfy LOW < MEDIUM < HIGH',
+        message: 'Intent confidence thresholds must satisfy LOW < MEDIUM < HIGH',
       });
     if (value.ANSWER_PROVIDER === 'groq' && !value.GROQ_API_KEY)
       context.addIssue({
@@ -109,8 +112,7 @@ export const environmentSchema = z
       context.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['OPENROUTER_API_KEY'],
-        message:
-          'OPENROUTER_API_KEY is required when answer provider is openrouter',
+        message: 'OPENROUTER_API_KEY is required when answer provider is openrouter',
       });
   });
 

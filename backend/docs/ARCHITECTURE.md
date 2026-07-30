@@ -36,15 +36,17 @@ controllers.
 ## Chat responsibility boundaries
 
 ```text
-Preprocessing → Analysis → Planning → Retrieval
+Preprocessing → Conversation Resolution → Analysis → Planning → Retrieval
       → Context → Prompt → Generation → Post-processing
 ```
 
-Query Analysis owns semantic decisions. Later stages consume its immutable
-result and do not classify the query again. Retrieval finds evidence but does
-not build prompts. Context Assembly organizes evidence but does not rewrite it.
-Prompt Assembly uses deterministic templates. Generation only calls the
-configured model. Post-processing only cleans and formats the answer.
+Conversation Resolution owns deterministic references to prior entities and
+makes them explicit before analysis. Query Analysis owns semantic decisions.
+Later stages consume its immutable result and do not classify the query again.
+Retrieval finds evidence but does not build prompts. Context Assembly organizes
+evidence but does not rewrite it. Prompt Assembly uses deterministic templates.
+Generation only calls the configured model. Post-processing only cleans and
+formats the answer.
 
 See [Chat pipeline](CHAT_PIPELINE.md) for the complete request flow.
 

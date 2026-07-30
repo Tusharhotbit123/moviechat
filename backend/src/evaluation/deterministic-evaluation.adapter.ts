@@ -5,7 +5,7 @@ import {
   type QueryAnalysisResult,
   type QueryTask,
 } from '@/interfaces/query-understanding';
-import { ConversationStateService } from '@/services/conversations';
+import { ConversationResolver, ConversationStateService } from '@/services/conversations';
 import { QueryPreprocessingService } from '@/services/preprocessing';
 import {
   QueryAnalysisEngine,
@@ -28,25 +28,17 @@ const offlineAnalysis: QueryAnalysisDependencies = {
   classifyEmotion: async () => ({ label: 'neutral', confidence: 1 }),
 };
 
-const capabilityFor = (
-  intent: Intent,
-): EvaluationActual['capability'] => {
+const capabilityFor = (intent: Intent): EvaluationActual['capability'] => {
   if (intent === Intent.GENERAL_CHAT) return 'GENERAL_CHAT';
   if (intent === Intent.COMPARISON) return 'COMPARISON';
-  if (
-    intent === Intent.RECOMMENDATION
-    || intent === Intent.LIST_RECOMMENDATION
-  )
+  if (intent === Intent.RECOMMENDATION || intent === Intent.LIST_RECOMMENDATION)
     return 'RECOMMENDATIONS';
-  if (intent === Intent.SIMILAR_MOVIES || intent === Intent.DISCOVERY)
-    return 'DISCOVERY';
+  if (intent === Intent.SIMILAR_MOVIES || intent === Intent.DISCOVERY) return 'DISCOVERY';
 
   return 'MOVIE_KNOWLEDGE';
 };
 
-const answerTypeFor = (
-  task: QueryTask,
-): EvaluationActual['answerType'] => {
+const answerTypeFor = (task: QueryTask): EvaluationActual['answerType'] => {
   switch (task) {
     case 'GREETING':
     case 'CASUAL_CONVERSATION':
@@ -105,25 +97,33 @@ export class DeterministicEvaluationAdapter implements EvaluationAdapter {
     _turnIndex: number,
   ): Promise<EvaluationActual> {
     const startedAt = performance.now();
-    const previous =
-      this.states.get(benchmark.id) ?? ConversationStateService.empty();
-    const state = ConversationStateService.applyAnswerPreferences(
-      previous,
-      turn.query,
-    );
+    const previous = this.states.get(benchmark.id) ?? ConversationStateService.empty();
+    const state = ConversationStateService.applyAnswerPreferences(previous, turn.query);
     const canonical = QueryPreprocessingService.process(turn.query);
+    const resolution = ConversationResolver.resolve(canonical, state);
+    const resolvedCanonical =
+      resolution.resolvedQuery === canonical.originalQuery
+        ? canonical
+        : {
+            ...QueryPreprocessingService.process(resolution.resolvedQuery),
+            originalQuery: canonical.originalQuery,
+          };
     const plannerStartedAt = performance.now();
     const analysis = await QueryAnalysisEngine.analyze(
-      canonical,
+      resolvedCanonical,
       offlineAnalysis,
+      resolution,
     );
-    const plan = TaskPlanner.plan(canonical, analysis);
+    const plan = TaskPlanner.plan(resolvedCanonical, analysis);
     const plannerMs = performance.now() - plannerStartedAt;
-    const nextState = ConversationStateService.updateAfterPlan(state, plan);
-    this.states.set(benchmark.id, nextState);
-    const entities = analysis.entities.map(({ normalizedValue }) =>
-      normalizedValue,
+    const nextState = ConversationStateService.updateAfterExecution(
+      state,
+      plan,
+      undefined,
+      analysis,
     );
+    this.states.set(benchmark.id, nextState);
+    const entities = analysis.entities.map(({ normalizedValue }) => normalizedValue);
 
     return {
       capability: capabilityFor(analysis.intent),
@@ -141,11 +141,12 @@ export class DeterministicEvaluationAdapter implements EvaluationAdapter {
       unsupportedClaims: 0,
       factualClaims: 0,
       memoryEntities: nextState.activeEntities,
-      resolvedPronouns:
-        analysis.task === 'FOLLOW_UP_CONVERSATION' ? ['reference'] : [],
+      resolvedPronouns: resolution.conversationReferences
+        .filter(({ status }) => status === 'RESOLVED')
+        .map(({ reference: value }) => value),
       preferencesPreserved:
-        JSON.stringify(nextState.answerPreferences)
-        === JSON.stringify(state.answerPreferences),
+        JSON.stringify(nextState.answerPreferences) ===
+        JSON.stringify(state.answerPreferences),
       cacheHit: false,
       latencyMs: performance.now() - startedAt,
       plannerMs,

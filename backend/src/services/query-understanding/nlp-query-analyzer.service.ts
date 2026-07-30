@@ -79,7 +79,7 @@ const extractNamedEntities = (query: string): string[] => {
       .replace(/^(?:Suggest|Recommend|Best|Top|Compare|Explain|Why|How|Summarize|Analyze|Interpret|Describe|Tell|Give|Provide|Break\s+Down)\s+/i, '')
       .trim())
     .filter((value) =>
-      !/^(?:I|The|A|An|Who|What|How|List|Show|Find|Suggest|Recommend|Best|Top|Compare|Explain|Why|Summarize|Analyze|Interpret|Describe|Tell|Give|Provide|Movies?|Films?)$/i.test(value));
+      !/^(?:I|The|A|An|And|Also|But|Then|Who|What|How|List|Show|Find|Suggest|Recommend|Best|Top|Compare|Explain|Why|Summarize|Analyze|Interpret|Describe|Tell|Give|Provide|Movies?|Films?)$/i.test(value));
 
   return [...new Set([...(similaritySeed ? [similaritySeed] : []), ...values])];
 };

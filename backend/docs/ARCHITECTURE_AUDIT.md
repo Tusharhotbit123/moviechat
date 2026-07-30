@@ -6,13 +6,10 @@ not redesigned.
 
 ## Result
 
-- Production TypeScript files: **311 → 236**
-- Production TypeScript LOC: **19,821 → 12,512**
-- Net production LOC removed: **7,309 (36.9%)**
-- Dead production files removed: **76**
-- Tests tied only to retired implementations removed: **24**
-- Production import cycles: **1 → 0**
-- Largest remaining production file: **495 lines**
+- Retired semantic, planning, retrieval, cache, and document-source
+  implementations were removed.
+- Empty legacy directories and tests tied only to retired code were removed.
+- The production import graph has no cycles.
 - Validation: strict typecheck, lint, build, and the complete active test suite
 
 ## Current dependency graph
@@ -167,30 +164,19 @@ semantic classifier.
 The cleanup removed more than one third of production TypeScript and eliminated
 multiple large conditional decision trees. Architectural fan-out was reduced
 at the chat controller, semantic-analysis, retrieval, prompt, and provider
-boundaries. A static import graph over all four executable entry points found
-**228 reachable files, no production cycles**, and only the intentionally
-retained items below outside the executable graph.
+boundaries. A static import graph over all executable entry points found no
+production cycles. No retired planner, validator, cache, or document-source
+stack remains in the executable application.
 
-No production class is over 800 lines. The largest current service is
-`ConversationStateService` at 495 lines; the orchestrator is 295 lines.
+## Development-only surfaces
 
-## Needs manual review
+The evaluation barrel remains for evaluation tests and developer tooling. The
+broad interface barrel remains for evaluation imports, and `types/express.d.ts`
+is loaded by TypeScript as declaration augmentation.
 
-These items look unused by executable entry points but were not deleted because
-they are protected structural validation or development surfaces:
-
-- `LogicalPlanBuilder` and `LogicalPlanValidator`
-- `QueryOptimizer` and `PhysicalPlanValidator`
-- `EvidenceCoverageValidator`
-- `GroundingValidator`
-- their pipeline barrel and supporting pipeline DTOs
-- the evaluation barrel, used by evaluation tests and developer tooling
-- the broad interface barrel, used by evaluation tests
-- `types/express.d.ts`, loaded by TypeScript as declaration augmentation
-
-`GroundingValidator` still contains a documented low-confidence compatibility
-rule. It is outside the current chat execution path, so changing it during this
-cleanup would not have been sufficiently evidence-backed.
+The retired logical/physical planning stack, evidence-coverage validator,
+grounding validator, and their unused DTOs have been removed. None were
+reachable from the API, worker, evaluation, smoke, or maintenance entry points.
 
 ## Remaining technical debt
 
@@ -211,10 +197,8 @@ cleanup would not have been sufficiently evidence-backed.
 
 ## Future cleanup suggestions
 
-1. Decide whether the retained structural planner/grounding validators will be
-   integrated. If not, remove them in a separately approved change.
-2. Add the dependency-cycle audit to CI so new barrel cycles fail early.
-3. Keep feature-level imports direct in low-level repositories; avoid importing
+1. Add the dependency-cycle audit to CI so new barrel cycles fail early.
+2. Keep feature-level imports direct in low-level repositories; avoid importing
    service barrels from repository code.
-4. Reassess the evaluation compatibility DTO only when benchmark consumers can
+3. Reassess the evaluation compatibility DTO only when benchmark consumers can
    migrate together.

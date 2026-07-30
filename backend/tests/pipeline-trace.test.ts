@@ -39,8 +39,9 @@ describe('request-scoped pipeline tracing', () => {
         },
       );
 
-    await expect(Promise.all([read('request-a', 5), read('request-b', 1)]))
-      .resolves.toEqual(['request-a', 'request-b']);
+    await expect(
+      Promise.all([read('request-a', 5), read('request-b', 1)]),
+    ).resolves.toEqual(['request-a', 'request-b']);
     expect(getRequestLogContext()).toBeUndefined();
   });
 
@@ -89,6 +90,7 @@ describe('request-scoped pipeline tracing', () => {
     expect(result.status).toBe('SUCCESS');
     expect(stage.mock.calls.map(([name]) => name)).toEqual([
       'PREPROCESS',
+      'CONVERSATION RESOLVER',
       'QUERY ANALYSIS',
       'TASK PLANNER',
       'RETRIEVAL',

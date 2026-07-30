@@ -1,11 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { AuthService, TokenService } from '@/services/auth';
 import { ConversationManagerService, LlmChatService } from '@/services/chat';
-import {
-  EtlService,
-  LiveMovieSyncService,
-  LocalEmbeddingService,
-} from '@/services/embeddings';
+import { EtlService, LocalEmbeddingService } from '@/services/embeddings';
 import { RetrievalService } from '@/services/rag';
 
 const expectStatic = (target: object, method: string) => {
@@ -29,7 +25,6 @@ describe('static service APIs', () => {
 
   it('exposes ETL operations statically', () => {
     expectStatic(EtlService, 'ingest');
-    expectStatic(LiveMovieSyncService, 'sync');
     expectStatic(LocalEmbeddingService, 'embed');
   });
 });

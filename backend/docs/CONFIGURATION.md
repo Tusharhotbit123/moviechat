@@ -32,14 +32,15 @@ The frontend and admin dashboard are allowed by default:
 CORS_ORIGINS=http://localhost:3000,http://localhost:3001
 ```
 
-## Local query-analysis models
+## Local Transformers.js models
 
-Intent and emotion models are stored under `MODEL_ROOT`:
+Intent, emotion, and retrieval embedding models are stored under `MODEL_ROOT`:
 
 ```dotenv
 MODEL_ROOT=./models
 INTENT_MODEL_PATH=intent
 EMOTION_MODEL_PATH=emotion
+LOCAL_EMBEDDING_MODEL=Xenova/all-MiniLM-L6-v2
 ```
 
 Install them once:
@@ -93,18 +94,19 @@ DEBUG_PIPELINE=false
 Enable them only in local development. Debug APIs are never mounted in
 production.
 
-Chat request records are written to one filtered JSONL file:
+Container logs are written to stdout and stderr for collection by Docker:
 
 ```dotenv
-LOG_FILE_ENABLED=true
-LOG_FILE_PATH=./logs/chat.jsonl
+LOG_FILE_ENABLED=false
 LOG_LEVEL=info
+LOG_PRETTY=true
+LOG_REQUEST_CYCLE_ONLY=true
 ```
 
-The file keeps request IDs, major stage summaries, failures, and the
-user/assistant conversation. It excludes startup, worker, health-check, and
-low-level processor noise. Secrets, vectors, embeddings, and full prompts are
-redacted.
+`LOG_REQUEST_CYCLE_ONLY` keeps major request stages and failures while excluding
+health-check and low-level processor noise. Secrets, vectors, embeddings, and
+full prompts remain redacted. Follow container output with
+`docker compose logs -f api worker`.
 
 ## Administrator account
 

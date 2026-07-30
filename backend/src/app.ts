@@ -6,6 +6,7 @@ import passport from 'passport';
 import { pinoHttp } from 'pino-http';
 import swaggerUi from 'swagger-ui-express';
 import { env } from '@/config/env.js';
+import { prisma, redis } from '@/config';
 import { logger } from '@/logger';
 import { requestId } from '@/middleware';
 import { globalRateLimit } from '@/middleware';
@@ -22,6 +23,11 @@ export const createApp = () => {
   app.use(
     pinoHttp({
       logger,
+      autoLogging: env.LOG_REQUEST_CYCLE_ONLY
+        ? false
+        : {
+            ignore: (req) => req.url === '/health/live' || req.url === '/health/ready',
+          },
       customProps: (req) => ({ requestId: req.id }),
       serializers: {
         req: (request: unknown) => {
@@ -50,7 +56,6 @@ export const createApp = () => {
 
   app.use(helmet());
 
-
   app.use(
     cors({
       origin: env.CORS_ORIGINS.split(',').map((x) => x.trim()),
@@ -65,8 +70,15 @@ export const createApp = () => {
   app.use(globalRateLimit);
   app.use(passport.initialize());
   app.get('/health/live', (_req, res) => res.json({ status: 'ok' }));
+  app.get('/health/ready', async (_req, res) => {
+    try {
+      await Promise.all([prisma.$queryRaw`SELECT 1`, redis.ping()]);
+      res.json({ status: 'ready' });
+    } catch {
+      res.status(503).json({ status: 'unavailable' });
+    }
+  });
   app.use('/docs', swaggerUi.serve, swaggerUi.setup(openApiDocument));
-
 
   app.use(buildApiRouter());
 

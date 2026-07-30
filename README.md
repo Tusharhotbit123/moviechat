@@ -28,7 +28,7 @@ Core infrastructure:
 
 - PostgreSQL with Prisma and PGVector
 - Redis with BullMQ workers
-- Local Transformers.js intent and emotion models
+- Local Transformers.js intent, emotion, and retrieval embedding models
 - Configurable Ollama, Groq, Gemini, and OpenRouter generation providers
 - TMDB and knowledge-ingestion integrations
 
@@ -41,19 +41,21 @@ User request
     ↓
 1. Query Preprocessing
     ↓
-2. Query Analysis
+2. Conversation Resolution
     ↓
-3. Task Planning
+3. Query Analysis
     ↓
-4. Retrieval
+4. Task Planning
     ↓
-5. Context Assembly
+5. Retrieval
     ↓
-6. Prompt Assembly
+6. Context Assembly
     ↓
-7. LLM Generation
+7. Prompt Assembly
     ↓
-8. Response Post Processing
+8. LLM Generation
+    ↓
+9. Response Post Processing
     ↓
 Streaming response
 ```
@@ -62,23 +64,26 @@ Streaming response
    casing, contractions, slang, repeated characters, and punctuation. It
    produces immutable canonical, complete-token, and semantic-token forms while
    preserving the original query.
-2. **Query Analysis** is the single semantic owner. Local Transformers.js
+2. **Conversation Resolution** deterministically replaces pronouns and implicit
+   follow-ups with typed entities from conversation state. Ambiguous references
+   are reported instead of guessed.
+3. **Query Analysis** is the single semantic owner. Local Transformers.js
    models classify intent and emotion; deterministic analyzers produce task,
    sentiment, entities, constraints, retrieval strategy, and confidence.
-3. **Task Planning** converts the immutable analysis into executable operations.
+4. **Task Planning** converts the immutable analysis into executable operations.
    It does not reinterpret the query.
-4. **Retrieval** executes only the selected strategy using PGVector semantic
+5. **Retrieval** executes only the selected strategy using PGVector semantic
    search, keyword search, exact lookup, or conversation memory. Results are
    fused, deduplicated, ranked, and limited.
-5. **Context Assembly** combines retrieved evidence, conversation memory, and
+6. **Context Assembly** combines retrieved evidence, conversation memory, and
    verified metadata into attributed structured blocks without rewriting or
    summarizing source content.
-6. **Prompt Assembly** deterministically selects a predefined template and
+7. **Prompt Assembly** deterministically selects a predefined template and
    injects only the required context.
-7. **LLM Generation** sends the assembled prompt through the configured provider
+8. **LLM Generation** sends the assembled prompt through the configured provider
    abstraction. It owns generation, streaming, retries, timeouts, and failover,
    but no retrieval or business logic.
-8. **Response Post Processing** normalizes the generated answer, validates
+9. **Response Post Processing** normalizes the generated answer, validates
    formatting, attaches citations and sources, and produces the API response.
 
 The production chat endpoint is authenticated and streams responses from:
@@ -172,9 +177,9 @@ Save and close `.env`.
 
 ### 3. Configure Groq and the local analysis models
 
-MovieChat uses two kinds of AI models:
+MovieChat uses local analysis/retrieval models plus an answer model:
 
-- Transformers.js models understand intent and emotion.
+- Transformers.js models understand intent and emotion and create retrieval embeddings.
 - Groq generates the final answer.
 
 Create a Groq API key at [console.groq.com/keys](https://console.groq.com/keys).
@@ -302,7 +307,7 @@ At this point, three processes should remain running:
 | ------------------------------------ | ------------------------------------------------------------------------------------ |
 | Docker cannot connect                | Open Docker Desktop and wait until it reports that Docker is running.                |
 | PostgreSQL or Redis connection fails | Confirm `.env` uses ports `5434` and `6380`, then rerun `pnpm dev` from `backend`.   |
-| “Missing local intent/emotion model” | Run `pnpm download-models` from `backend`.                                           |
+| “Missing local model”                | Run `pnpm download-models` from `backend`.                                           |
 | Groq reports an authentication error | Confirm `GROQ_API_KEY` in `backend/.env` is valid and contains no extra spaces.      |
 | Admin login fails                    | Check `ADMIN_SEED_EMAIL` and `ADMIN_SEED_PASSWORD`, then rerun `pnpm seed:admin`.    |
 | A port is already in use             | Stop the application currently using port `3000`, `3001`, `4000`, `5434`, or `6380`. |

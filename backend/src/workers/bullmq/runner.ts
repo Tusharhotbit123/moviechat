@@ -11,7 +11,9 @@ import type { IngestionEvent } from '@/services/wikipedia';
 import { LlmChatService } from '@/services/chat';
 import { queues } from '@/queues';
 
+await LocalEmbeddingService.validateConfiguration();
 await connectDatabase();
+await redis.ping();
 const workers: Worker[] = [];
 const controlKey = (id: string) => `job-control:${id}`;
 
@@ -175,15 +177,26 @@ work(
             ? null
             : `${event.movie} (${event.year})`,
           currentStage: event.stage,
-          totalChunks: values.reduce((sum, item) => sum + (item.stage === 'completed' ? item.chunks ?? 0 : 0), 0),
-          totalEmbeddings: values.reduce((sum, item) => sum + (item.stage === 'completed' ? item.chunks ?? 0 : 0), 0),
+          totalChunks: values.reduce(
+            (sum, item) => sum + (item.stage === 'completed' ? (item.chunks ?? 0) : 0),
+            0,
+          ),
+          totalEmbeddings: values.reduce(
+            (sum, item) => sum + (item.stage === 'completed' ? (item.chunks ?? 0) : 0),
+            0,
+          ),
           elapsedMs,
-          estimatedRemainingMs: processed ? Math.max(0, Math.round((elapsedMs / processed) * (event.total - processed))) : null,
+          estimatedRemainingMs: processed
+            ? Math.max(0, Math.round((elapsedMs / processed) * (event.total - processed)))
+            : null,
           movies: values,
           startedAt: new Date(startedAt).toISOString(),
         };
         if (linkedJobId)
-          await prisma.job.update({ where: { id: linkedJobId }, data: { result: snapshot as never } });
+          await prisma.job.update({
+            where: { id: linkedJobId },
+            data: { result: snapshot as never },
+          });
       },
     );
 

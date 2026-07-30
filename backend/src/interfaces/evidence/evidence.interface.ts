@@ -31,8 +31,3 @@ export interface ContextBuildResult {
   characterCount: number;
   estimatedTokenCount: number;
 }
-
-export interface Reranker {
-  readonly id: string;
-  rerank(query: string, evidence: EvidenceItem[]): Promise<EvidenceItem[]>;
-}

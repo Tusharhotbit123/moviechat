@@ -5,16 +5,19 @@ export type QuerySentiment = 'POSITIVE' | 'NEUTRAL' | 'NEGATIVE';
 export type AnalysisRetrievalStrategy =
   'NONE' | 'SEMANTIC' | 'KEYWORD' | 'HYBRID' | 'EXACT_ENTITY' | 'MEMORY';
 
-export type QueryTask =
-  | 'GREETING'
-  | 'CASUAL_CONVERSATION'
-  | 'MOVIE_RECOMMENDATION'
-  | 'MOVIE_COMPARISON'
-  | 'DATABASE_STATISTICS'
-  | 'METADATA_QUERY'
-  | 'FOLLOW_UP_CONVERSATION'
-  | 'RAG_QUESTION'
-  | 'UNKNOWN_QUERY';
+export const QUERY_TASKS = [
+  'GREETING',
+  'CASUAL_CONVERSATION',
+  'MOVIE_RECOMMENDATION',
+  'MOVIE_COMPARISON',
+  'DATABASE_STATISTICS',
+  'METADATA_QUERY',
+  'FOLLOW_UP_CONVERSATION',
+  'RAG_QUESTION',
+  'UNKNOWN_QUERY',
+] as const;
+
+export type QueryTask = (typeof QUERY_TASKS)[number];
 
 export type QueryAnalysisResult = Readonly<{
   intent: Intent;

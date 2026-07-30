@@ -6,6 +6,7 @@ stages below in order and returns a streamed response.
 ```text
 User query
   → Query Preprocessing
+  → Conversation Resolution
   → Query Analysis
   → Task Planning
   → Retrieval
@@ -39,7 +40,22 @@ The result contains the original and normalized query, tokens, semantic tokens,
 sentences, language, metadata, and flags. It does not classify intent, remove
 stop words, retrieve data, or call a model.
 
-## 2. Query Analysis
+## 2. Conversation Resolution
+
+This deterministic stage turns conversational references into explicit query
+text and typed entities before semantic analysis. It resolves singular and
+plural movie references, people, comparisons, franchises, sequel/prequel
+relationships, and recommendation seeds from the persisted conversation state.
+That state keeps active movies, people and franchises, recently mentioned and
+comparison entities, the recommendation seed, and the previous intent, task,
+and constraints.
+
+For example, `What is the budget of it?` becomes
+`What is the budget of Interstellar?`. Ambiguous or impossible references are
+reported as unresolved and are never guessed. The original query remains
+unchanged.
+
+## 3. Query Analysis
 
 This is the only stage that decides:
 
@@ -53,15 +69,17 @@ Intent and emotion use separate local Transformers.js models. `ModelManager`
 loads them lazily, caches them, and never permits a runtime model download.
 Deterministic analyzers supply the remaining structured fields.
 
-The immutable `QueryAnalysisResult` is passed unchanged to downstream stages.
+Query Analysis consumes the resolved query and merges the resolver's typed
+entities and constraints into its immutable result. That same result is passed
+unchanged to downstream stages.
 
-## 3. Task Planning
+## 4. Task Planning
 
 `TaskPlanner` converts the analysis into executable operations such as entity
 lookup, vector search, catalog scan, filtering, sorting, limiting, or counting.
 It selects workflow steps but does not reinterpret query meaning.
 
-## 4. Retrieval
+## 5. Retrieval
 
 The selected strategy controls which retrievers execute:
 
@@ -74,14 +92,14 @@ The selected strategy controls which retrievers execute:
 Results are fused, deduplicated, deterministically reranked, and limited. A
 returned chunk contains only its ID, score, source, section, and text.
 
-## 5. Context Assembly
+## 6. Context Assembly
 
 Context providers contribute structured blocks from retrieval, conversation
 memory, verified statistics, or metadata. The engine removes exact duplicates,
 orders blocks by priority, and keeps whole blocks within the token budget. It
 does not summarize or rewrite evidence.
 
-## 6. Prompt Assembly
+## 7. Prompt Assembly
 
 A deterministic router chooses a predefined template for greetings, grounded
 questions, recommendations, comparisons, statistics, metadata, follow-ups, or
@@ -89,13 +107,13 @@ casual conversation. Only relevant context block types are inserted.
 
 No model selects or rewrites the prompt.
 
-## 7. LLM Generation
+## 8. LLM Generation
 
 The engine sends only the assembled system and user prompts to an `LLMGateway`.
 Gateways own provider requests, timeouts, retries, cancellation, streaming, and
 eligible failover. The engine does not retrieve data or apply business rules.
 
-## 8. Response Post Processing
+## 9. Response Post Processing
 
 The final deterministic stage normalizes text, removes consecutive duplicate
 paragraphs, filters unsafe HTML and links, repairs incomplete Markdown fences,

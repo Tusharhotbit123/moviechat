@@ -1,8 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import {
-  Intent,
-  type QueryAnalysisResult,
-} from '@/interfaces/query-understanding';
+import type { ConversationResolutionResult } from '@/interfaces/conversations';
+import { Intent, type QueryAnalysisResult } from '@/interfaces/query-understanding';
 import { TurnOrchestrator } from '@/services/chat';
 import { ConversationStateService } from '@/services/conversations';
 import type { CanonicalQuery } from '@/services/preprocessing';
@@ -36,12 +34,14 @@ const cases: Array<{
       task: 'RAG_QUESTION',
       emotion: 'curiosity',
       sentiment: 'NEUTRAL',
-      entities: [{
-        type: 'MOVIE',
-        value: 'Interstellar',
-        normalizedValue: 'Interstellar',
-        confidence: 0.97,
-      }],
+      entities: [
+        {
+          type: 'MOVIE',
+          value: 'Interstellar',
+          normalizedValue: 'Interstellar',
+          confidence: 0.97,
+        },
+      ],
       constraints: {},
       retrievalStrategy: 'HYBRID',
       intentConfidence: 0.95,
@@ -128,39 +128,47 @@ describe('Query Analysis single-owner production pipeline', () => {
         seen.push(received);
 
         return {
-          template: received.task === 'GREETING' ? 'GREETING' as const : 'RAG_QUESTION' as const,
+          template:
+            received.task === 'GREETING'
+              ? ('GREETING' as const)
+              : ('RAG_QUESTION' as const),
           systemPrompt: 'System',
           userPrompt: query,
           estimatedTokens: 2,
         };
       });
-      const postprocess = vi.fn((_generation, _retrieval, received: QueryAnalysisResult) => {
-        seen.push(received);
+      const postprocess = vi.fn(
+        (_generation, _retrieval, received: QueryAnalysisResult) => {
+          seen.push(received);
 
-        return { message: 'ok', citations: [], sources: [], metadata: {} };
-      });
+          return { message: 'ok', citations: [], sources: [], metadata: {} };
+        },
+      );
 
-      const result = await TurnOrchestrator.run({
-        query,
-        history: [],
-        state: ConversationStateService.empty(),
-      }, {
-        analyze,
-        plan,
-        retrieve,
-        assembleContext,
-        assemblePrompt,
-        generatePrompt: async () => ({
-          response: 'ok',
-          model: 'test',
-          provider: 'test',
-          inputTokens: 1,
-          outputTokens: 1,
-          generationTimeMs: 1,
-          finishReason: 'stop',
-        }),
-        postprocess,
-      });
+      const result = await TurnOrchestrator.run(
+        {
+          query,
+          history: [],
+          state: ConversationStateService.empty(),
+        },
+        {
+          analyze,
+          plan,
+          retrieve,
+          assembleContext,
+          assemblePrompt,
+          generatePrompt: async () => ({
+            response: 'ok',
+            model: 'test',
+            provider: 'test',
+            inputTokens: 1,
+            outputTokens: 1,
+            generationTimeMs: 1,
+            finishReason: 'stop',
+          }),
+          postprocess,
+        },
+      );
 
       expect(result.status).toBe('SUCCESS');
       expect(analyze).toHaveBeenCalledOnce();
@@ -171,4 +179,122 @@ describe('Query Analysis single-owner production pipeline', () => {
       expect(Object.isFrozen(immutable.constraints)).toBe(true);
     },
   );
+
+  it('resolves follow-up entities once and passes the explicit query to every downstream stage', async () => {
+    const analysis: QueryAnalysisResult = Object.freeze({
+      intent: Intent.ENTITY_INFO,
+      task: 'METADATA_QUERY',
+      emotion: 'neutral',
+      sentiment: 'NEUTRAL',
+      entities: Object.freeze([
+        Object.freeze({
+          type: 'MOVIE',
+          value: 'Interstellar',
+          normalizedValue: 'Interstellar',
+          confidence: 0.98,
+        }),
+      ]),
+      constraints: Object.freeze({}),
+      retrievalStrategy: 'EXACT_ENTITY',
+      intentConfidence: 0.95,
+      emotionConfidence: 0.9,
+      deterministicConfidence: 0.98,
+      overallConfidence: 0.95,
+      confidence: 0.95,
+    });
+    const canonicalQueries: CanonicalQuery[] = [];
+    const analyze = vi.fn(
+      async (canonical: CanonicalQuery, resolution: ConversationResolutionResult) => {
+        expect(canonical.originalQuery).toBe('What is the budget of it?');
+        expect(canonical.normalizedQuery).toBe('what is the budget of interstellar?');
+        expect(resolution.resolvedEntities.map(({ name }) => name)).toEqual([
+          'Interstellar',
+        ]);
+
+        return analysis;
+      },
+    );
+    const remember = (canonical: CanonicalQuery) => canonicalQueries.push(canonical);
+
+    const result = await TurnOrchestrator.run(
+      {
+        query: 'What is the budget of it?',
+        history: [],
+        state: {
+          ...ConversationStateService.empty(),
+          activeMovie: 'Interstellar',
+          activeMovies: ['Interstellar'],
+        },
+      },
+      {
+        analyze,
+        plan: (canonical, received) => {
+          remember(canonical);
+
+          return TaskPlanner.plan(canonical, received);
+        },
+        retrieve: async (canonical, received) => {
+          remember(canonical);
+          expect(received).toBe(analysis);
+          expect(received.entities[0]?.normalizedValue).toBe('Interstellar');
+
+          return {
+            strategy: received.retrievalStrategy,
+            chunks: [],
+            retrievalTimeMs: 1,
+            totalChunks: 0,
+            confidence: 1,
+          };
+        },
+        assembleContext: async (canonical) => {
+          remember(canonical);
+
+          return {
+            blocks: [],
+            estimatedTokens: 0,
+            totalBlocks: 0,
+            processingTimeMs: 1,
+          };
+        },
+        assemblePrompt: (canonical) => {
+          remember(canonical);
+
+          return {
+            template: 'METADATA_QUERY',
+            systemPrompt: 'System',
+            userPrompt: canonical.normalizedQuery,
+            estimatedTokens: 2,
+          };
+        },
+        generatePrompt: async () => ({
+          response: 'The budget was $165 million.',
+          model: 'test',
+          provider: 'test',
+          inputTokens: 1,
+          outputTokens: 1,
+          generationTimeMs: 1,
+          finishReason: 'stop',
+        }),
+        postprocess: () => ({
+          message: 'The budget was $165 million.',
+          citations: [],
+          sources: [],
+          metadata: {},
+        }),
+      },
+    );
+
+    expect(result.status).toBe('SUCCESS');
+    expect(analyze).toHaveBeenCalledOnce();
+    expect(canonicalQueries).toHaveLength(4);
+    expect(
+      canonicalQueries.every(
+        ({ normalizedQuery }) =>
+          normalizedQuery === 'what is the budget of interstellar?',
+      ),
+    ).toBe(true);
+    expect(result.plan?.entities).toEqual(['Interstellar']);
+    expect(result.stateAfter.previousQueryIntent).toBe(Intent.ENTITY_INFO);
+    expect(result.stateAfter.previousTask).toBe('METADATA_QUERY');
+  });
 });

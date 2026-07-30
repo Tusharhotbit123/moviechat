@@ -7,7 +7,24 @@ const LIGHT_LINE = '─'.repeat(40);
 const MAX_PREVIEW_LENGTH = 500;
 const MAX_ARRAY_ITEMS = 8;
 const MAX_OBJECT_KEYS = 16;
-const SENSITIVE_KEY = /(?:authorization|api.?key|secret|password|token|embedding|vector|prompt)/iu;
+const SENSITIVE_KEY =
+  /(?:authorization|api.?key|secret|password|token|embedding|vector|prompt)/iu;
+const RESET = '\u001B[0m';
+const STAGE_COLORS: Readonly<Record<string, string>> = Object.freeze({
+  'REQUEST START': '\u001B[1;36m',
+  PREPROCESS: '\u001B[36m',
+  'CONVERSATION RESOLVER': '\u001B[93m',
+  'QUERY ANALYSIS': '\u001B[35m',
+  'INTENT CLASSIFIER': '\u001B[95m',
+  'TASK PLANNER': '\u001B[34m',
+  RETRIEVAL: '\u001B[33m',
+  CONTEXT: '\u001B[32m',
+  PROMPT: '\u001B[94m',
+  GENERATION: '\u001B[96m',
+  RESPONSE: '\u001B[92m',
+  'REQUEST COMPLETE': '\u001B[1;32m',
+  'REQUEST FAILED': '\u001B[1;31m',
+});
 
 type TraceFields = Readonly<Record<string, unknown>>;
 
@@ -20,10 +37,10 @@ const truncateText = (value: string, maximum = MAX_PREVIEW_LENGTH): string =>
 const safeValue = (value: unknown, depth = 0): unknown => {
   if (typeof value === 'string') return truncateText(value);
   if (
-    value === null
-    || typeof value === 'number'
-    || typeof value === 'boolean'
-    || typeof value === 'undefined'
+    value === null ||
+    typeof value === 'number' ||
+    typeof value === 'boolean' ||
+    typeof value === 'undefined'
   )
     return value;
   if (depth >= 3) return '[truncated]';
@@ -38,18 +55,19 @@ const safeValue = (value: unknown, depth = 0): unknown => {
     const entries = Object.entries(value as Record<string, unknown>);
 
     return Object.fromEntries(
-      entries.slice(0, MAX_OBJECT_KEYS).map(([key, item]) => [
-        key,
-        SENSITIVE_KEY.test(key) ? '[redacted]' : safeValue(item, depth + 1),
-      ]),
+      entries
+        .slice(0, MAX_OBJECT_KEYS)
+        .map(([key, item]) => [
+          key,
+          SENSITIVE_KEY.test(key) ? '[redacted]' : safeValue(item, depth + 1),
+        ]),
     );
   }
 
   return String(value);
 };
 
-const safeFields = (fields: TraceFields): TraceFields =>
-  safeValue(fields) as TraceFields;
+const safeFields = (fields: TraceFields): TraceFields => safeValue(fields) as TraceFields;
 
 const displayValue = (value: unknown): string => {
   if (typeof value === 'string') return value;
@@ -63,12 +81,19 @@ const message = (
   title: string,
   fields: TraceFields,
   boundary = LIGHT_LINE,
-): string => [
-  boundary,
-  `${icon} ${title}`,
-  boundary,
-  ...Object.entries(fields).map(([key, value]) => `  ${key}: ${displayValue(value)}`),
-].join('\n');
+): string => {
+  const output = [
+    boundary,
+    `${icon} ${title}`,
+    boundary,
+    ...Object.entries(fields).map(([key, value]) => `  ${key}: ${displayValue(value)}`),
+  ].join('\n');
+
+  if (!env.LOG_PRETTY) return output;
+  const color = STAGE_COLORS[title] ?? '\u001B[37m';
+
+  return `${color}${output}${RESET}`;
+};
 
 export class PipelineTrace {
   static readonly enabled = env.DEBUG_PIPELINE;
@@ -119,16 +144,12 @@ export class PipelineTrace {
         traceStage: 'INTENT_CLASSIFIER',
         candidateRankings: candidates,
       },
-      message(
-        '🎯',
-        'INTENT CLASSIFIER',
-        {
-          candidateRankings: candidates.map(
-            ({ intent, confidence }) =>
-              `${intent.padEnd(24, '.')} ${confidence.toFixed(4)}`,
-          ),
-        },
-      ),
+      message('🎯', 'INTENT CLASSIFIER', {
+        candidateRankings: candidates.map(
+          ({ intent, confidence }) =>
+            `${intent.padEnd(24, '.')} ${confidence.toFixed(4)}`,
+        ),
+      }),
     );
   }
 

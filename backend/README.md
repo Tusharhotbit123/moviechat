@@ -43,7 +43,7 @@ REDIS_URL=redis://localhost:6380
 | Command                | Purpose                                       |
 | ---------------------- | --------------------------------------------- |
 | `pnpm dev`             | Start local infrastructure, API, and worker   |
-| `pnpm download-models` | Download local query-analysis models          |
+| `pnpm download-models` | Download local analysis and embedding models  |
 | `pnpm seed:admin`      | Create or update the configured administrator |
 | `pnpm build`           | Build the production server                   |
 | `pnpm typecheck`       | Check strict TypeScript                       |
