@@ -29,7 +29,13 @@ export interface WikipediaMovie {
 }
 
 export type CanonicalPersonRole =
-  | 'DIRECTOR' | 'ACTOR' | 'WRITER' | 'PRODUCER' | 'EDITOR' | 'COMPOSER' | 'CINEMATOGRAPHER';
+  | 'DIRECTOR'
+  | 'ACTOR'
+  | 'WRITER'
+  | 'PRODUCER'
+  | 'EDITOR'
+  | 'COMPOSER'
+  | 'CINEMATOGRAPHER';
 
 export interface CanonicalMovie {
   title: string;
@@ -92,3 +98,11 @@ export interface IngestionEvent {
   durationMs?: number;
   reason?: string;
 }
+
+export interface IngestionRunResult {
+  documentIds: string[];
+  cancelled: boolean;
+  interrupted: boolean;
+}
+
+export type IngestionCheckpointResult = 'continue' | 'cancel' | 'shutdown';

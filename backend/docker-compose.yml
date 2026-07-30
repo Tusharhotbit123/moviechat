@@ -17,6 +17,7 @@ x-backend-environment: &backend-environment
   LOG_PRETTY: 'true'
   LOG_REQUEST_CYCLE_ONLY: 'true'
   DEBUG_PIPELINE: 'true'
+  KB_TRANSFER_STORAGE_PATH: /app/backend/storage/kb-transfers
 
 x-backend: &backend
   image: moviechat-backend:1.0.0
@@ -32,10 +33,30 @@ x-backend: &backend
   logging: *container-logging
   restart: unless-stopped
   stop_grace_period: 20s
+  volumes:
+    - kb_transfers:/app/backend/storage/kb-transfers
   networks:
     - backend
 
 services:
+  storage-init:
+    image: moviechat-backend:1.0.0
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile
+      args:
+        VERSION: 1.0.0
+    container_name: moviechat-storage-init
+    user: root
+    entrypoint: ['sh', '-c']
+    command:
+      [
+        'install -d -o node -g node -m 0750 /app/backend/storage/kb-transfers && chown -R node:node /app/backend/storage/kb-transfers',
+      ]
+    volumes:
+      - kb_transfers:/app/backend/storage/kb-transfers
+    restart: 'no'
+
   api:
     <<: *backend
     container_name: moviechat-api
@@ -47,6 +68,8 @@ services:
     ports:
       - '127.0.0.1:4000:4000'
     depends_on:
+      storage-init:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
       redis:
@@ -129,3 +152,4 @@ networks:
 volumes:
   postgres_data:
   redis_data:
+  kb_transfers:

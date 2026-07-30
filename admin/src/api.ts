@@ -20,12 +20,74 @@ export type Job = {
   result?: IngestionSnapshot;
   payload?: { fileName?: string; totalMovies?: number };
 };
+export type IngestionJobStatus =
+  'PENDING' | 'RUNNING' | 'PAUSED' | 'COMPLETED' | 'FAILED' | 'CANCELLED';
+export type IngestionJobLog = {
+  id: string;
+  level: 'INFO' | 'WARN' | 'ERROR';
+  stage?: string | null;
+  document?: string | null;
+  message: string;
+  createdAt: string;
+};
+export type IngestionJob = {
+  id: string;
+  status: IngestionJobStatus;
+  totalDocuments: number;
+  processedDocuments: number;
+  failedDocuments: number;
+  skippedDocuments: number;
+  currentDocument?: string | null;
+  currentStage?: string | null;
+  percentage: number;
+  elapsedTimeMs: number;
+  etaMs?: number | null;
+  startedAt?: string | null;
+  finishedAt?: string | null;
+  cancelRequested: boolean;
+  paused: boolean;
+  error?: string | null;
+  payload?: { fileName?: string; size?: number };
+  result?: IngestionSnapshot | null;
+  createdBy?: string | null;
+  createdAt: string;
+  updatedAt: string;
+  logs?: IngestionJobLog[];
+};
+export type KnowledgeBaseTransfer = {
+  id: string;
+  type: 'EXPORT' | 'IMPORT';
+  mode?: 'REPLACE' | 'MERGE' | null;
+  status: 'PENDING' | 'RUNNING' | 'COMPLETED' | 'FAILED';
+  progress: number;
+  currentStage?: string | null;
+  fileName: string;
+  fileSize?: number | null;
+  checksum?: string | null;
+  error?: string | null;
+  startedAt?: string | null;
+  finishedAt?: string | null;
+  createdBy?: string | null;
+  createdAt: string;
+  updatedAt: string;
+  downloadAvailable: boolean;
+};
 export type MovieIngestionStatus = {
   index: number;
   total: number;
   movie: string;
   year: number;
-  stage: 'queued' | 'resolving' | 'fetching' | 'extracting' | 'chunking' | 'embedding' | 'persisting' | 'completed' | 'failed' | 'skipped';
+  stage:
+    | 'queued'
+    | 'resolving'
+    | 'fetching'
+    | 'extracting'
+    | 'chunking'
+    | 'embedding'
+    | 'persisting'
+    | 'completed'
+    | 'failed'
+    | 'skipped';
   article?: string;
   sourceUrl?: string;
   chunks?: number;
@@ -50,7 +112,13 @@ export type CacheStatus = {
   articles: number;
   cachedPages: number;
   lastIngestionAt: string | null;
-  revisions: Array<{ id: string; title: string; pageId: number | null; revisionId: number | null; updatedAt: string }>;
+  revisions: Array<{
+    id: string;
+    title: string;
+    pageId: number | null;
+    revisionId: number | null;
+    updatedAt: string;
+  }>;
 };
 export type Document = {
   id: string;
@@ -67,7 +135,7 @@ export type Overview = {
   chunks: number;
   jobs: number;
   failed: number;
-  recent: Job[];
+  recent: IngestionJob[];
 };
 export type MediaType = 'movie' | 'tv';
 export type Movie = {
@@ -122,9 +190,7 @@ const storeTokens = (tokens: AuthTokens) => {
   localStorage.removeItem(legacyTokenKey);
 };
 
-const decodeAccessClaims = (
-  token: string,
-): { exp?: number; roles?: string[] } | null => {
+const decodeAccessClaims = (token: string): { exp?: number; roles?: string[] } | null => {
   try {
     const payload = token.split('.')[1];
     if (!payload) return null;
@@ -167,13 +233,11 @@ const rotateAccessToken = async (failedAccessToken: string): Promise<string> => 
       body: JSON.stringify({ refreshToken }),
     });
     const body = (await response.json().catch(() => null)) as
-      | Envelope<AuthTokens>
-      | { error?: { message?: string } }
-      | null;
+      Envelope<AuthTokens> | { error?: { message?: string } } | null;
     if (!response.ok || !body || !('data' in body)) {
       throw new Error(
         body && 'error' in body
-          ? body.error?.message ?? 'Session refresh failed'
+          ? (body.error?.message ?? 'Session refresh failed')
           : 'Session refresh failed',
       );
     }
@@ -290,24 +354,28 @@ export const api = {
   overview: () => request<Overview>('/admin/overview').then((r) => r.data),
   jobs: () => request<Job[]>('/admin/jobs?limit=100').then((r) => r.data),
   documents: () => request<Document[]>('/admin/documents?limit=100').then((r) => r.data),
-  importCsv: (file: File, mapping: Record<string, string>) => {
+  startIngestion: (file: File, mapping: Record<string, string>) => {
     const data = new FormData();
     data.append('file', file);
     data.append('mapping', JSON.stringify(mapping));
 
-    return request<Job>('/admin/etl/import', { method: 'POST', body: data }).then(
-      (r) => r.data,
-    );
+    return request<IngestionJob>('/admin/etl/jobs/start', {
+      method: 'POST',
+      body: data,
+    }).then((r) => r.data);
   },
   retry: (id: string) => request(`/admin/jobs/${id}/retry`, { method: 'POST' }),
   jobLogs: (id: string) =>
     request<{ logs: string[]; count: number; historyCount: number; progress: number }>(
       `/admin/jobs/${id}/logs`,
     ).then((r) => r.data),
+  ingestionJobs: () =>
+    request<IngestionJob[]>('/admin/etl/jobs?limit=100').then((r) => r.data),
+  ingestionJob: (id: string) =>
+    request<IngestionJob>(`/admin/etl/jobs/${id}`).then((r) => r.data),
   ingestionHistory: () =>
-    request<Job[]>('/admin/etl/history').then((r) => r.data),
-  cacheStatus: () =>
-    request<CacheStatus>('/admin/etl/cache-status').then((r) => r.data),
+    request<IngestionJob[]>('/admin/etl/jobs?limit=100').then((r) => r.data),
+  cacheStatus: () => request<CacheStatus>('/admin/etl/cache-status').then((r) => r.data),
   downloadLogs: async (id: string) => {
     const response = await authenticatedFetch(`/admin/jobs/${id}/logs/download`);
     if (!response.ok) throw new Error(`Log download failed (${response.status})`);
@@ -318,18 +386,56 @@ export const api = {
     link.click();
     URL.revokeObjectURL(url);
   },
-  pauseJob: (id: string) =>
-    request<{ id: string; status: 'PAUSED' }>(`/admin/jobs/${id}/pause`, {
+  pauseIngestion: (id: string) =>
+    request<IngestionJob>(`/admin/etl/jobs/${id}/pause`, {
       method: 'POST',
     }).then((r) => r.data),
-  resumeJob: (id: string) =>
-    request<{ id: string; status: 'ACTIVE' }>(`/admin/jobs/${id}/resume`, {
+  resumeIngestion: (id: string) =>
+    request<IngestionJob>(`/admin/etl/jobs/${id}/resume`, {
       method: 'POST',
     }).then((r) => r.data),
-  deleteJob: (id: string) =>
-    request<{ id: string; deleted: true }>(`/admin/jobs/${id}`, {
+  cancelIngestion: (id: string) =>
+    request<IngestionJob>(`/admin/etl/jobs/${id}/cancel`, {
+      method: 'POST',
+    }).then((r) => r.data),
+  deleteIngestion: (id: string) =>
+    request<{ id: string; deleted: true }>(`/admin/etl/jobs/${id}`, {
       method: 'DELETE',
     }).then((r) => r.data),
+  knowledgeBaseTransfers: () =>
+    request<KnowledgeBaseTransfer[]>('/admin/knowledge-base/transfers').then(
+      (r) => r.data,
+    ),
+  knowledgeBaseTransfer: (id: string) =>
+    request<KnowledgeBaseTransfer>(`/admin/knowledge-base/transfers/${id}`).then(
+      (r) => r.data,
+    ),
+  exportKnowledgeBase: () =>
+    request<KnowledgeBaseTransfer>('/admin/knowledge-base/export', {
+      method: 'POST',
+    }).then((r) => r.data),
+  importKnowledgeBase: (file: File, mode: 'REPLACE' | 'MERGE') => {
+    const data = new FormData();
+    data.append('file', file);
+    data.append('mode', mode);
+
+    return request<KnowledgeBaseTransfer>('/admin/knowledge-base/import', {
+      method: 'POST',
+      body: data,
+    }).then((r) => r.data);
+  },
+  downloadKnowledgeBaseExport: async (job: KnowledgeBaseTransfer) => {
+    const response = await authenticatedFetch(
+      `/admin/knowledge-base/exports/${job.id}/download`,
+    );
+    if (!response.ok) throw new Error(`Export download failed (${response.status})`);
+    const url = URL.createObjectURL(await response.blob());
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = job.fileName;
+    link.click();
+    URL.revokeObjectURL(url);
+  },
   movieSearch: (query: string) =>
     request<{ results: Movie[] }>(`/movies/search?q=${encodeURIComponent(query)}`).then(
       (r) => r.data.results.filter((item) => item.media_type !== 'person'),

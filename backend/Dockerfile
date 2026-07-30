@@ -18,6 +18,8 @@ RUN corepack enable \
 
 WORKDIR /workspace/backend
 
+FROM postgres:17-bookworm AS postgres-client
+
 FROM base AS dependencies
 
 COPY backend/package.json backend/pnpm-lock.yaml backend/pnpm-workspace.yaml ./
@@ -69,6 +71,21 @@ ENV MODEL_ROOT=/app/backend/models
 ENV LOG_FILE_ENABLED=false
 
 WORKDIR /app/backend
+
+COPY --from=postgres-client /usr/lib/postgresql/17/bin/pg_dump /usr/local/bin/pg_dump
+COPY --from=postgres-client /usr/lib/postgresql/17/bin/pg_restore /usr/local/bin/pg_restore
+COPY --from=postgres-client /usr/lib/postgresql/17/bin/psql /usr/local/bin/psql
+COPY --from=postgres-client /usr/lib/x86_64-linux-gnu/libpq.so.5 /usr/lib/x86_64-linux-gnu/libpq.so.5
+
+RUN apt-get update \
+  && apt-get install --yes --no-install-recommends \
+    libgssapi-krb5-2 \
+    libldap-2.5-0 \
+    liblz4-1 \
+    libreadline8 \
+    libzstd1 \
+    zlib1g \
+  && rm -rf /var/lib/apt/lists/*
 
 COPY --from=production-dependencies --chown=node:node \
   /workspace/backend/node_modules ./node_modules

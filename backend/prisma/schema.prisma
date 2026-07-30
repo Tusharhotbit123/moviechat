@@ -46,6 +46,38 @@ enum JobStatus {
   DELAYED
 }
 
+enum IngestionJobStatus {
+  PENDING
+  RUNNING
+  PAUSED
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum IngestionLogLevel {
+  INFO
+  WARN
+  ERROR
+}
+
+enum KnowledgeBaseTransferType {
+  EXPORT
+  IMPORT
+}
+
+enum KnowledgeBaseImportMode {
+  REPLACE
+  MERGE
+}
+
+enum KnowledgeBaseTransferStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
 enum MovieMediaType {
   MOVIE
   TV
@@ -94,10 +126,10 @@ model Movie {
 }
 
 model MovieAlias {
-  id        String @id @default(uuid()) @db.Uuid
-  movieId   String @map("movie_id") @db.Uuid
-  alias     String @db.VarChar(500)
-  movie     Movie  @relation(fields: [movieId], references: [id], onDelete: Cascade)
+  id      String @id @default(uuid()) @db.Uuid
+  movieId String @map("movie_id") @db.Uuid
+  alias   String @db.VarChar(500)
+  movie   Movie  @relation(fields: [movieId], references: [id], onDelete: Cascade)
 
   @@unique([movieId, alias])
   @@index([alias])
@@ -165,21 +197,23 @@ model MovieAward {
 }
 
 model User {
-  id              String         @id @default(uuid()) @db.Uuid
-  email           String         @unique @db.VarChar(320)
-  passwordHash    String?        @map("password_hash")
-  displayName     String         @map("display_name") @db.VarChar(120)
-  avatarUrl       String?        @map("avatar_url")
-  emailVerifiedAt DateTime?      @map("email_verified_at")
-  isActive        Boolean        @default(true) @map("is_active")
-  deletedAt       DateTime?      @map("deleted_at")
-  createdAt       DateTime       @default(now()) @map("created_at")
-  updatedAt       DateTime       @updatedAt @map("updated_at")
-  roles           UserRole[]
-  refreshTokens   RefreshToken[]
-  sessions        Session[]
-  conversations   Conversation[]
-  auditLogs       AuditLog[]     @relation("ActorAuditLogs")
+  id                     String                     @id @default(uuid()) @db.Uuid
+  email                  String                     @unique @db.VarChar(320)
+  passwordHash           String?                    @map("password_hash")
+  displayName            String                     @map("display_name") @db.VarChar(120)
+  avatarUrl              String?                    @map("avatar_url")
+  emailVerifiedAt        DateTime?                  @map("email_verified_at")
+  isActive               Boolean                    @default(true) @map("is_active")
+  deletedAt              DateTime?                  @map("deleted_at")
+  createdAt              DateTime                   @default(now()) @map("created_at")
+  updatedAt              DateTime                   @updatedAt @map("updated_at")
+  roles                  UserRole[]
+  refreshTokens          RefreshToken[]
+  sessions               Session[]
+  conversations          Conversation[]
+  ingestionJobs          IngestionJob[]             @relation("CreatedIngestionJobs")
+  knowledgeBaseTransfers KnowledgeBaseTransferJob[] @relation("CreatedKnowledgeBaseTransfers")
+  auditLogs              AuditLog[]                 @relation("ActorAuditLogs")
 
   @@index([deletedAt])
   @@map("users")
@@ -407,6 +441,72 @@ model Job {
 
   @@index([queue, status, createdAt])
   @@map("jobs")
+}
+
+model IngestionJob {
+  id                 String             @id @default(uuid()) @db.Uuid
+  bullJobId          String?            @unique @map("bull_job_id") @db.VarChar(255)
+  status             IngestionJobStatus @default(PENDING)
+  totalDocuments     Int                @default(0) @map("total_documents")
+  processedDocuments Int                @default(0) @map("processed_documents")
+  failedDocuments    Int                @default(0) @map("failed_documents")
+  skippedDocuments   Int                @default(0) @map("skipped_documents")
+  currentDocument    String?            @map("current_document") @db.VarChar(600)
+  currentStage       String?            @map("current_stage") @db.VarChar(100)
+  startedAt          DateTime?          @map("started_at")
+  finishedAt         DateTime?          @map("finished_at")
+  cancelRequested    Boolean            @default(false) @map("cancel_requested")
+  paused             Boolean            @default(false)
+  error              String?
+  payload            Json               @default("{}")
+  result             Json?
+  createdById        String?            @map("created_by_id") @db.Uuid
+  createdAt          DateTime           @default(now()) @map("created_at")
+  updatedAt          DateTime           @updatedAt @map("updated_at")
+  createdBy          User?              @relation("CreatedIngestionJobs", fields: [createdById], references: [id], onDelete: SetNull)
+  logs               IngestionJobLog[]
+
+  @@index([status, createdAt(sort: Desc)])
+  @@index([createdById, createdAt(sort: Desc)])
+  @@map("ingestion_jobs")
+}
+
+model IngestionJobLog {
+  id        String            @id @default(uuid()) @db.Uuid
+  jobId     String            @map("job_id") @db.Uuid
+  level     IngestionLogLevel @default(INFO)
+  stage     String?           @db.VarChar(100)
+  document  String?           @db.VarChar(600)
+  message   String
+  createdAt DateTime          @default(now()) @map("created_at")
+  job       IngestionJob      @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@index([jobId, createdAt])
+  @@map("ingestion_job_logs")
+}
+
+model KnowledgeBaseTransferJob {
+  id           String                      @id @default(uuid()) @db.Uuid
+  type         KnowledgeBaseTransferType
+  mode         KnowledgeBaseImportMode?
+  status       KnowledgeBaseTransferStatus @default(PENDING)
+  progress     Int                         @default(0)
+  currentStage String?                     @map("current_stage") @db.VarChar(100)
+  fileName     String                      @map("file_name") @db.VarChar(255)
+  archivePath  String                      @map("archive_path")
+  fileSize     BigInt?                     @map("file_size")
+  checksum     String?                     @db.Char(64)
+  error        String?
+  startedAt    DateTime?                   @map("started_at")
+  finishedAt   DateTime?                   @map("finished_at")
+  createdById  String?                     @map("created_by_id") @db.Uuid
+  createdBy    User?                       @relation("CreatedKnowledgeBaseTransfers", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt    DateTime                    @default(now()) @map("created_at")
+  updatedAt    DateTime                    @updatedAt @map("updated_at")
+
+  @@index([status, createdAt(sort: Desc)])
+  @@index([createdById, createdAt(sort: Desc)])
+  @@map("knowledge_base_transfer_jobs")
 }
 
 model AuditLog {

@@ -34,8 +34,13 @@ export const csvMappingSchema = z.object({
   imdbId: z.string().min(1).optional(),
 });
 
+export const knowledgeBaseImportSchema = z.object({
+  mode: z.enum(['REPLACE', 'MERGE']),
+});
+
 export type AdminPaginationDto = z.infer<typeof adminPaginationSchema>;
 export type LiveSyncDto = z.infer<typeof liveSyncSchema>;
 export type SchedulerDto = z.infer<typeof schedulerSchema>;
 export type EnqueueJobDto = z.infer<typeof enqueueJobSchema>;
 export type CsvMappingDto = z.infer<typeof csvMappingSchema>;
+export type KnowledgeBaseImportDto = z.infer<typeof knowledgeBaseImportSchema>;

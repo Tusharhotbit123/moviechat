@@ -4,6 +4,7 @@ export type AdminPage =
   | 'history'
   | 'cache'
   | 'documents'
+  | 'migration'
   | 'movies'
   | 'chat';
 
@@ -13,6 +14,7 @@ export const pageLabels: Record<AdminPage, string> = {
   history: 'Ingestion history',
   cache: 'Wikipedia cache',
   documents: 'Knowledge base',
+  migration: 'KB migration',
   movies: 'Movie explorer',
   chat: 'Chat playground',
 };

@@ -9,6 +9,7 @@ Use this page to find the right document quickly.
 | [API](API.md)                               | Available HTTP routes and authentication               |
 | [Configuration](CONFIGURATION.md)           | Environment variables, local models, LLMs, and logging |
 | [Knowledge ingestion](INGESTION.md)         | How CSV movie manifests become searchable knowledge    |
+| [Knowledge-base migration](KNOWLEDGE_BASE_MIGRATION.md) | How to export or restore indexed knowledge |
 | [Evaluation](EVALUATION.md)                 | Tests, offline quality gates, and live smoke checks    |
 | [Deployment](DEPLOYMENT.md)                 | The production build and release checklist             |
 | [Caddy HTTPS](deployment/caddy.md)          | TLS termination and the production reverse proxy       |

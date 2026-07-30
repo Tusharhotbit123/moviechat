@@ -2,10 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Check,
   Download,
+  Eye,
   Pause,
   Play,
-  RotateCcw,
+  RefreshCw,
   Terminal,
+  Trash2,
   TriangleAlert,
   UploadCloud,
   X,
@@ -18,16 +20,32 @@ import {
   parseMovieManifest,
   type MovieManifestRow,
 } from '@moviechat/csv-manifest';
-import { api, type IngestionSnapshot, type Job } from '@/api';
+import {
+  api,
+  type IngestionJob,
+  type IngestionJobLog,
+  type IngestionSnapshot,
+} from '@/api';
 import { Button, StatusBadge } from '@/components/atoms';
 import { Card, ConfirmDialog, EmptyState } from '@/components/molecules';
 import { DataTable, type Column } from '@/components/organisms';
-import { formatDuration } from '@/utils';
+import { formatDate, formatDuration } from '@/utils';
 
-type PreviewRow = MovieManifestRow;
+type Confirmation =
+  | { kind: 'start' }
+  | { kind: 'cancel'; job: IngestionJob }
+  | { kind: 'delete'; job: IngestionJob };
 
-const previewColumns: Column<PreviewRow>[] = [
-  { key: 'title', header: 'Title', sticky: true, cell: (row) => <b>{row.title}</b> },
+const activeStatuses = new Set(['PENDING', 'RUNNING', 'PAUSED']);
+const terminalStatuses = new Set(['COMPLETED', 'FAILED', 'CANCELLED']);
+
+const previewColumns: Column<MovieManifestRow>[] = [
+  {
+    key: 'title',
+    header: 'Title',
+    sticky: true,
+    cell: (row) => <b>{row.title}</b>,
+  },
   { key: 'year', header: 'Year', cell: (row) => row.year },
   { key: 'imdb', header: 'IMDb ID', cell: (row) => row.imdbId ?? '—' },
   {
@@ -42,50 +60,63 @@ const previewColumns: Column<PreviewRow>[] = [
   },
 ];
 
+const logLabel = (entry: IngestionJobLog): string =>
+  `${formatDate(entry.createdAt)}  [${entry.level}]${entry.document ? ` [${entry.document}]` : ''} ${entry.message}`;
+
 export function IngestionPage() {
+  const [jobs, setJobs] = useState<IngestionJob[]>([]);
+  const [selectedId, setSelectedId] = useState<string>();
+  const [detail, setDetail] = useState<IngestionJob>();
   const [file, setFile] = useState<File>();
-  const [preview, setPreview] = useState<PreviewRow[]>([]);
-  const [job, setJob] = useState<Job>();
-  const [logs, setLogs] = useState<string[]>([]);
+  const [preview, setPreview] = useState<MovieManifestRow[]>([]);
   const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [confirm, setConfirm] = useState(false);
+  const [initialLoading, setInitialLoading] = useState(true);
+  const [busyAction, setBusyAction] = useState('');
+  const [confirmation, setConfirmation] = useState<Confirmation>();
   const logRef = useRef<HTMLDivElement>(null);
-  const refresh = useCallback(async () => {
-    const jobs = await api.ingestionHistory();
-    setJob((current) =>
-      current
-        ? (jobs.find(({ id }) => id === current.id) ?? current)
-        : jobs.find(({ status }) =>
-            ['WAITING', 'ACTIVE', 'PAUSED', 'DELAYED'].includes(status),
-          ),
-    );
+
+  const refresh = useCallback(
+    async (jobId?: string) => {
+      const latestJobs = await api.ingestionJobs();
+      setJobs(latestJobs);
+      const nextId =
+        jobId ??
+        selectedId ??
+        latestJobs.find((job) => activeStatuses.has(job.status))?.id ??
+        latestJobs[0]?.id;
+      if (nextId) {
+        const selected = await api.ingestionJob(nextId).catch(() => undefined);
+        if (selected) {
+          setSelectedId(nextId);
+          setDetail(selected);
+        } else {
+          setSelectedId(undefined);
+          setDetail(undefined);
+        }
+      } else {
+        setSelectedId(undefined);
+        setDetail(undefined);
+      }
+    },
+    [selectedId],
+  );
+
+  useEffect(() => {
+    void refresh()
+      .catch((reason: Error) => setError(reason.message))
+      .finally(() => setInitialLoading(false));
   }, []);
+
   useEffect(() => {
-    void refresh().catch((reason: Error) => setError(reason.message));
-  }, [refresh]);
-  useEffect(() => {
-    if (
-      !job ||
-      !['WAITING', 'ACTIVE', 'PAUSED', 'DELAYED'].includes(job.status)
-    )
-      return;
-    const poll = async () => {
-      const [jobs, output] = await Promise.all([
-        api.ingestionHistory(),
-        api.jobLogs(job.id),
-      ]);
-      setJob(jobs.find(({ id }) => id === job.id) ?? job);
-      setLogs(output.logs);
-    };
-    void poll().catch((reason: Error) => setError(reason.message));
-    const timer = window.setInterval(() => void poll().catch(() => undefined), 1500);
+    const timer = window.setInterval(() => void refresh().catch(() => undefined), 2000);
 
     return () => clearInterval(timer);
-  }, [job?.id, job?.status]);
+  }, [refresh]);
+
   useEffect(() => {
     if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight;
-  }, [logs]);
+  }, [detail?.logs]);
+
   const choose = async (selected?: File) => {
     if (!selected) return;
     try {
@@ -110,54 +141,152 @@ export function IngestionPage() {
     }
   };
 
-  const submit = async () => {
+  const start = async () => {
     if (!file) return;
-    setConfirm(false);
-    setLoading(true);
+    setBusyAction('start');
     setError('');
     try {
-      setJob(await api.importCsv(file, {}));
+      const created = await api.startIngestion(file, {});
+      setFile(undefined);
+      setPreview([]);
+      setConfirmation(undefined);
+      await refresh(created.id);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Upload failed');
     } finally {
-      setLoading(false);
+      setBusyAction('');
     }
   };
-  const rawSnapshot = job?.result;
-  const snapshot: IngestionSnapshot = {
-    total: Number(rawSnapshot?.total ?? preview.length),
-    completed: Number(rawSnapshot?.completed ?? 0),
-    imported: Number(rawSnapshot?.imported ?? 0),
-    failed: Number(rawSnapshot?.failed ?? 0),
-    skipped: Number(rawSnapshot?.skipped ?? 0),
-    ...(typeof rawSnapshot?.currentMovie === 'string' ||
-    rawSnapshot?.currentMovie === null
-      ? { currentMovie: rawSnapshot.currentMovie }
-      : {}),
-    ...(rawSnapshot?.currentStage
-      ? { currentStage: rawSnapshot.currentStage }
-      : {}),
-    ...(typeof rawSnapshot?.totalChunks === 'number'
-      ? { totalChunks: rawSnapshot.totalChunks }
-      : {}),
-    ...(typeof rawSnapshot?.totalEmbeddings === 'number'
-      ? { totalEmbeddings: rawSnapshot.totalEmbeddings }
-      : {}),
-    ...(typeof rawSnapshot?.elapsedMs === 'number'
-      ? { elapsedMs: rawSnapshot.elapsedMs }
-      : {}),
-    ...(typeof rawSnapshot?.estimatedRemainingMs === 'number' ||
-    rawSnapshot?.estimatedRemainingMs === null
-      ? { estimatedRemainingMs: rawSnapshot.estimatedRemainingMs }
-      : {}),
-    movies: Array.isArray(rawSnapshot?.movies) ? rawSnapshot.movies : [],
+
+  const runAction = async (name: string, action: () => Promise<IngestionJob>) => {
+    setBusyAction(name);
+    setError('');
+    try {
+      const updated = await action();
+      setDetail(updated);
+      setJobs((current) => current.map((job) => (job.id === updated.id ? updated : job)));
+      await refresh(updated.id);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Action failed');
+    } finally {
+      setBusyAction('');
+    }
   };
-  const percent = snapshot.total
-    ? Math.round((snapshot.completed / snapshot.total) * 100)
-    : 0;
-  const active = Boolean(
-    job && ['WAITING', 'ACTIVE', 'PAUSED', 'DELAYED'].includes(job.status),
-  );
+
+  const confirmDestructiveAction = async () => {
+    if (!confirmation || confirmation.kind === 'start') return;
+    const { job } = confirmation;
+    if (confirmation.kind === 'cancel') {
+      setConfirmation(undefined);
+      await runAction(`cancel-${job.id}`, () => api.cancelIngestion(job.id));
+
+      return;
+    }
+    setBusyAction(`delete-${job.id}`);
+    setError('');
+    try {
+      await api.deleteIngestion(job.id);
+      setConfirmation(undefined);
+      setJobs((current) => current.filter(({ id }) => id !== job.id));
+      setDetail(undefined);
+      setSelectedId(undefined);
+      await refresh();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Delete failed');
+    } finally {
+      setBusyAction('');
+    }
+  };
+
+  const selectJob = async (job: IngestionJob) => {
+    setSelectedId(job.id);
+    setDetail(job);
+    try {
+      setDetail(await api.ingestionJob(job.id));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Unable to load job');
+    }
+  };
+
+  const jobColumns: Column<IngestionJob>[] = [
+    {
+      key: 'status',
+      header: 'Status',
+      sortValue: (job) => job.status,
+      cell: (job) => <StatusBadge value={job.status} />,
+    },
+    {
+      key: 'progress',
+      header: 'Progress',
+      sortValue: (job) => job.percentage,
+      cell: (job) => (
+        <div className="job-progress">
+          <progress max={100} value={job.percentage} />
+          <span>{Math.round(job.percentage)}%</span>
+        </div>
+      ),
+    },
+    {
+      key: 'document',
+      header: 'Current document',
+      sticky: true,
+      cell: (job) => (
+        <div className="cell-stack">
+          <b>{job.currentDocument ?? job.payload?.fileName ?? 'Movie manifest'}</b>
+          <span>{job.currentStage ?? '—'}</span>
+        </div>
+      ),
+    },
+    {
+      key: 'processed',
+      header: 'Processed / Total',
+      sortValue: (job) => job.processedDocuments,
+      cell: (job) =>
+        `${job.processedDocuments.toLocaleString()} / ${job.totalDocuments.toLocaleString()}`,
+    },
+    {
+      key: 'failed',
+      header: 'Failed',
+      sortValue: (job) => job.failedDocuments,
+      cell: (job) => job.failedDocuments.toLocaleString(),
+    },
+    {
+      key: 'elapsed',
+      header: 'Elapsed',
+      hideBelow: 'tablet',
+      cell: (job) => formatDuration(job.elapsedTimeMs),
+    },
+    {
+      key: 'eta',
+      header: 'ETA',
+      hideBelow: 'tablet',
+      cell: (job) => formatDuration(job.etaMs),
+    },
+    {
+      key: 'started',
+      header: 'Started',
+      hideBelow: 'desktop',
+      sortValue: (job) => job.startedAt ?? job.createdAt,
+      cell: (job) => formatDate(job.startedAt ?? job.createdAt),
+    },
+    {
+      key: 'finished',
+      header: 'Finished',
+      hideBelow: 'desktop',
+      cell: (job) => formatDate(job.finishedAt ?? undefined),
+    },
+    {
+      key: 'actions',
+      header: 'Actions',
+      cell: (job) => (
+        <Button size="sm" icon={<Eye />} onClick={() => void selectJob(job)}>
+          View
+        </Button>
+      ),
+    },
+  ];
+
+  const snapshot = detail?.result;
   const movieColumns: Column<IngestionSnapshot['movies'][number]>[] = [
     {
       key: 'movie',
@@ -170,9 +299,17 @@ export function IngestionPage() {
         </div>
       ),
     },
-    { key: 'status', header: 'Status', cell: (row) => <StatusBadge value={row.stage} /> },
+    {
+      key: 'status',
+      header: 'Status',
+      cell: (row) => <StatusBadge value={row.stage} />,
+    },
     { key: 'chunks', header: 'Chunks', cell: (row) => row.chunks ?? '—' },
-    { key: 'time', header: 'Time', cell: (row) => formatDuration(row.durationMs) },
+    {
+      key: 'time',
+      header: 'Time',
+      cell: (row) => formatDuration(row.durationMs),
+    },
     {
       key: 'reason',
       header: 'Failure reason',
@@ -180,143 +317,34 @@ export function IngestionPage() {
     },
   ];
 
-  if (job)
-    return (
-      <div className="page-stack">
-        <Card
-          title={
-            active
-              ? 'Ingestion in progress'
-              : job.status === 'COMPLETED'
-                ? 'Ingestion completed'
-                : 'Ingestion run'
-          }
-          subtitle={`Run #${job.id.slice(0, 8)} · ${snapshot.currentMovie ?? job.payload?.fileName ?? 'Movie manifest'}`}
-          actions={<StatusBadge value={job.status} />}
-        >
-          <div className="run-summary">
-            {[
-              ['Total', snapshot.total],
-              ['Completed', snapshot.completed],
-              ['Imported', snapshot.imported],
-              ['Failed', snapshot.failed],
-              ['Remaining', formatDuration(snapshot.estimatedRemainingMs)],
-            ].map(([label, value]) => (
-              <div key={label}>
-                <span>{label}</span>
-                <strong>{value}</strong>
-              </div>
-            ))}
-          </div>
-          <div className="progress-row">
-            <progress max={100} value={percent} />
-            <span>{percent}%</span>
-          </div>
-          <div className="button-row">
-            {job.status === 'ACTIVE' && (
-              <Button
-                icon={<Pause />}
-                onClick={() =>
-                  void api.pauseJob(job.id).then(refresh).catch((reason: Error) =>
-                    setError(reason.message),
-                  )
-                }
-              >
-                Pause
-              </Button>
-            )}
-            {job.status === 'PAUSED' && (
-              <Button
-                icon={<Play />}
-                onClick={() =>
-                  void api.resumeJob(job.id).then(refresh).catch((reason: Error) =>
-                    setError(reason.message),
-                  )
-                }
-              >
-                Resume
-              </Button>
-            )}
-            {job.status === 'FAILED' && (
-              <Button
-                icon={<RotateCcw />}
-                onClick={() =>
-                  void api.retry(job.id).then(refresh).catch((reason: Error) =>
-                    setError(reason.message),
-                  )
-                }
-              >
-                Retry
-              </Button>
-            )}
-            <Button
-              icon={<Download />}
-              onClick={() =>
-                void api.downloadLogs(job.id).catch((reason: Error) =>
-                  setError(reason.message),
-                )
-              }
-            >
-              Download logs
-            </Button>
-            {!active && (
-              <Button
-                variant="primary"
-                icon={<UploadCloud />}
-                onClick={() => {
-                  setJob(undefined);
-                  setFile(undefined);
-                  setPreview([]);
-                  setLogs([]);
-                }}
-              >
-                New ingestion
-              </Button>
-            )}
-          </div>
-        </Card>
-        <div className="split-grid">
-          <Card
-            title="Per-movie status"
-            subtitle={`${snapshot.movies.length} processed records`}
-          >
-            <DataTable
-              rows={snapshot.movies}
-              columns={movieColumns}
-              rowKey={(row) => `${row.index}-${row.movie}`}
-              pageSize={20}
-            />
-          </Card>
-          <Card title="Live worker logs" actions={<Terminal />}>
-            <div className="terminal" ref={logRef}>
-              {logs.length ? (
-                logs.map((line, index) => <code key={`${index}-${line}`}>{line}</code>)
-              ) : (
-                <span>Waiting for worker output…</span>
-              )}
-            </div>
-          </Card>
-        </div>
-        {error && (
-          <div className="alert alert--danger">
-            <TriangleAlert />
-            {error}
-          </div>
-        )}
-      </div>
-    );
+  const hasActiveJob = jobs.some((job) => activeStatuses.has(job.status));
 
   return (
     <div className="page-stack">
-      <div className="split-grid split-grid--form">
-        <Card
-          title="Upload movie manifest"
-          subtitle="CSV · UTF-8 · title and year required"
+      <div className="section-heading">
+        <div>
+          <span className="overline">KNOWLEDGE OPERATIONS</span>
+          <h2>ETL job management</h2>
+        </div>
+        <Button
+          icon={<RefreshCw />}
+          loading={busyAction === 'refresh'}
+          onClick={() => {
+            setBusyAction('refresh');
+            void refresh().finally(() => setBusyAction(''));
+          }}
         >
+          Refresh
+        </Button>
+      </div>
+
+      <div className="split-grid split-grid--form">
+        <Card title="Start ingestion" subtitle="CSV · UTF-8 · title and year required">
           <label className="dropzone">
             <input
               type="file"
               accept=".csv,text/csv"
+              disabled={hasActiveJob}
               onChange={(event) => void choose(event.target.files?.[0])}
             />
             <span>
@@ -324,61 +352,54 @@ export function IngestionPage() {
             </span>
             <b>{file?.name ?? 'Drop a CSV here or browse'}</b>
             <p>
-              {file
-                ? `${(file.size / 1024).toFixed(1)} KB · ${preview.length} validated rows`
-                : `Maximum ${MAX_CSV_BYTES / 1024 / 1024} MB`}
+              {hasActiveJob
+                ? 'Finish or cancel the active ingestion before starting another.'
+                : file
+                  ? `${(file.size / 1024).toFixed(1)} KB · ${preview.length} validated rows`
+                  : `Maximum ${MAX_CSV_BYTES / 1024 / 1024} MB`}
             </p>
           </label>
-          {file && (
+          <div className="button-row">
+            {file && (
+              <Button
+                variant="ghost"
+                icon={<X />}
+                onClick={() => {
+                  setFile(undefined);
+                  setPreview([]);
+                }}
+              >
+                Remove file
+              </Button>
+            )}
             <Button
-              variant="ghost"
-              icon={<X />}
-              onClick={() => {
-                setFile(undefined);
-                setPreview([]);
-              }}
+              variant="primary"
+              disabled={!preview.length || hasActiveJob}
+              icon={<UploadCloud />}
+              onClick={() => setConfirmation({ kind: 'start' })}
             >
-              Remove file
+              Ingest {preview.length || ''} movies
             </Button>
-          )}
-          {error && (
-            <div className="alert alert--danger whitespace-pre-wrap">
-              <TriangleAlert />
-              {error}
-            </div>
-          )}
-          <Button
-            variant="primary"
-            loading={loading}
-            disabled={!preview.length}
-            icon={<UploadCloud />}
-            onClick={() => setConfirm(true)}
-          >
-            Ingest {preview.length || ''} movies
-          </Button>
-        </Card>
-        <Card title="Manifest format" subtitle="One movie per row">
-          <div className="code-sample">
-            <code>title,year,imdb_id</code>
-            <code>Alien,1979,tt0078748</code>
-            <code>Arrival,2016,tt2543164</code>
           </div>
+        </Card>
+        <Card title="Safe controls" subtitle="Cooperative worker lifecycle">
           <ul className="check-list">
             <li>
               <Check />
-              UTF-8 encoded CSV
+              Progress and logs persist in PostgreSQL
             </li>
             <li>
               <Check />
-              Valid title and four-digit year
+              Pause and cancel take effect after the current document
             </li>
             <li>
               <Check />
-              IMDb ID is optional
+              Indexed knowledge survives cancellation and history deletion
             </li>
           </ul>
         </Card>
       </div>
+
       {preview.length > 0 && (
         <Card
           title="Validated preview"
@@ -391,19 +412,191 @@ export function IngestionPage() {
           />
         </Card>
       )}
-      {!preview.length && (
-        <EmptyState
-          title="Ready for your first manifest"
-          description="Choose a CSV to validate it before ingestion."
-        />
+
+      <Card
+        title="Ingestion jobs"
+        subtitle="Live progress and complete execution history"
+      >
+        {initialLoading ? (
+          <div className="etl-loading" role="status">
+            Loading ingestion jobs…
+          </div>
+        ) : (
+          <DataTable
+            rows={jobs}
+            columns={jobColumns}
+            rowKey={(job) => job.id}
+            searchable={(job) =>
+              `${job.id} ${job.status} ${job.payload?.fileName ?? ''} ${job.currentDocument ?? ''}`
+            }
+            pageSize={15}
+            emptyText="No ingestion jobs have been created."
+          />
+        )}
+      </Card>
+
+      {detail ? (
+        <>
+          <Card
+            title={`Job #${detail.id.slice(0, 8)}`}
+            subtitle={
+              detail.currentDocument ?? detail.payload?.fileName ?? 'Movie manifest'
+            }
+            actions={<StatusBadge value={detail.status} />}
+          >
+            <div className="run-summary">
+              {[
+                ['Processed', `${detail.processedDocuments} / ${detail.totalDocuments}`],
+                ['Failed', detail.failedDocuments],
+                ['Stage', detail.currentStage ?? '—'],
+                ['Elapsed', formatDuration(detail.elapsedTimeMs)],
+                ['ETA', formatDuration(detail.etaMs)],
+              ].map(([label, value]) => (
+                <div key={label}>
+                  <span>{label}</span>
+                  <strong>{value}</strong>
+                </div>
+              ))}
+            </div>
+            <div className="progress-row">
+              <progress max={100} value={detail.percentage} />
+              <span>{Math.round(detail.percentage)}%</span>
+            </div>
+            <div className="button-row">
+              {detail.status === 'RUNNING' && (
+                <Button
+                  icon={<Pause />}
+                  loading={busyAction === `pause-${detail.id}`}
+                  onClick={() =>
+                    void runAction(`pause-${detail.id}`, () =>
+                      api.pauseIngestion(detail.id),
+                    )
+                  }
+                >
+                  Pause
+                </Button>
+              )}
+              {detail.status === 'PAUSED' && !detail.cancelRequested && (
+                <Button
+                  icon={<Play />}
+                  loading={busyAction === `resume-${detail.id}`}
+                  onClick={() =>
+                    void runAction(`resume-${detail.id}`, () =>
+                      api.resumeIngestion(detail.id),
+                    )
+                  }
+                >
+                  Resume
+                </Button>
+              )}
+              {activeStatuses.has(detail.status) && (
+                <Button
+                  variant="danger"
+                  icon={<X />}
+                  disabled={detail.cancelRequested}
+                  onClick={() => setConfirmation({ kind: 'cancel', job: detail })}
+                >
+                  {detail.cancelRequested ? 'Cancellation requested' : 'Cancel'}
+                </Button>
+              )}
+              <Button
+                icon={<Download />}
+                onClick={() =>
+                  void api
+                    .downloadLogs(detail.id)
+                    .catch((reason: Error) => setError(reason.message))
+                }
+              >
+                Download logs
+              </Button>
+              {terminalStatuses.has(detail.status) && (
+                <Button
+                  variant="danger"
+                  icon={<Trash2 />}
+                  onClick={() => setConfirmation({ kind: 'delete', job: detail })}
+                >
+                  Delete job
+                </Button>
+              )}
+            </div>
+            {detail.error && (
+              <div className="alert alert--danger">
+                <TriangleAlert />
+                {detail.error}
+              </div>
+            )}
+          </Card>
+
+          <div className="split-grid">
+            <Card
+              title="Per-movie status"
+              subtitle={`${snapshot?.movies?.length ?? 0} observed records`}
+            >
+              {snapshot?.movies?.length ? (
+                <DataTable
+                  rows={snapshot.movies}
+                  columns={movieColumns}
+                  rowKey={(row) => `${row.index}-${row.movie}`}
+                  pageSize={20}
+                />
+              ) : (
+                <EmptyState description="Document results will appear when processing begins." />
+              )}
+            </Card>
+            <Card title="Structured job logs" actions={<Terminal />}>
+              <div className="terminal" ref={logRef} role="log" aria-live="polite">
+                {detail.logs?.length ? (
+                  detail.logs.map((entry) => (
+                    <code
+                      key={entry.id}
+                      className={`terminal__line terminal__line--${entry.level.toLowerCase()}`}
+                    >
+                      {logLabel(entry)}
+                    </code>
+                  ))
+                ) : (
+                  <span>Waiting for worker output…</span>
+                )}
+              </div>
+            </Card>
+          </div>
+        </>
+      ) : (
+        !initialLoading && (
+          <EmptyState description="Select an ingestion job to inspect its progress and logs." />
+        )
       )}
+
+      {error && (
+        <div className="alert alert--danger" role="alert">
+          <TriangleAlert />
+          {error}
+        </div>
+      )}
+
       <ConfirmDialog
-        open={confirm}
+        open={confirmation?.kind === 'start'}
         title="Start Wikipedia ingestion?"
         description={`${preview.length} movies will be queued for processing.`}
-        busy={loading}
-        onCancel={() => setConfirm(false)}
-        onConfirm={() => void submit()}
+        busy={busyAction === 'start'}
+        onCancel={() => setConfirmation(undefined)}
+        onConfirm={() => void start()}
+      />
+      <ConfirmDialog
+        open={confirmation?.kind === 'cancel'}
+        title="Cancel ingestion?"
+        description="This will stop the ingestion after the current document finishes processing. Already indexed knowledge will remain."
+        busy={busyAction.startsWith('cancel-')}
+        onCancel={() => setConfirmation(undefined)}
+        onConfirm={() => void confirmDestructiveAction()}
+      />
+      <ConfirmDialog
+        open={confirmation?.kind === 'delete'}
+        title="Delete ingestion job?"
+        description="This removes the ingestion job history and logs only. Existing indexed knowledge will NOT be deleted."
+        busy={busyAction.startsWith('delete-')}
+        onCancel={() => setConfirmation(undefined)}
+        onConfirm={() => void confirmDestructiveAction()}
       />
     </div>
   );

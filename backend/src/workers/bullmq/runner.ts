@@ -10,34 +10,21 @@ import { EtlService } from '@/services/embeddings';
 import type { IngestionEvent } from '@/services/wikipedia';
 import { LlmChatService } from '@/services/chat';
 import { queues } from '@/queues';
+import {
+  IngestionJobService,
+  KnowledgeBaseArchiveService,
+  KnowledgeBaseTransferService,
+} from '@/services/admin';
+
+class WorkerShutdownInterruption extends Error {}
 
 await LocalEmbeddingService.validateConfiguration();
 await connectDatabase();
 await redis.ping();
 const workers: Worker[] = [];
-const controlKey = (id: string) => `job-control:${id}`;
-
-const isPaused = (id?: string) =>
-  id
-    ? redis.get(controlKey(id)).then((value) => value === 'paused')
-    : Promise.resolve(false);
-
-const waitWhilePaused = async (id: string, job: BullJob, processed?: number) => {
-  if (!(await isPaused(id))) return;
-  await prisma.job.updateMany({
-    where: { id, status: { in: ['WAITING', 'ACTIVE'] } },
-    data: { status: 'PAUSED' },
-  });
-  await job.log(
-    `${new Date().toISOString()}  Import paused${processed === undefined ? '' : ` at document ${processed.toLocaleString()}`}`,
-  );
-  while (await isPaused(id)) await new Promise((resolve) => setTimeout(resolve, 1000));
-  await prisma.job.updateMany({
-    where: { id, status: 'PAUSED' },
-    data: { status: 'ACTIVE' },
-  });
-  await job.log(`${new Date().toISOString()}  Import resumed`);
-};
+let shuttingDown = false;
+const isPaused = (id: string) =>
+  redis.get(`job-control:${id}`).then((value) => value === 'paused');
 
 const work = (
   queue: string,
@@ -122,11 +109,18 @@ work(QUEUES.embeddings, async ({ texts }) =>
 );
 work(
   QUEUES.knowledgeEtl,
-  async ({ type, input, dbJobId }, job) => {
+  async ({ type, input, ingestionJobId, dbJobId }, job) => {
     let lastLoggedPercent = -1;
-    const linkedJobId = typeof dbJobId === 'string' ? dbJobId : undefined;
+    const linkedJobId =
+      typeof ingestionJobId === 'string'
+        ? ingestionJobId
+        : typeof dbJobId === 'string'
+          ? dbJobId
+          : undefined;
     const startedAt = Date.now();
     const movies = new Map<number, IngestionEvent>();
+    let currentStage: string | undefined;
+    let currentDocument: string | undefined;
     let snapshot: Record<string, unknown> = {
       total: 0,
       completed: 0,
@@ -138,72 +132,140 @@ work(
       movies: [],
       startedAt: new Date(startedAt).toISOString(),
     };
-    if (linkedJobId) await waitWhilePaused(linkedJobId, job);
+    if (!linkedJobId)
+      throw new BadRequestException('ETL job is missing its ingestion record');
+    await IngestionJobService.markRunning(linkedJobId);
 
-    await EtlService.ingest(
-      String(type),
-      input,
-      async (processed, total) => {
-        const progress = (processed / total) * 100;
-        if (processed === 1 || processed % 250 === 0 || processed === total) {
+    const checkpoint = async () => {
+      while (true) {
+        const state = await IngestionJobService.runtimeState(linkedJobId);
+        if (state.cancelRequested) return 'cancel' as const;
+        if (shuttingDown) return 'shutdown' as const;
+        if (!state.paused) return 'continue' as const;
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+      }
+    };
+
+    try {
+      const run = await EtlService.ingest(
+        String(type),
+        input,
+        async (processed, total) => {
+          const progress = total ? (processed / total) * 100 : 0;
           await job.updateProgress(Number(progress.toFixed(2)));
-          if (linkedJobId) await waitWhilePaused(linkedJobId, job, processed);
-        }
-        const wholePercent = Math.floor(progress);
-        if (wholePercent <= lastLoggedPercent && processed !== total) return;
-        lastLoggedPercent = wholePercent;
-        await job.log(
-          `${new Date().toISOString()}  Indexed ${processed.toLocaleString()} / ${total.toLocaleString()} documents (${progress.toFixed(1)}%)`,
-        );
-      },
-      async (message) => {
-        await job.log(`${new Date().toISOString()}  ${message}`);
-      },
-      async (event) => {
-        movies.set(event.index, event);
-        const values = [...movies.values()].sort((a, b) => a.index - b.index);
-        const imported = values.filter((item) => item.stage === 'completed').length;
-        const failed = values.filter((item) => item.stage === 'failed').length;
-        const skipped = values.filter((item) => item.stage === 'skipped').length;
-        const processed = imported + failed + skipped;
-        const elapsedMs = Date.now() - startedAt;
-        snapshot = {
-          total: event.total,
-          completed: processed,
-          imported,
-          failed,
-          skipped,
-          currentMovie: ['completed', 'failed', 'skipped'].includes(event.stage)
-            ? null
-            : `${event.movie} (${event.year})`,
-          currentStage: event.stage,
-          totalChunks: values.reduce(
-            (sum, item) => sum + (item.stage === 'completed' ? (item.chunks ?? 0) : 0),
-            0,
-          ),
-          totalEmbeddings: values.reduce(
-            (sum, item) => sum + (item.stage === 'completed' ? (item.chunks ?? 0) : 0),
-            0,
-          ),
-          elapsedMs,
-          estimatedRemainingMs: processed
-            ? Math.max(0, Math.round((elapsedMs / processed) * (event.total - processed)))
-            : null,
-          movies: values,
-          startedAt: new Date(startedAt).toISOString(),
-        };
-        if (linkedJobId)
-          await prisma.job.update({
-            where: { id: linkedJobId },
-            data: { result: snapshot as never },
+          const wholePercent = Math.floor(progress);
+          if (wholePercent <= lastLoggedPercent && processed !== total) return;
+          lastLoggedPercent = wholePercent;
+          const message = `Indexed ${processed.toLocaleString()} / ${total.toLocaleString()} documents (${progress.toFixed(1)}%)`;
+          await job.log(`${new Date().toISOString()}  ${message}`);
+          await IngestionJobService.appendLog(linkedJobId, message, {
+            ...(currentStage ? { stage: currentStage } : {}),
+            ...(currentDocument ? { document: currentDocument } : {}),
           });
-      },
-    );
+        },
+        async (message) => {
+          await job.log(`${new Date().toISOString()}  ${message}`);
+          await IngestionJobService.appendLog(linkedJobId, message, {
+            level: message.startsWith('Failed') ? 'ERROR' : 'INFO',
+            ...(currentStage ? { stage: currentStage } : {}),
+            ...(currentDocument ? { document: currentDocument } : {}),
+          });
+        },
+        async (event) => {
+          currentStage = event.stage;
+          currentDocument = `${event.movie} (${event.year})`;
+          movies.set(event.index, event);
+          const values = [...movies.values()].sort((a, b) => a.index - b.index);
+          const imported = values.filter((item) => item.stage === 'completed').length;
+          const failed = values.filter((item) => item.stage === 'failed').length;
+          const skipped = values.filter((item) => item.stage === 'skipped').length;
+          const processed = imported + failed + skipped;
+          const elapsedMs = Date.now() - startedAt;
+          snapshot = {
+            total: event.total,
+            completed: processed,
+            imported,
+            failed,
+            skipped,
+            currentMovie: currentDocument,
+            currentStage: event.stage,
+            totalChunks: values.reduce(
+              (sum, item) => sum + (item.stage === 'completed' ? (item.chunks ?? 0) : 0),
+              0,
+            ),
+            totalEmbeddings: values.reduce(
+              (sum, item) => sum + (item.stage === 'completed' ? (item.chunks ?? 0) : 0),
+              0,
+            ),
+            elapsedMs,
+            estimatedRemainingMs: processed
+              ? Math.max(
+                  0,
+                  Math.round((elapsedMs / processed) * (event.total - processed)),
+                )
+              : null,
+            movies: values,
+            startedAt: new Date(startedAt).toISOString(),
+          };
+          await prisma.ingestionJob.update({
+            where: { id: linkedJobId },
+            data: {
+              totalDocuments: event.total,
+              processedDocuments: processed,
+              failedDocuments: failed,
+              skippedDocuments: skipped,
+              currentDocument,
+              currentStage: event.stage,
+              result: snapshot as never,
+            },
+          });
+        },
+        checkpoint,
+      );
 
-    return { ...snapshot, elapsedMs: Date.now() - startedAt };
+      const result = { ...snapshot, elapsedMs: Date.now() - startedAt };
+      if (run.interrupted) {
+        await IngestionJobService.markInterrupted(linkedJobId);
+        throw new WorkerShutdownInterruption(
+          'Worker shutdown interrupted ingestion at a document boundary',
+        );
+      }
+
+      if (run.cancelled) {
+        await IngestionJobService.markCancelled(linkedJobId);
+
+        return { ...result, cancelled: true };
+      }
+
+      if (!(await IngestionJobService.markCompleted(linkedJobId, result))) {
+        await IngestionJobService.markCancelled(linkedJobId);
+
+        return { ...result, cancelled: true };
+      }
+
+      return result;
+    } catch (error) {
+      if (error instanceof WorkerShutdownInterruption) throw error;
+      await IngestionJobService.markFailed(linkedJobId, error);
+      throw error;
+    }
   },
   false,
   env.ETL_WORKER_CONCURRENCY,
+);
+work(
+  QUEUES.knowledgeTransfer,
+  async ({ transferJobId }) => {
+    if (typeof transferJobId !== 'string')
+      throw new BadRequestException('Knowledge-base transfer job ID is required');
+    const record = await KnowledgeBaseTransferService.runtimeRecord(transferJobId);
+    if (record.type === 'EXPORT') await KnowledgeBaseArchiveService.export(transferJobId);
+    else await KnowledgeBaseArchiveService.import(transferJobId);
+
+    return { transferJobId };
+  },
+  false,
+  1,
 );
 work(QUEUES.cleanup, async () => {
   const now = new Date();
@@ -241,7 +303,6 @@ work(QUEUES.summary, async ({ conversationId }) => {
 
   return { summary };
 });
-let shuttingDown = false;
 const shutdown = async (signal: string) => {
   if (shuttingDown) return;
   shuttingDown = true;

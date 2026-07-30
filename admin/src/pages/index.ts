@@ -3,6 +3,7 @@ export * from './ChatPage';
 export * from './DocumentsPage';
 export * from './HistoryPage';
 export * from './IngestionPage';
+export * from './KnowledgeBaseMigrationPage';
 export * from './LoginPage';
 export * from './MoviesPage';
 export * from './OverviewPage';

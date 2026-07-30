@@ -69,6 +69,13 @@ export const environmentSchema = z
     MEDIAWIKI_CACHE_TTL_SECONDS: z.coerce.number().int().min(60),
     ETL_LIVE_SYNC_LANGUAGE: z.string().min(2).default('en-US'),
     ETL_WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(8).default(1),
+    KB_TRANSFER_STORAGE_PATH: z.string().min(1).default('./storage/kb-transfers'),
+    KB_TRANSFER_MAX_BYTES: z.coerce
+      .number()
+      .int()
+      .min(1_048_576)
+      .max(10_737_418_240)
+      .default(2_147_483_648),
     LOG_LEVEL: z.string().default('info'),
     LOG_PRETTY: z
       .enum(['true', 'false'])

@@ -24,7 +24,8 @@ Local `pnpm dev` uses `docker-compose.dev.yml` automatically to publish the
 database services on loopback for host-based development. The VPS commands in
 this guide use only `docker-compose.yml`, so those ports remain unpublished.
 
-PostgreSQL and Redis use named Docker volumes. The API applies pending Prisma
+PostgreSQL, Redis, and knowledge-base transfer archives use named Docker
+volumes. The API applies pending Prisma
 migrations and creates the configured default admin, if absent, before it
 starts. Existing admin accounts are never overwritten. Intent, emotion, and
 retrieval embedding models are downloaded during the image build and loaded
@@ -190,9 +191,13 @@ The named volumes are:
 
 - `moviechat_postgres_data`
 - `moviechat_redis_data`
+- `moviechat_kb_transfers`
 
 Back up PostgreSQL regularly. Redis persistence is enabled with append-only
 files, but Redis is not a replacement for the PostgreSQL backup.
+The transfer volume stores generated and uploaded knowledge-base archives
+shared by the API and worker. The admin **KB migration** page can create a
+portable knowledge-only backup for another MovieChat installation.
 
 ## Troubleshooting
 

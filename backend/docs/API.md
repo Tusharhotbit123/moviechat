@@ -69,20 +69,34 @@ completion, and error events.
 
 All `/api/v1/admin/*` routes require `ADMIN` or `SUPER_ADMIN`.
 
-| Method and path                            | Purpose                     |
-| ------------------------------------------ | --------------------------- |
-| `GET /api/v1/admin/overview`               | Dashboard summary           |
-| `GET /api/v1/admin/jobs`                   | List jobs                   |
-| `POST /api/v1/admin/jobs`                  | Queue a job                 |
-| `POST /api/v1/admin/jobs/:id/retry`        | Retry a job                 |
-| `POST /api/v1/admin/jobs/:id/pause`        | Pause a job                 |
-| `POST /api/v1/admin/jobs/:id/resume`       | Resume a job                |
-| `DELETE /api/v1/admin/jobs/:id`            | Delete a job                |
-| `GET /api/v1/admin/jobs/:id/logs`          | View job logs               |
-| `GET /api/v1/admin/jobs/:id/logs/download` | Download job logs           |
-| `GET /api/v1/admin/documents`              | List knowledge documents    |
-| `GET /api/v1/admin/etl/history`            | Ingestion history           |
-| `GET /api/v1/admin/etl/cache-status`       | Ingestion cache status      |
-| `POST /api/v1/admin/etl/import`            | Upload a CSV movie manifest |
+| Method and path                            | Purpose                               |
+| ------------------------------------------ | ------------------------------------- |
+| `GET /api/v1/admin/overview`               | Dashboard summary                     |
+| `GET /api/v1/admin/jobs`                   | List generic background jobs          |
+| `POST /api/v1/admin/jobs`                  | Queue a generic background job        |
+| `GET /api/v1/admin/documents`              | List knowledge documents              |
+| `GET /api/v1/admin/etl/jobs`               | List persistent ingestion jobs        |
+| `GET /api/v1/admin/etl/jobs/:id`           | Job progress, result, and recent logs |
+| `POST /api/v1/admin/etl/jobs/start`        | Upload a CSV and start ingestion      |
+| `POST /api/v1/admin/etl/jobs/:id/pause`    | Pause after the current document      |
+| `POST /api/v1/admin/etl/jobs/:id/resume`   | Resume a paused ingestion             |
+| `POST /api/v1/admin/etl/jobs/:id/cancel`   | Cancel after the current document     |
+| `DELETE /api/v1/admin/etl/jobs/:id`        | Delete terminal job history and logs  |
+| `GET /api/v1/admin/jobs/:id/logs/download` | Download ingestion logs               |
+| `GET /api/v1/admin/etl/cache-status`       | Ingestion cache status                |
+| `GET /api/v1/admin/knowledge-base/transfers` | List export and import jobs         |
+| `GET /api/v1/admin/knowledge-base/transfers/:id` | Transfer progress and status   |
+| `POST /api/v1/admin/knowledge-base/export` | Create a knowledge-only archive      |
+| `POST /api/v1/admin/knowledge-base/import` | Import an archive in merge or replace mode |
+| `GET /api/v1/admin/knowledge-base/exports/:id/download` | Download a completed export |
+
+The older `/admin/etl/import`, `/admin/etl/history`, and generic ETL control
+routes remain compatibility aliases. New admin clients should use
+`/admin/etl/jobs`.
+
+Knowledge-base imports use `multipart/form-data` with a `file` field containing
+a `.dump` or `.backup` archive and a `mode` field set to `MERGE` or `REPLACE`.
+Exports and imports run on the worker; poll the transfer endpoint for progress.
+See [Knowledge-base migration](KNOWLEDGE_BASE_MIGRATION.md).
 
 See [Chat pipeline](CHAT_PIPELINE.md) for development-only debug routes.

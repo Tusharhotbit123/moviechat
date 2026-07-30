@@ -2,12 +2,8 @@ import { Router } from 'express';
 import multer from 'multer';
 import { isAcceptedCsvFile, MAX_CSV_BYTES } from '@moviechat/csv-manifest';
 import { AdminController } from '@/controllers/admin';
-import {
-  adminPaginationSchema,
-  enqueueJobSchema,
-  jobIdSchema,
-} from '@/dto/admin';
-import { validate } from '@/middleware';
+import { adminPaginationSchema, enqueueJobSchema, jobIdSchema } from '@/dto/admin';
+import { knowledgeBaseUpload, validate } from '@/middleware';
 import { authenticate, authorize } from '@/middleware/auth';
 import { asyncHandler } from '@/utils';
 import { BadRequestException } from '@/exceptions';
@@ -41,6 +37,64 @@ export const adminRoutes = (): Router => {
   router.get(
     '/etl/history',
     asyncHandler((req, res) => AdminController.ingestionHistory(req, res)),
+  );
+  router.get(
+    '/etl/jobs',
+    validate({ query: adminPaginationSchema }),
+    asyncHandler((req, res) => AdminController.ingestionJobs(req, res)),
+  );
+  router.post(
+    '/etl/jobs/start',
+    upload.single('file'),
+    asyncHandler((req, res) => AdminController.importCsv(req, res)),
+  );
+  router.get(
+    '/etl/jobs/:id',
+    validate({ params: jobIdSchema }),
+    asyncHandler((req, res) => AdminController.ingestionJob(req, res)),
+  );
+  router.post(
+    '/etl/jobs/:id/pause',
+    validate({ params: jobIdSchema }),
+    asyncHandler((req, res) => AdminController.pauseJob(req, res)),
+  );
+  router.post(
+    '/etl/jobs/:id/resume',
+    validate({ params: jobIdSchema }),
+    asyncHandler((req, res) => AdminController.resumeJob(req, res)),
+  );
+  router.post(
+    '/etl/jobs/:id/cancel',
+    validate({ params: jobIdSchema }),
+    asyncHandler((req, res) => AdminController.cancelIngestionJob(req, res)),
+  );
+  router.delete(
+    '/etl/jobs/:id',
+    validate({ params: jobIdSchema }),
+    asyncHandler((req, res) => AdminController.deleteIngestionJob(req, res)),
+  );
+  router.get(
+    '/knowledge-base/transfers',
+    asyncHandler((req, res) => AdminController.knowledgeBaseTransfers(req, res)),
+  );
+  router.post(
+    '/knowledge-base/export',
+    asyncHandler((req, res) => AdminController.exportKnowledgeBase(req, res)),
+  );
+  router.post(
+    '/knowledge-base/import',
+    knowledgeBaseUpload.single('file'),
+    asyncHandler((req, res) => AdminController.importKnowledgeBase(req, res)),
+  );
+  router.get(
+    '/knowledge-base/exports/:id/download',
+    validate({ params: jobIdSchema }),
+    asyncHandler((req, res) => AdminController.downloadKnowledgeBaseExport(req, res)),
+  );
+  router.get(
+    '/knowledge-base/transfers/:id',
+    validate({ params: jobIdSchema }),
+    asyncHandler((req, res) => AdminController.knowledgeBaseTransfer(req, res)),
   );
   router.get(
     '/etl/cache-status',

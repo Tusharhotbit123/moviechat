@@ -16,6 +16,7 @@
 **/*.tsbuildinfo
 
 backend/models
+backend/storage
 backend/postman
 admin
 frontend

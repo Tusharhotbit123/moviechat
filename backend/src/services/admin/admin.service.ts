@@ -1,23 +1,15 @@
-import { prisma, redis } from '@/config';
+import { prisma } from '@/config';
 import type {
   CsvMappingDto,
   EnqueueJobDto,
   LiveSyncDto,
   SchedulerDto,
 } from '@/dto/admin';
-import {
-  decodeUtf8Csv,
-  ManifestValidationError,
-} from '@moviechat/csv-manifest';
 import { BadRequestException, NotFoundException } from '@/exceptions';
 import { queues } from '@/queues';
-import { CsvIngestionService } from '@/services/wikipedia';
+import { IngestionJobService } from './ingestion-job.service.js';
 
 export class AdminService {
-  private static controlKey(id: string) {
-    return `job-control:${id}`;
-  }
-
   private static queueFor(name: string) {
     return Object.values(queues).find((candidate) => candidate.name === name);
   }
@@ -29,15 +21,20 @@ export class AdminService {
   }
 
   static async overview() {
-    const [documents, chunks, jobs, failed, recent] = await Promise.all([
+    const [documents, chunks, failed, ingestions] = await Promise.all([
       prisma.knowledgeDocument.count(),
       prisma.knowledgeChunk.count(),
-      prisma.job.count(),
-      prisma.job.count({ where: { status: 'FAILED' } }),
-      prisma.job.findMany({ orderBy: { createdAt: 'desc' }, take: 6 }),
+      prisma.ingestionJob.count({ where: { status: 'FAILED' } }),
+      IngestionJobService.list(1, 6),
     ]);
 
-    return { documents, chunks, jobs, failed, recent };
+    return {
+      documents,
+      chunks,
+      jobs: ingestions.total,
+      failed,
+      recent: ingestions.items,
+    };
   }
 
   static async jobs(page: number, limit: number) {
@@ -67,65 +64,19 @@ export class AdminService {
     return { items, total };
   }
 
-  static async importCsv(file: Express.Multer.File, mapping: CsvMappingDto) {
-    let csv: string;
-    try {
-      csv = decodeUtf8Csv(file.buffer);
-    } catch (error) {
-      if (error instanceof ManifestValidationError)
-        throw new BadRequestException(error.message, {
-          diagnostics: error.diagnostics,
-        });
-      throw error;
-    }
-    const movies = CsvIngestionService.parse(csv, mapping);
-    const active = await prisma.job.findFirst({
-      where: { queue: 'knowledge-etl', status: { in: ['WAITING', 'ACTIVE', 'PAUSED', 'DELAYED'] } },
-      orderBy: { createdAt: 'desc' },
-    });
-    if (active)
-      throw new BadRequestException(`Ingestion job ${active.id} is already ${active.status.toLowerCase()}`);
-    const record = await prisma.job.create({
-      data: {
-        queue: 'knowledge-etl',
-        name: 'csv-import',
-        payload: { fileName: file.originalname, size: file.size, totalMovies: movies.length },
-        result: { total: movies.length, completed: 0, imported: 0, failed: 0, skipped: 0, currentStage: 'queued', movies: [] },
-      },
-    });
-
-    try {
-      const queued = await queues.knowledgeEtl.add('csv-import', {
-        dbJobId: record.id,
-        type: 'csv',
-        input: {
-          csv,
-          fileName: file.originalname,
-          mapping,
-        },
-      });
-      if (!queued.id) throw new Error('BullMQ did not return a job ID');
-      await prisma.job.update({
-        where: { id: record.id },
-        data: { bullJobId: queued.id },
-      });
-
-      return { ...record, bullJobId: queued.id };
-    } catch (error) {
-      await prisma.job.update({
-        where: { id: record.id },
-        data: {
-          status: 'FAILED',
-          error: error instanceof Error ? error.message : 'Queue unavailable',
-        },
-      });
-      throw error;
-    }
+  static importCsv(
+    file: Express.Multer.File,
+    mapping: CsvMappingDto,
+    createdById: string,
+  ) {
+    return IngestionJobService.start(file, mapping, createdById);
   }
 
   static async liveSync(input: LiveSyncDto) {
     void input;
-    throw new BadRequestException('Live external-source synchronization is disabled; import a movie CSV instead');
+    throw new BadRequestException(
+      'Live external-source synchronization is disabled; import a movie CSV instead',
+    );
   }
 
   static async schedulers() {
@@ -160,6 +111,24 @@ export class AdminService {
   }
 
   static async jobLogs(id: string) {
+    const ingestion = await prisma.ingestionJob.findUnique({
+      where: { id },
+      select: { id: true },
+    });
+    if (ingestion) {
+      const detail = await IngestionJobService.get(id);
+
+      return {
+        logs:
+          detail.logs?.map(
+            (entry) =>
+              `${entry.createdAt.toISOString()}  [${entry.level}] ${entry.message}`,
+          ) ?? [],
+        count: detail.logs?.length ?? 0,
+        historyCount: 0,
+        progress: detail.percentage,
+      };
+    }
     const record = await prisma.job.findUnique({ where: { id } });
     if (!record) throw new NotFoundException('Job not found');
     if (!record.bullJobId) return { logs: [], count: 0, progress: 0 };
@@ -183,11 +152,7 @@ export class AdminService {
   }
 
   static async ingestionHistory() {
-    return prisma.job.findMany({
-      where: { queue: 'knowledge-etl' },
-      orderBy: { createdAt: 'desc' },
-      take: 100,
-    });
+    return (await IngestionJobService.list(1, 100)).items;
   }
 
   static async cacheStatus() {
@@ -200,17 +165,17 @@ export class AdminService {
         take: 50,
         select: { id: true, title: true, metadata: true, updatedAt: true },
       }),
-      prisma.job.findFirst({
-        where: { queue: 'knowledge-etl', status: 'COMPLETED' },
-        orderBy: { completedAt: 'desc' },
-        select: { completedAt: true },
+      prisma.ingestionJob.findFirst({
+        where: { status: 'COMPLETED' },
+        orderBy: { finishedAt: 'desc' },
+        select: { finishedAt: true },
       }),
     ]);
 
     return {
       articles,
       cachedPages,
-      lastIngestionAt: lastIngestion?.completedAt ?? null,
+      lastIngestionAt: lastIngestion?.finishedAt ?? null,
       revisions: latest.map((document) => {
         const metadata = document.metadata as Record<string, unknown>;
 
@@ -226,36 +191,19 @@ export class AdminService {
   }
 
   static async pauseJob(id: string) {
-    const record = await prisma.job.findUnique({ where: { id } });
-    if (!record) throw new NotFoundException('Job not found');
-    if (record.queue !== 'knowledge-etl')
-      throw new BadRequestException('Only ETL imports can be paused');
-    if (record.status !== 'ACTIVE')
-      throw new BadRequestException('Only an active job can be paused');
-    await redis.set(AdminService.controlKey(id), 'paused');
-    try {
-      await prisma.job.update({ where: { id }, data: { status: 'PAUSED' } });
-    } catch (error) {
-      await redis.del(AdminService.controlKey(id));
-      throw error;
-    }
-
-    return { id, status: 'PAUSED' as const };
+    return IngestionJobService.pause(id);
   }
 
   static async resumeJob(id: string) {
-    const record = await prisma.job.findUnique({ where: { id } });
-    if (!record) throw new NotFoundException('Job not found');
-    const control = await redis.get(AdminService.controlKey(id));
-    if (record.status !== 'PAUSED' && control !== 'paused')
-      throw new BadRequestException('Only a paused job can be resumed');
-    await redis.del(AdminService.controlKey(id));
-    await prisma.job.update({ where: { id }, data: { status: 'ACTIVE' } });
-
-    return { id, status: 'ACTIVE' as const };
+    return IngestionJobService.resume(id);
   }
 
   static async deleteJob(id: string) {
+    const ingestion = await prisma.ingestionJob.findUnique({
+      where: { id },
+      select: { id: true },
+    });
+    if (ingestion) return IngestionJobService.delete(id);
     const record = await prisma.job.findUnique({ where: { id } });
     if (!record) throw new NotFoundException('Job not found');
     const queue = AdminService.queueFor(record.queue);
@@ -268,7 +216,6 @@ export class AdminService {
         await job.remove();
       }
     }
-    await redis.del(AdminService.controlKey(id));
     await prisma.job.delete({ where: { id } });
 
     return { id, deleted: true };

@@ -19,7 +19,7 @@ The Conversation,1974,
 Upload the file from the admin dashboard or send it as multipart form data to:
 
 ```text
-POST /api/v1/admin/etl/import
+POST /api/v1/admin/etl/jobs/start
 ```
 
 The route requires an `ADMIN` or `SUPER_ADMIN` access token.
@@ -43,6 +43,33 @@ skipped, while failed rows can be retried without duplicating completed data.
 
 Each movie update writes its catalog relationships and knowledge chunks
 atomically. People, genres, and awards are reused rather than duplicated.
+Embedding generation occurs before the short database transaction.
+
+## Job lifecycle
+
+Every import has a persistent `IngestionJob` and structured
+`IngestionJobLog` records. Progress, the current document, stage, failures,
+elapsed time, and ETA are available from:
+
+```text
+GET /api/v1/admin/etl/jobs
+GET /api/v1/admin/etl/jobs/:id
+```
+
+Pause, resume, and cancellation are cooperative. The worker finishes the
+current document, reads the latest database control state, and then pauses or
+stops. It never kills the worker process. Cancelling an import or deleting its
+terminal job history does not delete knowledge that was already indexed.
+
+```text
+POST   /api/v1/admin/etl/jobs/:id/pause
+POST   /api/v1/admin/etl/jobs/:id/resume
+POST   /api/v1/admin/etl/jobs/:id/cancel
+DELETE /api/v1/admin/etl/jobs/:id
+```
+
+If the worker receives a shutdown signal, it finishes the current document,
+returns the job to `PENDING`, and lets BullMQ retry it on an available worker.
 
 ## Requirements
 
