@@ -5,8 +5,10 @@ import type {
   IngestionLogLevel,
   Prisma,
 } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
 import { decodeUtf8Csv, ManifestValidationError } from '@moviechat/csv-manifest';
 import { prisma } from '@/config';
+import { env } from '@/config/env.js';
 import type { CsvMappingDto } from '@/dto/admin';
 import { BadRequestException, ConflictException, NotFoundException } from '@/exceptions';
 import { queues } from '@/queues';
@@ -16,6 +18,21 @@ const ACTIVE_STATUSES: IngestionJobStatus[] = ['PENDING', 'RUNNING', 'PAUSED'];
 const TERMINAL_STATUSES: IngestionJobStatus[] = ['COMPLETED', 'FAILED', 'CANCELLED'];
 
 type JobWithLogs = IngestionJob & { logs?: IngestionJobLog[] };
+type ReconciliationResult = {
+  checked: number;
+  recovered: number;
+  active: number;
+  orphanedBullJobs: number;
+};
+
+const RUNNABLE_BULL_STATES = new Set([
+  'active',
+  'waiting',
+  'delayed',
+  'paused',
+  'prioritized',
+  'waiting-children',
+]);
 
 const errorMessage = (error: unknown): string =>
   error instanceof Error ? error.message : 'Unknown error';
@@ -135,6 +152,8 @@ export class IngestionJobService {
       throw error;
     }
     const movies = CsvIngestionService.parse(csv, mapping);
+    await IngestionJobService.reconcileActiveJobs();
+    const id = randomUUID();
     let record: IngestionJob;
     try {
       record = await prisma.$transaction(async (transaction) => {
@@ -153,6 +172,8 @@ export class IngestionJobService {
 
         return transaction.ingestionJob.create({
           data: {
+            id,
+            bullJobId: id,
             totalDocuments: movies.length,
             currentStage: 'queued',
             createdById,
@@ -177,22 +198,22 @@ export class IngestionJobService {
     }
 
     try {
-      const queued = await queues.knowledgeEtl.add('csv-import', {
-        ingestionJobId: record.id,
-        type: 'csv',
-        input: {
-          csv,
-          fileName: file.originalname,
-          mapping,
+      const queued = await queues.knowledgeEtl.add(
+        'csv-import',
+        {
+          ingestionJobId: record.id,
+          type: 'csv',
+          input: {
+            csv,
+            fileName: file.originalname,
+            mapping,
+          },
         },
-      });
+        { jobId: record.id },
+      );
       if (!queued.id) throw new Error('BullMQ did not return a job ID');
-      const updated = await prisma.ingestionJob.update({
-        where: { id: record.id },
-        data: { bullJobId: queued.id },
-      });
 
-      return IngestionJobService.present(updated);
+      return IngestionJobService.present(record);
     } catch (error) {
       const message = errorMessage(error);
       await prisma.ingestionJob.update({
@@ -292,7 +313,11 @@ export class IngestionJobService {
     const job = await prisma.ingestionJob.findUnique({ where: { id } });
     if (!job) throw new NotFoundException('Ingestion job not found');
     if (TERMINAL_STATUSES.includes(job.status)) return IngestionJobService.present(job);
-    if (job.cancelRequested) return IngestionJobService.present(job);
+    if (job.cancelRequested) {
+      await IngestionJobService.reconcileActiveJob(job);
+
+      return IngestionJobService.get(id, false);
+    }
 
     try {
       const updated = await prisma.ingestionJob.update({
@@ -304,6 +329,7 @@ export class IngestionJobService {
         data: {
           cancelRequested: true,
           paused: false,
+          status: 'RUNNING',
           currentStage: 'cancellation_requested',
           logs: {
             create: {
@@ -316,12 +342,19 @@ export class IngestionJobService {
         },
       });
 
-      return IngestionJobService.present(updated);
+      await IngestionJobService.reconcileActiveJob(updated);
+
+      return IngestionJobService.get(id, false);
     } catch (error) {
       if (!isRecordNotFound(error)) throw error;
       const latest = await prisma.ingestionJob.findUnique({ where: { id } });
       if (!latest) throw new NotFoundException('Ingestion job not found');
-      if (latest.cancelRequested || TERMINAL_STATUSES.includes(latest.status))
+      if (latest.cancelRequested) {
+        await IngestionJobService.reconcileActiveJob(latest);
+
+        return IngestionJobService.get(id, false);
+      }
+      if (TERMINAL_STATUSES.includes(latest.status))
         return IngestionJobService.present(latest);
       throw new BadRequestException('The ingestion cannot be cancelled');
     }
@@ -383,41 +416,58 @@ export class IngestionJobService {
     return job;
   }
 
-  static async markRunning(id: string): Promise<void> {
-    await prisma.ingestionJob.update({
-      where: { id },
-      data: {
-        status: 'RUNNING',
-        paused: false,
-        startedAt: new Date(),
-        finishedAt: null,
-        error: null,
-        currentStage: 'starting',
-        logs: {
-          create: { stage: 'starting', message: 'Ingestion worker started.' },
+  static async markRunning(id: string): Promise<boolean> {
+    try {
+      await prisma.ingestionJob.update({
+        where: {
+          id,
+          status: 'PENDING',
+          paused: false,
+          cancelRequested: false,
         },
-      },
-    });
+        data: {
+          status: 'RUNNING',
+          startedAt: new Date(),
+          finishedAt: null,
+          error: null,
+          currentStage: 'starting',
+          logs: {
+            create: { stage: 'starting', message: 'Ingestion worker started.' },
+          },
+        },
+      });
+
+      return true;
+    } catch (error) {
+      if (!isRecordNotFound(error)) throw error;
+    }
+
+    return false;
   }
 
   static async markCancelled(id: string): Promise<void> {
-    await prisma.ingestionJob.update({
-      where: { id },
-      data: {
-        status: 'CANCELLED',
-        paused: false,
-        currentDocument: null,
-        currentStage: 'cancelled',
-        finishedAt: new Date(),
-        logs: {
-          create: {
-            level: 'WARN',
-            stage: 'cancelled',
-            message: 'Ingestion cancelled gracefully.',
+    try {
+      await prisma.ingestionJob.update({
+        where: { id, status: { in: ACTIVE_STATUSES } },
+        data: {
+          status: 'CANCELLED',
+          cancelRequested: false,
+          paused: false,
+          currentDocument: null,
+          currentStage: null,
+          finishedAt: new Date(),
+          logs: {
+            create: {
+              level: 'WARN',
+              stage: 'cancelled',
+              message: 'Ingestion cancelled gracefully.',
+            },
           },
         },
-      },
-    });
+      });
+    } catch (error) {
+      if (!isRecordNotFound(error)) throw error;
+    }
   }
 
   static async markCompleted(
@@ -426,11 +476,17 @@ export class IngestionJobService {
   ): Promise<boolean> {
     try {
       await prisma.ingestionJob.update({
-        where: { id, cancelRequested: false },
+        where: {
+          id,
+          status: { in: ACTIVE_STATUSES },
+          cancelRequested: false,
+        },
         data: {
           status: 'COMPLETED',
+          cancelRequested: false,
+          paused: false,
           currentDocument: null,
-          currentStage: 'completed',
+          currentStage: null,
           finishedAt: new Date(),
           result,
           logs: {
@@ -451,7 +507,7 @@ export class IngestionJobService {
 
   static async markInterrupted(id: string): Promise<void> {
     await prisma.ingestionJob.update({
-      where: { id },
+      where: { id, status: { in: ACTIVE_STATUSES } },
       data: {
         status: 'PENDING',
         paused: false,
@@ -469,25 +525,231 @@ export class IngestionJobService {
     });
   }
 
-  static async markFailed(id: string, error: unknown): Promise<void> {
-    const message = errorMessage(error);
-    await prisma.ingestionJob.update({
-      where: { id },
+  static async markStalled(id: string): Promise<void> {
+    const updated = await prisma.ingestionJob.updateMany({
+      where: {
+        id,
+        status: 'RUNNING',
+        cancelRequested: false,
+      },
       data: {
-        status: 'FAILED',
+        status: 'PENDING',
         paused: false,
         currentDocument: null,
-        currentStage: 'failed',
-        finishedAt: new Date(),
-        error: message,
-        logs: {
-          create: {
-            level: 'ERROR',
-            stage: 'failed',
-            message,
-          },
-        },
+        currentStage: 'waiting_for_worker',
       },
     });
+    if (updated.count)
+      await IngestionJobService.appendLog(
+        id,
+        'The worker lock expired. BullMQ will safely retry this ingestion.',
+        { level: 'WARN', stage: 'worker_stalled' },
+      );
+  }
+
+  static async markFailed(id: string, error: unknown): Promise<boolean> {
+    const message = errorMessage(error);
+    try {
+      await prisma.ingestionJob.update({
+        where: {
+          id,
+          status: { in: ACTIVE_STATUSES },
+          cancelRequested: false,
+        },
+        data: {
+          status: 'FAILED',
+          cancelRequested: false,
+          paused: false,
+          currentDocument: null,
+          currentStage: null,
+          finishedAt: new Date(),
+          error: message,
+          logs: {
+            create: {
+              level: 'ERROR',
+              stage: 'failed',
+              message,
+            },
+          },
+        },
+      });
+
+      return true;
+    } catch (failure) {
+      if (isRecordNotFound(failure)) return false;
+      throw failure;
+    }
+  }
+
+  static async reconcileActiveJobs(options: { staleBefore?: Date } = {}) {
+    const jobs = await prisma.ingestionJob.findMany({
+      where: {
+        status: { in: ACTIVE_STATUSES },
+        ...(options.staleBefore ? { updatedAt: { lte: options.staleBefore } } : {}),
+      },
+      orderBy: { createdAt: 'asc' },
+    });
+    const result: ReconciliationResult = {
+      checked: jobs.length,
+      recovered: 0,
+      active: 0,
+      orphanedBullJobs: 0,
+    };
+
+    for (const job of jobs) {
+      const recovered = await IngestionJobService.reconcileActiveJob(job);
+      if (recovered) result.recovered += 1;
+      else result.active += 1;
+    }
+
+    result.orphanedBullJobs = await IngestionJobService.removeOrphanedBullJobs();
+
+    return result;
+  }
+
+  static async reconcileActiveJob(job: IngestionJob): Promise<boolean> {
+    if (!ACTIVE_STATUSES.includes(job.status)) return false;
+    if (!job.bullJobId) {
+      if (Date.now() - job.createdAt.getTime() < env.ETL_QUEUE_LINK_TIMEOUT_MS)
+        return false;
+      if (job.cancelRequested) await IngestionJobService.markCancelled(job.id);
+      else if (
+        !(await IngestionJobService.markFailed(
+          job.id,
+          'Ingestion record has no corresponding BullMQ job ID.',
+        ))
+      )
+        await IngestionJobService.markCancelled(job.id);
+
+      return true;
+    }
+
+    const bullJob = await queues.knowledgeEtl.getJob(job.bullJobId);
+    if (!bullJob) {
+      if (job.cancelRequested) await IngestionJobService.markCancelled(job.id);
+      else if (
+        !(await IngestionJobService.markFailed(
+          job.id,
+          'The BullMQ ingestion job no longer exists. The job was recovered as failed.',
+        ))
+      )
+        await IngestionJobService.markCancelled(job.id);
+
+      return true;
+    }
+
+    const state = await bullJob.getState();
+    if (state === 'completed') {
+      if (job.cancelRequested) await IngestionJobService.markCancelled(job.id);
+      else if (
+        !(await IngestionJobService.markCompleted(
+          job.id,
+          (bullJob.returnvalue ?? job.result ?? {}) as Prisma.InputJsonValue,
+        ))
+      )
+        await IngestionJobService.markCancelled(job.id);
+
+      return true;
+    }
+
+    if (state === 'failed') {
+      if (job.cancelRequested) await IngestionJobService.markCancelled(job.id);
+      else if (
+        !(await IngestionJobService.markFailed(
+          job.id,
+          bullJob.failedReason || 'The BullMQ ingestion job failed.',
+        ))
+      )
+        await IngestionJobService.markCancelled(job.id);
+
+      return true;
+    }
+
+    if (!RUNNABLE_BULL_STATES.has(state)) {
+      if (
+        !(await IngestionJobService.markFailed(
+          job.id,
+          `The BullMQ ingestion job is in an unrecoverable "${state}" state.`,
+        ))
+      )
+        await IngestionJobService.markCancelled(job.id);
+
+      return true;
+    }
+
+    if (job.cancelRequested) {
+      if (state !== 'active') {
+        try {
+          await bullJob.remove();
+          await IngestionJobService.markCancelled(job.id);
+
+          return true;
+        } catch {
+          const latestState = await bullJob.getState();
+          if (latestState !== 'active') throw new Error('Unable to cancel BullMQ job');
+        }
+      }
+      await prisma.ingestionJob.updateMany({
+        where: {
+          id: job.id,
+          status: job.status,
+          paused: job.paused,
+          cancelRequested: true,
+          updatedAt: job.updatedAt,
+        },
+        data: {
+          status: 'RUNNING',
+          paused: false,
+          currentStage: 'cancellation_requested',
+        },
+      });
+
+      return false;
+    }
+
+    const paused = job.paused || job.status === 'PAUSED';
+    await prisma.ingestionJob.updateMany({
+      where: {
+        id: job.id,
+        status: job.status,
+        paused: job.paused,
+        cancelRequested: job.cancelRequested,
+        updatedAt: job.updatedAt,
+      },
+      data: {
+        status: paused ? 'PAUSED' : state === 'active' ? 'RUNNING' : 'PENDING',
+        paused,
+        finishedAt: null,
+      },
+    });
+
+    return false;
+  }
+
+  private static async removeOrphanedBullJobs(): Promise<number> {
+    const jobs = await queues.knowledgeEtl.getJobs(
+      ['waiting', 'delayed', 'paused', 'prioritized', 'waiting-children'],
+      0,
+      999,
+    );
+    const ids = jobs
+      .map((job) => (job.data as { ingestionJobId?: unknown }).ingestionJobId)
+      .filter((id): id is string => typeof id === 'string');
+    if (!ids.length) return 0;
+    const records = await prisma.ingestionJob.findMany({
+      where: { id: { in: ids } },
+      select: { id: true },
+    });
+    const existing = new Set(records.map((record) => record.id));
+    let removed = 0;
+    for (const bullJob of jobs) {
+      const data = bullJob.data as { ingestionJobId?: unknown };
+      if (typeof data.ingestionJobId !== 'string' || existing.has(data.ingestionJobId))
+        continue;
+      await bullJob.remove().catch(() => undefined);
+      removed += 1;
+    }
+
+    return removed;
   }
 }

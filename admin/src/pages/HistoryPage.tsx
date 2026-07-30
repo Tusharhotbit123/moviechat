@@ -20,9 +20,6 @@ export function HistoryPage() {
 
   useEffect(() => {
     void load();
-    const timer = window.setInterval(() => void load(), 4000);
-
-    return () => clearInterval(timer);
   }, [load]);
   const columns = useMemo<Column<IngestionJob>[]>(
     () => [

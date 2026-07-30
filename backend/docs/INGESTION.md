@@ -71,6 +71,24 @@ DELETE /api/v1/admin/etl/jobs/:id
 If the worker receives a shutdown signal, it finishes the current document,
 returns the job to `PENDING`, and lets BullMQ retry it on an available worker.
 
+The worker reconciles persistent jobs with BullMQ at startup. Missing queue jobs
+become `CANCELLED` when cancellation was requested, or `FAILED` otherwise.
+Completed and failed BullMQ jobs are also reflected in PostgreSQL. A periodic
+stale-job check repeats this recovery while the worker is running, so a worker
+crash or Redis restart cannot leave an ingestion permanently blocking imports.
+
+The recovery timing is configurable:
+
+```dotenv
+ETL_RECONCILE_INTERVAL_MS=120000
+ETL_STALE_JOB_TIMEOUT_MS=300000
+ETL_QUEUE_LINK_TIMEOUT_MS=30000
+```
+
+Persistent records and BullMQ jobs share the same deterministic ID. The
+queue-link timeout protects the brief interval between committing the database
+record and publishing the queue job.
+
 ## Requirements
 
 1. Apply Prisma migrations.

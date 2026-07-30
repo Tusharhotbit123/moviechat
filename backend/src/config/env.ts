@@ -67,8 +67,32 @@ export const environmentSchema = z
     MEDIAWIKI_MAX_RETRIES: z.coerce.number().int().min(0).max(10),
     MEDIAWIKI_BACKOFF_MS: z.coerce.number().int().min(100),
     MEDIAWIKI_CACHE_TTL_SECONDS: z.coerce.number().int().min(60),
+    MEDIAWIKI_REQUEST_TIMEOUT_MS: z.coerce
+      .number()
+      .int()
+      .min(1_000)
+      .max(300_000)
+      .default(30_000),
     ETL_LIVE_SYNC_LANGUAGE: z.string().min(2).default('en-US'),
     ETL_WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(8).default(1),
+    ETL_RECONCILE_INTERVAL_MS: z.coerce
+      .number()
+      .int()
+      .min(10_000)
+      .max(3_600_000)
+      .default(120_000),
+    ETL_STALE_JOB_TIMEOUT_MS: z.coerce
+      .number()
+      .int()
+      .min(30_000)
+      .max(86_400_000)
+      .default(300_000),
+    ETL_QUEUE_LINK_TIMEOUT_MS: z.coerce
+      .number()
+      .int()
+      .min(5_000)
+      .max(300_000)
+      .default(30_000),
     KB_TRANSFER_STORAGE_PATH: z.string().min(1).default('./storage/kb-transfers'),
     KB_TRANSFER_MAX_BYTES: z.coerce
       .number()
@@ -76,6 +100,18 @@ export const environmentSchema = z
       .min(1_048_576)
       .max(10_737_418_240)
       .default(2_147_483_648),
+    KB_TRANSFER_MAX_EXPANDED_BYTES: z.coerce
+      .number()
+      .int()
+      .min(1_048_576)
+      .max(68_719_476_736)
+      .default(4_294_967_296),
+    KB_TRANSFER_TOOL_TIMEOUT_MS: z.coerce
+      .number()
+      .int()
+      .min(10_000)
+      .max(86_400_000)
+      .default(1_800_000),
     KB_TRANSFER_USE_DOCKER_POSTGRES_TOOLS: z
       .enum(['true', 'false'])
       .default('true')

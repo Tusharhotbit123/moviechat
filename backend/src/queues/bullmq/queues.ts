@@ -5,8 +5,8 @@ import { QUEUES } from '@/constants';
 const defaults = {
   attempts: 5,
   backoff: { type: 'exponential' as const, delay: 2000 },
-  removeOnComplete: { count: 1000 },
-  removeOnFail: { count: 5000 },
+  removeOnComplete: { count: 10 },
+  removeOnFail: { count: 10 },
 };
 export const queues = Object.fromEntries(
   Object.entries(QUEUES).map(([key, name]) => [

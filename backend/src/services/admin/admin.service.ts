@@ -8,6 +8,7 @@ import type {
 import { BadRequestException, NotFoundException } from '@/exceptions';
 import { queues } from '@/queues';
 import { IngestionJobService } from './ingestion-job.service.js';
+import { KnowledgeBaseTransferService } from './knowledge-base-transfer.service.js';
 
 export class AdminService {
   private static queueFor(name: string) {
@@ -64,11 +65,13 @@ export class AdminService {
     return { items, total };
   }
 
-  static importCsv(
+  static async importCsv(
     file: Express.Multer.File,
     mapping: CsvMappingDto,
     createdById: string,
   ) {
+    await KnowledgeBaseTransferService.reconcileActiveTransfers();
+
     return IngestionJobService.start(file, mapping, createdById);
   }
 

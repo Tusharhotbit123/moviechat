@@ -1,4 +1,4 @@
-import { UnrecoverableError, Worker, type Job as BullJob } from 'bullmq';
+import { DelayedError, UnrecoverableError, Worker, type Job as BullJob } from 'bullmq';
 import { prisma, connectDatabase, disconnectDatabase } from '@/config';
 import { bullConnection, redis } from '@/config';
 import { env } from '@/config/env.js';
@@ -14,13 +14,25 @@ import {
   IngestionJobService,
   KnowledgeBaseArchiveService,
   KnowledgeBaseTransferService,
+  terminateKnowledgeBaseTools,
 } from '@/services/admin';
 
-class WorkerShutdownInterruption extends Error {}
-
-await LocalEmbeddingService.validateConfiguration();
 await connectDatabase();
 await redis.ping();
+const [startupIngestionReconciliation, startupTransferReconciliation] = await Promise.all(
+  [
+    IngestionJobService.reconcileActiveJobs(),
+    KnowledgeBaseTransferService.reconcileActiveTransfers(),
+  ],
+);
+logger.info(
+  {
+    ingestion: startupIngestionReconciliation,
+    transfers: startupTransferReconciliation,
+  },
+  'Persistent jobs reconciled at worker startup',
+);
+await LocalEmbeddingService.validateConfiguration();
 const workers: Worker[] = [];
 let shuttingDown = false;
 const isPaused = (id: string) =>
@@ -80,6 +92,7 @@ const work = (
 
         return result;
       } catch (error) {
+        if (error instanceof DelayedError) throw error;
         await job.log(
           `${new Date().toISOString()}  Failed ${job.name}: ${error instanceof Error ? error.message : 'Unknown error'}`,
         );
@@ -101,6 +114,23 @@ const work = (
     },
     { connection: bullConnection, concurrency },
   );
+  worker.on('error', (error) => {
+    logger.error({ queue, error }, 'BullMQ worker error');
+  });
+  if (queue === QUEUES.knowledgeEtl)
+    worker.on('stalled', (jobId) => {
+      void queues.knowledgeEtl
+        .getJob(jobId)
+        .then(async (job) => {
+          const ingestionJobId = (job?.data as { ingestionJobId?: unknown } | undefined)
+            ?.ingestionJobId;
+          if (typeof ingestionJobId === 'string')
+            await IngestionJobService.markStalled(ingestionJobId);
+        })
+        .catch((error) =>
+          logger.error({ queue, jobId, error }, 'Failed to reconcile stalled job'),
+        );
+    });
   workers.push(worker);
 };
 
@@ -119,6 +149,10 @@ work(
           : undefined;
     const startedAt = Date.now();
     const movies = new Map<number, IngestionEvent>();
+    let imported = 0;
+    let failed = 0;
+    let skipped = 0;
+    let totalChunks = 0;
     let currentStage: string | undefined;
     let currentDocument: string | undefined;
     let snapshot: Record<string, unknown> = {
@@ -134,7 +168,15 @@ work(
     };
     if (!linkedJobId)
       throw new BadRequestException('ETL job is missing its ingestion record');
-    await IngestionJobService.markRunning(linkedJobId);
+    if (!(await IngestionJobService.markRunning(linkedJobId))) {
+      const state = await IngestionJobService.runtimeState(linkedJobId);
+      if (['PENDING', 'RUNNING', 'PAUSED'].includes(state.status)) {
+        await job.moveToDelayed(Date.now() + 1_000, job.token);
+        throw new DelayedError();
+      }
+
+      return { cancelled: true, reason: 'Ingestion record is already terminal' };
+    }
 
     const checkpoint = async () => {
       while (true) {
@@ -174,11 +216,23 @@ work(
         async (event) => {
           currentStage = event.stage;
           currentDocument = `${event.movie} (${event.year})`;
+          const previous = movies.get(event.index);
+          if (previous?.stage === 'completed') {
+            imported -= 1;
+            totalChunks -= previous.chunks ?? 0;
+          } else if (previous?.stage === 'failed') failed -= 1;
+          else if (previous?.stage === 'skipped') skipped -= 1;
+          if (event.stage === 'completed') {
+            imported += 1;
+            totalChunks += event.chunks ?? 0;
+          } else if (event.stage === 'failed') failed += 1;
+          else if (event.stage === 'skipped') skipped += 1;
           movies.set(event.index, event);
-          const values = [...movies.values()].sort((a, b) => a.index - b.index);
-          const imported = values.filter((item) => item.stage === 'completed').length;
-          const failed = values.filter((item) => item.stage === 'failed').length;
-          const skipped = values.filter((item) => item.stage === 'skipped').length;
+          if (movies.size > 500) {
+            const oldestIndex = movies.keys().next().value;
+            if (oldestIndex !== undefined) movies.delete(oldestIndex);
+          }
+          const values = [...movies.values()];
           const processed = imported + failed + skipped;
           const elapsedMs = Date.now() - startedAt;
           snapshot = {
@@ -189,14 +243,8 @@ work(
             skipped,
             currentMovie: currentDocument,
             currentStage: event.stage,
-            totalChunks: values.reduce(
-              (sum, item) => sum + (item.stage === 'completed' ? (item.chunks ?? 0) : 0),
-              0,
-            ),
-            totalEmbeddings: values.reduce(
-              (sum, item) => sum + (item.stage === 'completed' ? (item.chunks ?? 0) : 0),
-              0,
-            ),
+            totalChunks,
+            totalEmbeddings: totalChunks,
             elapsedMs,
             estimatedRemainingMs: processed
               ? Math.max(
@@ -226,9 +274,8 @@ work(
       const result = { ...snapshot, elapsedMs: Date.now() - startedAt };
       if (run.interrupted) {
         await IngestionJobService.markInterrupted(linkedJobId);
-        throw new WorkerShutdownInterruption(
-          'Worker shutdown interrupted ingestion at a document boundary',
-        );
+        await job.moveToDelayed(Date.now() + 1_000, job.token);
+        throw new DelayedError();
       }
 
       if (run.cancelled) {
@@ -245,8 +292,9 @@ work(
 
       return result;
     } catch (error) {
-      if (error instanceof WorkerShutdownInterruption) throw error;
-      await IngestionJobService.markFailed(linkedJobId, error);
+      if (error instanceof DelayedError) throw error;
+      if (!(await IngestionJobService.markFailed(linkedJobId, error)))
+        await IngestionJobService.markCancelled(linkedJobId);
       throw error;
     }
   },
@@ -255,12 +303,21 @@ work(
 );
 work(
   QUEUES.knowledgeTransfer,
-  async ({ transferJobId }) => {
+  async ({ transferJobId }, job) => {
     if (typeof transferJobId !== 'string')
       throw new BadRequestException('Knowledge-base transfer job ID is required');
     const record = await KnowledgeBaseTransferService.runtimeRecord(transferJobId);
-    if (record.type === 'EXPORT') await KnowledgeBaseArchiveService.export(transferJobId);
-    else await KnowledgeBaseArchiveService.import(transferJobId);
+    const executed =
+      record.type === 'EXPORT'
+        ? await KnowledgeBaseArchiveService.export(transferJobId)
+        : await KnowledgeBaseArchiveService.import(transferJobId);
+    if (!executed) {
+      const current = await KnowledgeBaseTransferService.runtimeRecord(transferJobId);
+      if (current.status === 'PENDING' || current.status === 'RUNNING') {
+        await job.moveToDelayed(Date.now() + 1_000, job.token);
+        throw new DelayedError();
+      }
+    }
 
     return { transferJobId };
   },
@@ -303,11 +360,48 @@ work(QUEUES.summary, async ({ conversationId }) => {
 
   return { summary };
 });
+let reconciliationRunning = false;
+const reconcilePersistentJobs = async (): Promise<void> => {
+  if (reconciliationRunning) return;
+  reconciliationRunning = true;
+  try {
+    const lease = await redis.set(
+      'moviechat:job-reconciliation-lease',
+      String(process.pid),
+      'PX',
+      env.ETL_RECONCILE_INTERVAL_MS,
+      'NX',
+    );
+    if (lease !== 'OK') return;
+    const staleBefore = new Date(Date.now() - env.ETL_STALE_JOB_TIMEOUT_MS);
+    const [ingestion, transfers] = await Promise.all([
+      IngestionJobService.reconcileActiveJobs({ staleBefore }),
+      KnowledgeBaseTransferService.reconcileActiveTransfers({ staleBefore }),
+    ]);
+    if (
+      ingestion.checked ||
+      ingestion.orphanedBullJobs ||
+      transfers.checked ||
+      transfers.orphanedBullJobs
+    )
+      logger.info({ ingestion, transfers }, 'Stale persistent jobs reconciled');
+  } finally {
+    reconciliationRunning = false;
+  }
+};
+const reconciliationTimer = setInterval(() => {
+  void reconcilePersistentJobs().catch((error) =>
+    logger.error({ error }, 'Persistent job reconciliation failed'),
+  );
+}, env.ETL_RECONCILE_INTERVAL_MS);
+reconciliationTimer.unref();
 const shutdown = async (signal: string) => {
   if (shuttingDown) return;
   shuttingDown = true;
+  clearInterval(reconciliationTimer);
   logger.info({ signal }, 'Worker shutdown started');
   try {
+    terminateKnowledgeBaseTools();
     await Promise.all(workers.map((worker) => worker.close()));
     await Promise.all(Object.values(queues).map((queue) => queue.close()));
     if (redis.status !== 'end') await redis.quit();

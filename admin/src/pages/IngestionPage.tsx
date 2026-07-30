@@ -108,10 +108,14 @@ export function IngestionPage() {
   }, []);
 
   useEffect(() => {
+    const hasActiveJob =
+      jobs.some((job) => activeStatuses.has(job.status)) ||
+      Boolean(detail && activeStatuses.has(detail.status));
+    if (!hasActiveJob) return;
     const timer = window.setInterval(() => void refresh().catch(() => undefined), 2000);
 
     return () => clearInterval(timer);
-  }, [refresh]);
+  }, [detail, jobs, refresh]);
 
   useEffect(() => {
     if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight;

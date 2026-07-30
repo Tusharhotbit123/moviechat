@@ -487,6 +487,7 @@ model IngestionJobLog {
 
 model KnowledgeBaseTransferJob {
   id           String                      @id @default(uuid()) @db.Uuid
+  bullJobId    String?                     @unique @map("bull_job_id") @db.VarChar(255)
   type         KnowledgeBaseTransferType
   mode         KnowledgeBaseImportMode?
   status       KnowledgeBaseTransferStatus @default(PENDING)

@@ -5,12 +5,18 @@ import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { prisma } from '@/config';
 import { BadRequestException, ConflictException } from '@/exceptions';
-import { KNOWLEDGE_BASE_TABLES, KnowledgeBaseTransferService } from '@/services/admin';
+import { queues } from '@/queues';
+import {
+  IngestionJobService,
+  KNOWLEDGE_BASE_TABLES,
+  KnowledgeBaseTransferService,
+} from '@/services/admin';
 
 const transfer = (
   overrides: Partial<KnowledgeBaseTransferJob> = {},
 ): KnowledgeBaseTransferJob => ({
   id: 'a7f45fc7-04a9-42ea-9cf2-b68e62036535',
+  bullJobId: 'a7f45fc7-04a9-42ea-9cf2-b68e62036535',
   type: 'EXPORT',
   mode: null,
   status: 'COMPLETED',
@@ -28,6 +34,15 @@ const transfer = (
   updatedAt: new Date('2026-01-01T00:01:00Z'),
   ...overrides,
 });
+
+const finishedAtFromUpdate = (value: unknown): unknown => {
+  if (typeof value !== 'object' || value === null || !('data' in value)) return undefined;
+  const data: unknown = value.data;
+  if (typeof data !== 'object' || data === null || !('finishedAt' in data))
+    return undefined;
+
+  return data.finishedAt;
+};
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -110,7 +125,74 @@ describe('knowledge-base transfer boundaries', () => {
     expect(deleteRecord).not.toHaveBeenCalled();
   });
 
+  it('links a new export to a deterministic BullMQ job ID', async () => {
+    const pending = transfer({
+      status: 'PENDING',
+      progress: 0,
+      currentStage: 'queued',
+      startedAt: null,
+      finishedAt: null,
+    });
+    vi.spyOn(KnowledgeBaseTransferService, 'ensureStorage').mockResolvedValue();
+    vi.spyOn(prisma.knowledgeBaseTransferJob, 'create').mockResolvedValue(pending);
+    const add = vi.spyOn(queues.knowledgeTransfer, 'add').mockResolvedValue({
+      id: pending.id,
+    } as never);
+
+    await KnowledgeBaseTransferService.startExport(
+      '35829b74-ac28-4d8c-9411-fcb0bb7ccf4c',
+    );
+
+    expect(add).toHaveBeenCalledWith(
+      'knowledge-base-export',
+      { transferJobId: pending.id },
+      { attempts: 1, jobId: pending.id },
+    );
+  });
+
+  it('fails a persistent transfer whose BullMQ job disappeared', async () => {
+    const orphan = transfer({
+      status: 'PENDING',
+      progress: 0,
+      currentStage: 'queued',
+      startedAt: null,
+      finishedAt: null,
+      createdAt: new Date(Date.now() - 60_000),
+    });
+    vi.spyOn(prisma.knowledgeBaseTransferJob, 'findMany')
+      .mockResolvedValueOnce([orphan])
+      .mockResolvedValueOnce([]);
+    vi.spyOn(queues.knowledgeTransfer, 'getJob').mockResolvedValue(undefined);
+    vi.spyOn(queues.knowledgeTransfer, 'getJobs').mockResolvedValue([]);
+    const update = vi
+      .spyOn(prisma.knowledgeBaseTransferJob, 'updateMany')
+      .mockResolvedValue({ count: 1 });
+
+    await expect(
+      KnowledgeBaseTransferService.reconcileActiveTransfers(),
+    ).resolves.toMatchObject({
+      checked: 1,
+      recovered: 1,
+      active: 0,
+    });
+    const updateCall: unknown = update.mock.calls[0]?.[0];
+    expect(updateCall).toMatchObject({
+      where: {
+        id: orphan.id,
+        status: { in: ['PENDING', 'RUNNING'] },
+      },
+      data: { status: 'FAILED' },
+    });
+    expect(finishedAtFromUpdate(updateCall)).toBeInstanceOf(Date);
+  });
+
   it('blocks imports while ingestion is active', async () => {
+    vi.spyOn(IngestionJobService, 'reconcileActiveJobs').mockResolvedValue({
+      checked: 0,
+      recovered: 0,
+      active: 0,
+      orphanedBullJobs: 0,
+    });
     const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'moviechat-kb-test-'));
     const upload = path.join(directory, 'upload.dump');
     await fs.writeFile(upload, 'fixture');

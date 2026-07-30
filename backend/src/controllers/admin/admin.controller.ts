@@ -182,7 +182,11 @@ export class AdminController {
 
   static async importKnowledgeBase(req: Request, res: Response) {
     if (!req.file) throw new BadRequestException('A PostgreSQL archive is required');
-    if (!req.user) throw new BadRequestException('Authenticated admin is required');
+    if (!req.user) {
+      const { promises: fs } = await import('node:fs');
+      await fs.rm(req.file.path, { force: true });
+      throw new BadRequestException('Authenticated admin is required');
+    }
     const parsed = knowledgeBaseImportSchema.safeParse(req.body);
     if (!parsed.success) {
       const { promises: fs } = await import('node:fs');
