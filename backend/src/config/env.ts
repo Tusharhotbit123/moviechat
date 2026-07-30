@@ -33,7 +33,11 @@ export const environmentSchema = z
     INTENT_HIGH_CONFIDENCE: z.coerce.number().min(0).max(1).default(0.7),
     INTENT_MEDIUM_CONFIDENCE: z.coerce.number().min(0).max(1).default(0.45),
     INTENT_LOW_CONFIDENCE: z.coerce.number().min(0).max(1).default(0.25),
-    CORS_ORIGINS: z.string().default('http://localhost:3000,http://localhost:3001'),
+    CORS_ORIGINS: z
+      .string()
+      .default(
+        'http://localhost:3000,http://localhost:3001,https://admin.moviechatdev.hotbit.tusharsharma.me,https://moviechatdev.hotbit.tusharsharma.me',
+      ),
     ANSWER_PROVIDER: providerSchema,
     ANSWER_MODEL: z.string().min(1),
     OLLAMA_BASE_URL: z.string().url().default('http://localhost:11434'),

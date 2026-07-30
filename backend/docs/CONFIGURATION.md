@@ -29,7 +29,7 @@ JWT_REFRESH_SECRET=replace-with-another-long-random-value
 The frontend and admin dashboard are allowed by default:
 
 ```dotenv
-CORS_ORIGINS=http://localhost:3000,http://localhost:3001
+CORS_ORIGINS=http://localhost:3000,http://localhost:3001,https://admin.moviechatdev.hotbit.tusharsharma.me,https://moviechatdev.hotbit.tusharsharma.me
 ```
 
 ## Local Transformers.js models
