@@ -40,7 +40,7 @@ FROM dependencies AS build
 COPY backend/prisma ./prisma
 RUN pnpm prisma:generate
 
-COPY backend/tsconfig.json backend/tsconfig.build.json ./
+COPY backend/tsconfig.json backend/tsconfig.build.json backend/tsconfig.seed.json ./
 COPY backend/src ./src
 
 RUN pnpm build

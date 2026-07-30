@@ -110,12 +110,17 @@ full prompts remain redacted. Follow container output with
 
 ## Administrator account
 
-Configure credentials and then run `pnpm seed:admin`:
+Configure the default administrator credentials:
 
 ```dotenv
 ADMIN_SEED_EMAIL=admin@moviechat.ai
 ADMIN_SEED_PASSWORD=use-a-strong-password
 ```
+
+Production startup runs the compiled seed automatically after successful
+database migrations. It creates the account only when the configured email is
+absent and never resets an existing account. `pnpm seed:admin` remains
+available for development and performs the same idempotent operation.
 
 In development, administrator access tokens may use
 `DEVELOPMENT_ADMIN_ACCESS_TOKEN_TTL`. Production access tokens always use the

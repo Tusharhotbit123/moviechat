@@ -1,43 +1,79 @@
 import 'dotenv/config';
 import argon2 from 'argon2';
 import { PrismaClient } from '@prisma/client';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const email = process.env.ADMIN_SEED_EMAIL?.trim().toLowerCase();
-const password = process.env.ADMIN_SEED_PASSWORD;
+export type AdminSeedResult = 'created' | 'already_exists';
 
-if (!email || !password)
-  throw new Error('ADMIN_SEED_EMAIL and ADMIN_SEED_PASSWORD are required');
+export async function seedAdmin(
+  prisma: PrismaClient,
+  environment: NodeJS.ProcessEnv = process.env,
+): Promise<AdminSeedResult> {
+  const email = environment.ADMIN_SEED_EMAIL?.trim().toLowerCase();
+  const password = environment.ADMIN_SEED_PASSWORD;
 
-const prisma = new PrismaClient();
+  if (!email || !password) {
+    throw new Error('ADMIN_SEED_EMAIL and ADMIN_SEED_PASSWORD are required');
+  }
 
-try {
-  const passwordHash = await argon2.hash(password, { type: argon2.argon2id });
-  const role = await prisma.role.upsert({
-    where: { name: 'SUPER_ADMIN' },
-    update: { description: 'Full administrative access' },
-    create: { name: 'SUPER_ADMIN', description: 'Full administrative access' },
-  });
-  const user = await prisma.user.upsert({
+  const existingUser = await prisma.user.findUnique({
     where: { email },
-    update: {
-      passwordHash,
-      displayName: 'MovieChat Admin',
-      isActive: true,
-      deletedAt: null,
-    },
-    create: {
-      email,
-      passwordHash,
-      displayName: 'MovieChat Admin',
-      isActive: true,
-    },
+    select: { id: true },
   });
-  await prisma.userRole.upsert({
-    where: { userId_roleId: { userId: user.id, roleId: role.id } },
-    update: {},
-    create: { userId: user.id, roleId: role.id },
-  });
-  process.stdout.write(`Seeded SUPER_ADMIN ${email}\n`);
-} finally {
-  await prisma.$disconnect();
+  if (existingUser) return 'already_exists';
+
+  const passwordHash = await argon2.hash(password, { type: argon2.argon2id });
+
+  try {
+    await prisma.$transaction(async (transaction) => {
+      const role = await transaction.role.upsert({
+        where: { name: 'SUPER_ADMIN' },
+        update: {},
+        create: {
+          name: 'SUPER_ADMIN',
+          description: 'Full administrative access',
+        },
+      });
+      const user = await transaction.user.create({
+        data: {
+          email,
+          passwordHash,
+          displayName: 'MovieChat Admin',
+          isActive: true,
+        },
+      });
+      await transaction.userRole.create({
+        data: { userId: user.id, roleId: role.id },
+      });
+    });
+  } catch (error) {
+    if (
+      typeof error === 'object' &&
+      error !== null &&
+      'code' in error &&
+      error.code === 'P2002'
+    ) {
+      return 'already_exists';
+    }
+    throw error;
+  }
+
+  return 'created';
 }
+
+async function main(): Promise<void> {
+  const prisma = new PrismaClient();
+  try {
+    const result = await seedAdmin(prisma);
+    process.stdout.write(
+      result === 'created' ? 'Admin user created.\n' : 'Admin user already exists.\n',
+    );
+  } finally {
+    await prisma.$disconnect();
+  }
+}
+
+const executedFile = process.argv[1];
+if (executedFile && fileURLToPath(import.meta.url) === resolve(executedFile))
+  await main();

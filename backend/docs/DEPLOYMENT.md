@@ -25,8 +25,10 @@ database services on loopback for host-based development. The VPS commands in
 this guide use only `docker-compose.yml`, so those ports remain unpublished.
 
 PostgreSQL and Redis use named Docker volumes. The API applies pending Prisma
-migrations before it starts. Intent, emotion, and retrieval embedding models
-are downloaded during the image build and loaded from the image at runtime.
+migrations and creates the configured default admin, if absent, before it
+starts. Existing admin accounts are never overwritten. Intent, emotion, and
+retrieval embedding models are downloaded during the image build and loaded
+from the image at runtime.
 
 ## 1. Install software on Ubuntu
 
@@ -69,7 +71,8 @@ At minimum, replace:
 - `GROQ_API_KEY`
 - `CORS_ORIGINS`
 - the contact address in `MEDIAWIKI_USER_AGENT`
-- `ADMIN_SEED_PASSWORD` before using the admin seed command
+- `ADMIN_SEED_EMAIL`
+- `ADMIN_SEED_PASSWORD`
 
 Generate JWT secrets with:
 
@@ -100,6 +103,12 @@ the formatted output with:
 ```bash
 docker compose logs -f api worker
 ```
+
+On every API container start, Compose waits for PostgreSQL, the entrypoint
+applies migrations, and then runs the compiled admin seed before starting the
+server. Startup logs report either `Admin user created.` or
+`Admin user already exists.` The seed never changes an existing user's
+password or profile.
 
 ## 4. Start the backend
 

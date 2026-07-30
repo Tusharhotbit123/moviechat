@@ -265,8 +265,9 @@ cd moviechat/backend
 pnpm seed:admin
 ```
 
-The command should print the email address of the seeded `SUPER_ADMIN`. It is
-safe to run again if you need to update the configured administrator password.
+The command reports whether the `SUPER_ADMIN` was created or already exists.
+It is safe to run repeatedly and never changes an existing administrator's
+password.
 
 ### 6. Start the user frontend
 
@@ -309,7 +310,7 @@ At this point, three processes should remain running:
 | PostgreSQL or Redis connection fails | Confirm `.env` uses ports `5434` and `6380`, then rerun `pnpm dev` from `backend`.   |
 | “Missing local model”                | Run `pnpm download-models` from `backend`.                                           |
 | Groq reports an authentication error | Confirm `GROQ_API_KEY` in `backend/.env` is valid and contains no extra spaces.      |
-| Admin login fails                    | Check `ADMIN_SEED_EMAIL` and `ADMIN_SEED_PASSWORD`, then rerun `pnpm seed:admin`.    |
+| Admin login fails                    | Use the password from the account's first seed; rerunning the seed never resets it.  |
 | A port is already in use             | Stop the application currently using port `3000`, `3001`, `4000`, `5434`, or `6380`. |
 
 ## Local endpoints

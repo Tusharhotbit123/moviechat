@@ -44,7 +44,7 @@ REDIS_URL=redis://localhost:6380
 | ---------------------- | --------------------------------------------- |
 | `pnpm dev`             | Start local infrastructure, API, and worker   |
 | `pnpm download-models` | Download local analysis and embedding models  |
-| `pnpm seed:admin`      | Create or update the configured administrator |
+| `pnpm seed:admin`      | Create the configured administrator if absent |
 | `pnpm build`           | Build the production server                   |
 | `pnpm typecheck`       | Check strict TypeScript                       |
 | `pnpm lint`            | Run ESLint                                    |
