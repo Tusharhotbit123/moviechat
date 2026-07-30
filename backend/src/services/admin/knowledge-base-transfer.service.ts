@@ -88,6 +88,21 @@ export class KnowledgeBaseTransferService {
     return KnowledgeBaseTransferService.present(job);
   }
 
+  static async delete(id: string) {
+    const job = await prisma.knowledgeBaseTransferJob.findUnique({ where: { id } });
+    if (!job) throw new NotFoundException('Knowledge-base transfer not found');
+    if (job.status === 'PENDING' || job.status === 'RUNNING')
+      throw new ConflictException('An active knowledge-base transfer cannot be deleted');
+
+    const resolved = path.resolve(job.archivePath);
+    const root = `${KnowledgeBaseTransferService.storageRoot()}${path.sep}`;
+    if (resolved.startsWith(root)) await fs.rm(resolved, { force: true });
+
+    await prisma.knowledgeBaseTransferJob.delete({ where: { id } });
+
+    return { id, deleted: true as const };
+  }
+
   static async startExport(createdById: string) {
     await KnowledgeBaseTransferService.ensureStorage();
     const id = randomUUID();

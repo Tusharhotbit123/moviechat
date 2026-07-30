@@ -86,6 +86,7 @@ All `/api/v1/admin/*` routes require `ADMIN` or `SUPER_ADMIN`.
 | `GET /api/v1/admin/etl/cache-status`       | Ingestion cache status                |
 | `GET /api/v1/admin/knowledge-base/transfers` | List export and import jobs         |
 | `GET /api/v1/admin/knowledge-base/transfers/:id` | Transfer progress and status   |
+| `DELETE /api/v1/admin/knowledge-base/transfers/:id` | Delete terminal transfer history and its archive |
 | `POST /api/v1/admin/knowledge-base/export` | Create a knowledge-only archive      |
 | `POST /api/v1/admin/knowledge-base/import` | Import an archive in merge or replace mode |
 | `GET /api/v1/admin/knowledge-base/exports/:id/download` | Download a completed export |

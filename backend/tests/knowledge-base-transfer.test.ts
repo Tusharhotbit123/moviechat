@@ -76,6 +76,40 @@ describe('knowledge-base transfer boundaries', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
+  it('deletes a terminal transfer and its stored archive', async () => {
+    const id = 'a7f45fc7-04a9-42ea-9cf2-b68e62036535';
+    const archivePath = path.join(
+      KnowledgeBaseTransferService.storageRoot(),
+      `${id}.export.dump`,
+    );
+    vi.spyOn(prisma.knowledgeBaseTransferJob, 'findUnique').mockResolvedValue(
+      transfer({ id, archivePath, status: 'FAILED' }),
+    );
+    const remove = vi.spyOn(fs, 'rm').mockResolvedValue();
+    const deleteRecord = vi
+      .spyOn(prisma.knowledgeBaseTransferJob, 'delete')
+      .mockResolvedValue(transfer({ id, archivePath, status: 'FAILED' }));
+
+    await expect(KnowledgeBaseTransferService.delete(id)).resolves.toEqual({
+      id,
+      deleted: true,
+    });
+    expect(remove).toHaveBeenCalledWith(archivePath, { force: true });
+    expect(deleteRecord).toHaveBeenCalledWith({ where: { id } });
+  });
+
+  it('does not delete an active transfer', async () => {
+    vi.spyOn(prisma.knowledgeBaseTransferJob, 'findUnique').mockResolvedValue(
+      transfer({ status: 'RUNNING' }),
+    );
+    const deleteRecord = vi.spyOn(prisma.knowledgeBaseTransferJob, 'delete');
+
+    await expect(
+      KnowledgeBaseTransferService.delete('a7f45fc7-04a9-42ea-9cf2-b68e62036535'),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(deleteRecord).not.toHaveBeenCalled();
+  });
+
   it('blocks imports while ingestion is active', async () => {
     const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'moviechat-kb-test-'));
     const upload = path.join(directory, 'upload.dump');

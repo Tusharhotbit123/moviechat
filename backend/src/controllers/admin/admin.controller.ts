@@ -167,6 +167,13 @@ export class AdminController {
     return success(res, await KnowledgeBaseTransferService.get(id));
   }
 
+  static async deleteKnowledgeBaseTransfer(req: Request, res: Response) {
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    if (!id) throw new BadRequestException('Transfer ID is required');
+
+    return success(res, await KnowledgeBaseTransferService.delete(id));
+  }
+
   static async exportKnowledgeBase(req: Request, res: Response) {
     if (!req.user) throw new BadRequestException('Authenticated admin is required');
 

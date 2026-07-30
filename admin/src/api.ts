@@ -410,6 +410,10 @@ export const api = {
     request<KnowledgeBaseTransfer>(`/admin/knowledge-base/transfers/${id}`).then(
       (r) => r.data,
     ),
+  deleteKnowledgeBaseTransfer: (id: string) =>
+    request<{ id: string; deleted: true }>(`/admin/knowledge-base/transfers/${id}`, {
+      method: 'DELETE',
+    }).then((r) => r.data),
   exportKnowledgeBase: () =>
     request<KnowledgeBaseTransfer>('/admin/knowledge-base/export', {
       method: 'POST',

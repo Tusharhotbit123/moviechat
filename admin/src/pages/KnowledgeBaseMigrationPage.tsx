@@ -6,6 +6,7 @@ import {
   Merge,
   RefreshCw,
   Replace,
+  Trash2,
   UploadCloud,
 } from 'lucide-react';
 import { api, type KnowledgeBaseTransfer } from '@/api';
@@ -31,6 +32,7 @@ export function KnowledgeBaseMigrationPage() {
   const [file, setFile] = useState<File>();
   const [dragging, setDragging] = useState(false);
   const [pendingImport, setPendingImport] = useState<PendingImport>();
+  const [pendingDelete, setPendingDelete] = useState<KnowledgeBaseTransfer>();
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -61,10 +63,17 @@ export function KnowledgeBaseMigrationPage() {
 
   useEffect(() => {
     void load();
+  }, [load]);
+
+  const hasActiveTransfer =
+    jobs?.some((job) => job.status === 'PENDING' || job.status === 'RUNNING') ?? false;
+
+  useEffect(() => {
+    if (!hasActiveTransfer) return;
     const timer = window.setInterval(() => void load(), 2000);
 
     return () => window.clearInterval(timer);
-  }, [load]);
+  }, [hasActiveTransfer, load]);
 
   useEffect(() => {
     if (!notice) return;
@@ -124,6 +133,24 @@ export function KnowledgeBaseMigrationPage() {
       setNotice('Knowledge-base archive downloaded.');
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Download failed');
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const deleteTransfer = async () => {
+    if (!pendingDelete) return;
+    setBusy(`delete-${pendingDelete.id}`);
+    setError('');
+    try {
+      await api.deleteKnowledgeBaseTransfer(pendingDelete.id);
+      setPendingDelete(undefined);
+      setNotice('Transfer history deleted. Knowledge-base data was not changed.');
+      await load();
+    } catch (reason) {
+      setError(
+        reason instanceof Error ? reason.message : 'Transfer could not be deleted',
+      );
     } finally {
       setBusy('');
     }
@@ -227,7 +254,11 @@ export function KnowledgeBaseMigrationPage() {
 
       <Card
         title="Transfer history"
-        subtitle="Live status updates every two seconds"
+        subtitle={
+          hasActiveTransfer
+            ? 'Live status updates every two seconds'
+            : 'Updates automatically while a transfer is active'
+        }
         actions={
           <Button size="sm" icon={<RefreshCw />} onClick={() => void load()}>
             Refresh
@@ -301,6 +332,17 @@ export function KnowledgeBaseMigrationPage() {
                           Failed
                         </span>
                       )}
+                      {(job.status === 'COMPLETED' || job.status === 'FAILED') && (
+                        <Button
+                          size="sm"
+                          variant="danger"
+                          icon={<Trash2 />}
+                          loading={busy === `delete-${job.id}`}
+                          onClick={() => setPendingDelete(job)}
+                        >
+                          Delete
+                        </Button>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -325,6 +367,14 @@ export function KnowledgeBaseMigrationPage() {
         busy={busy === 'import'}
         onCancel={() => setPendingImport(undefined)}
         onConfirm={() => void confirmImport()}
+      />
+      <ConfirmDialog
+        open={Boolean(pendingDelete)}
+        title="Delete this transfer record?"
+        description="This removes the transfer history and its stored archive file only. Existing movies, documents, chunks, and embeddings will not be deleted."
+        busy={busy === `delete-${pendingDelete?.id}`}
+        onCancel={() => setPendingDelete(undefined)}
+        onConfirm={() => void deleteTransfer()}
       />
     </div>
   );

@@ -96,6 +96,11 @@ export const adminRoutes = (): Router => {
     validate({ params: jobIdSchema }),
     asyncHandler((req, res) => AdminController.knowledgeBaseTransfer(req, res)),
   );
+  router.delete(
+    '/knowledge-base/transfers/:id',
+    validate({ params: jobIdSchema }),
+    asyncHandler((req, res) => AdminController.deleteKnowledgeBaseTransfer(req, res)),
+  );
   router.get(
     '/etl/cache-status',
     asyncHandler((req, res) => AdminController.cacheStatus(req, res)),
