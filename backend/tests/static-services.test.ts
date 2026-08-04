@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AuthService, TokenService } from '@/services/auth';
-import { ConversationManagerService, LlmChatService } from '@/services/chat';
+import { ConversationService } from '@/services/conversations';
 import { EtlService, LocalEmbeddingService } from '@/services/embeddings';
 import { RetrievalService } from '@/services/rag';
 
@@ -18,8 +18,7 @@ describe('static service APIs', () => {
   });
 
   it('exposes chat and retrieval operations statically', () => {
-    expectStatic(ConversationManagerService, 'respond');
-    expectStatic(LlmChatService, 'stream');
+    expectStatic(ConversationService, 'respond');
     expectStatic(RetrievalService, 'retrieve');
   });
 

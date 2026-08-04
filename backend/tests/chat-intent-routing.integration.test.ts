@@ -1,14 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Intent } from '@/interfaces/query-understanding';
 import { ConversationRepository } from '@/repositories/conversations';
-import { ConversationManagerService } from '@/services/chat';
+import { ConversationService } from '@/services/conversations';
 import { LLMGenerationEngine } from '@/services/generation';
 import { QueryAnalysisEngine } from '@/services/query-understanding';
 import { RetrievalEngine } from '@/services/retrieval-engine';
 
 const collect = async (query: string) => {
   const events: Array<{ event: string; data: unknown }> = [];
-  for await (const event of ConversationManagerService.respond(
+  for await (const event of ConversationService.respond(
     'user-id',
     'conversation-id',
     query,
@@ -24,13 +24,13 @@ const arrangeConversation = () => {
     summary: null,
     messages: [],
   } as never);
-  vi.spyOn(ConversationRepository, 'addMessage').mockResolvedValue({ id: 'message-id' } as never);
   vi.spyOn(ConversationRepository, 'getStateSnapshot').mockResolvedValue({
     data: null,
     updatedAt: null,
   });
 
-  return vi.spyOn(ConversationRepository, 'commitAssistantTurn')
+  return vi
+    .spyOn(ConversationRepository, 'commitTurn')
     .mockResolvedValue({ id: 'message-id' } as never);
 };
 
@@ -76,7 +76,24 @@ describe('chat intent routing', () => {
     expect(retrieval).toHaveBeenCalledOnce();
     expect(retrieval.mock.calls[0]?.[1]).toBe(await analyze.mock.results[0]?.value);
     expect(saveState).toHaveBeenCalledOnce();
-    expect(events.find(({ event }) => event === 'token')?.data).toEqual({ token: 'Hello!' });
+    const generationMetadata: unknown = expect.objectContaining({
+      provider: 'test',
+      model: 'test',
+    });
+    expect(saveState).toHaveBeenCalledWith(
+      'conversation-id',
+      null,
+      expect.any(Object),
+      'Hi',
+      'Hello!',
+      expect.objectContaining({
+        model: 'test:test',
+        metadata: generationMetadata,
+      }),
+    );
+    expect(events.find(({ event }) => event === 'token')?.data).toEqual({
+      token: 'Hello!',
+    });
   });
 
   it('passes movie analysis directly to retrieval before generation', async () => {

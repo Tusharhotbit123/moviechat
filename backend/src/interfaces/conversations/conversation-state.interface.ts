@@ -39,7 +39,7 @@ export interface ConversationState {
   activeEntities: string[];
   activeMovie: string | null;
   activeMovies: string[];
-  activeLinkedEntities?: LinkedEntity[];
+  activeLinkedEntities: LinkedEntity[];
   answerPreferences: AnswerPreferences;
   activeFranchise: string | null;
   activeFranchises: string[];

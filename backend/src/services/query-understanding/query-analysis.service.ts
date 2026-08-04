@@ -37,7 +37,7 @@ export class QueryAnalysisEngine {
   ): Promise<QueryAnalysisResult> {
     const intent = await dependencies.classifyIntent(query.normalizedQuery);
     const emotion = await dependencies.classifyEmotion(query.normalizedQuery);
-    const semanticQuery = resolution?.resolvedQuery ?? query.originalQuery;
+    const semanticQuery = query.originalQuery;
     const deterministic = NlpQueryAnalyzer.analyze(semanticQuery);
     const contextRequired =
       ConversationContextAnalyzer.requiresContext(deterministic) ||
@@ -75,10 +75,23 @@ export class QueryAnalysisEngine {
         normalizedValue: entity.normalizedName,
         confidence: entity.confidence,
       });
-    const constraints = {
-      ...(resolution?.resolvedConstraints ?? {}),
-      ...ConstraintExtractor.extract(deterministic),
+    const resolvedConstraints = resolution?.resolvedConstraints ?? {};
+    const currentConstraints = ConstraintExtractor.extract(deterministic);
+    const constraints: Record<string, string | number | boolean | readonly string[]> = {
+      ...resolvedConstraints,
     };
+    for (const [key, current] of Object.entries(currentConstraints)) {
+      const previous = constraints[key];
+      constraints[key] =
+        Array.isArray(previous) && Array.isArray(current)
+          ? [
+              ...new Set<string>([
+                ...(previous as readonly string[]),
+                ...(current as readonly string[]),
+              ]),
+            ]
+          : current;
+    }
     const overallConfidence = unresolvedConversationReference
       ? (resolution?.confidence ?? 0)
       : decision.usedDeterministicFallback

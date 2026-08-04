@@ -1,7 +1,6 @@
 import { Router } from 'express';
 import { API_PREFIX } from '@/constants';
 import { authRoutes } from '@/routes/auth';
-import { chatRoutes } from '@/routes/chat';
 import { conversationRoutes } from '@/routes/conversations';
 import { movieRoutes } from '@/routes/movies';
 import { searchRoutes } from '@/routes/search';
@@ -18,8 +17,7 @@ export const buildApiRouter = (): Router => {
   api.use('/auth', authRoutes());
   api.use('/users', userRoutes());
   api.use('/movies', movieRoutes());
-  api.use('/conversations', conversationRoutes());
-  api.use('/chat', chatRoutes());
+  api.use(conversationRoutes());
   api.use('/search', searchRoutes());
   api.use('/admin', adminRoutes());
   root.use(API_PREFIX, api);

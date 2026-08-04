@@ -8,7 +8,7 @@ import { logger } from '@/logger';
 import { LocalEmbeddingService } from '@/services/embeddings';
 import { EtlService } from '@/services/embeddings';
 import type { IngestionEvent } from '@/services/wikipedia';
-import { LlmChatService } from '@/services/chat';
+import { LLMFactory } from '@/services/llm';
 import { queues } from '@/queues';
 import {
   IngestionJobService,
@@ -346,16 +346,19 @@ work(QUEUES.summary, async ({ conversationId }) => {
     include: { messages: { orderBy: { createdAt: 'asc' }, take: 100 } },
   });
   if (!conversation) return null;
-  const summary = await LlmChatService.chat([
-    {
-      role: 'system',
-      content: 'Summarize this movie conversation faithfully in under 300 words.',
-    },
-    {
-      role: 'user',
-      content: conversation.messages.map((m) => `${m.role}: ${m.content}`).join('\n'),
-    },
-  ]);
+  const summary = await LLMFactory.getAnswerGateway().chat({
+    messages: [
+      {
+        role: 'system',
+        content: 'Summarize this movie conversation faithfully in under 300 words.',
+      },
+      {
+        role: 'user',
+        content: conversation.messages.map((m) => `${m.role}: ${m.content}`).join('\n'),
+      },
+    ],
+    temperature: 0.2,
+  });
   await prisma.conversation.update({ where: { id: conversation.id }, data: { summary } });
 
   return { summary };

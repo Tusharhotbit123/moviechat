@@ -7,35 +7,45 @@ import {
   conversationIdSchema,
   createConversationSchema,
   listConversationSchema,
+  streamChatBodySchema,
+  streamChatParamsSchema,
 } from '@/dto/conversations';
 
 export const conversationRoutes = (): Router => {
   const r = Router();
   r.use(authenticate());
   r.post(
-    '/',
+    '/conversations',
     validate({ body: createConversationSchema }),
     asyncHandler((req, res) => ConversationController.create(req, res)),
   );
   r.get(
-    '/',
+    '/conversations',
     validate({ query: listConversationSchema }),
     asyncHandler((req, res) => ConversationController.list(req, res)),
   );
   r.get(
-    '/:id',
+    '/conversations/:id',
     validate({ params: conversationIdSchema }),
     asyncHandler((req, res) => ConversationController.get(req, res)),
   );
   r.patch(
-    '/:id/archive',
+    '/conversations/:id/archive',
     validate({ params: conversationIdSchema }),
     asyncHandler((req, res) => ConversationController.archive(req, res)),
   );
   r.delete(
-    '/:id',
+    '/conversations/:id',
     validate({ params: conversationIdSchema }),
     asyncHandler((req, res) => ConversationController.remove(req, res)),
+  );
+  r.post(
+    '/chat/:conversationId/stream',
+    validate({
+      params: streamChatParamsSchema,
+      body: streamChatBodySchema,
+    }),
+    asyncHandler((req, res) => ConversationController.stream(req, res)),
   );
 
   return r;

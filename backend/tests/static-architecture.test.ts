@@ -11,7 +11,6 @@ const applicationClasses = [
   'AuthService',
   'TokenService',
   'RedisCacheService',
-  'ConversationManagerService',
   'PromptService',
   'ConversationService',
   'LocalEmbeddingService',

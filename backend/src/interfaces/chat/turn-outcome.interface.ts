@@ -1,5 +1,6 @@
 import type { ConversationState } from '@/interfaces/conversations';
 import type { ExecutionResult } from '@/interfaces/execution';
+import type { GenerationResult } from '@/interfaces/generation';
 import type { RetrievedChunk } from '@/interfaces/rag';
 import type { QueryPlan } from '@/interfaces/query-understanding';
 
@@ -21,5 +22,6 @@ export interface TurnOutcome {
   execution: ExecutionResult | null;
   stateBefore: ConversationState;
   stateAfter: ConversationState;
+  generation?: GenerationResult;
   error?: string;
 }

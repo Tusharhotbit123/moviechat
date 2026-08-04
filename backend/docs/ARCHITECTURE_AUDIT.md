@@ -16,8 +16,8 @@ not redesigned.
 
 ```text
 HTTP request
-  → ChatController
-  → ConversationManagerService
+  → ConversationController
+  → ConversationService
   → TurnOrchestrator
       → QueryPreprocessingService
       → QueryAnalysisEngine
@@ -95,7 +95,7 @@ Removed:
 - the message-based generation compatibility adapter
 - the unused `GroundedAnswerService.sanitize` helper
 
-`ChatController` now calls `ConversationManagerService` directly. Prompt
+`ConversationController` now calls `ConversationService` directly. Prompt
 selection and construction remain exclusively in `PromptAssemblyEngine`.
 
 ### Pipeline experiments
@@ -108,8 +108,9 @@ Removed unused experimental implementations:
 - `PromptBudgeter`
 - `StructuredGenerationService`
 
-The current preprocessing pipeline, tracing, conversation memory, query-plan
-validator, and grounding-related structural validators were preserved.
+The current preprocessing pipeline, tracing, conversation memory, and query-plan
+validator were preserved. The unwired future grounding policy is retained under
+`services/generation` and is not part of the production call graph.
 
 ### Barrels and exports
 

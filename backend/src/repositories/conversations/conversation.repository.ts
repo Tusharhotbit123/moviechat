@@ -1,9 +1,7 @@
-import type { MessageRole, Prisma } from '@prisma/client';
+import type { Prisma } from '@prisma/client';
 import { prisma } from '@/config';
 
 export class ConversationRepository {
-
-  
   static create(userId: string, title: string) {
     return prisma.conversation.create({ data: { userId, title } });
   }
@@ -47,37 +45,6 @@ export class ConversationRepository {
     });
   }
 
-  static addMessage(
-    conversationId: string,
-    role: MessageRole,
-    content: string,
-    extra: {
-      sources?: Prisma.InputJsonValue;
-      metadata?: Prisma.InputJsonValue;
-      model?: string;
-    } = {},
-  ) {
-    return prisma.$transaction(async (tx) => {
-      const message = await tx.message.create({
-        data: { conversationId, role, content, ...extra },
-      });
-      await tx.conversation.update({
-        where: { id: conversationId },
-        data: { lastMessageAt: message.createdAt },
-      });
-
-      return message;
-    });
-  }
-
-  static updateSummary(id: string, summary: string) {
-    return prisma.conversation.update({ where: { id }, data: { summary } });
-  }
-
-  static async getState(conversationId: string): Promise<unknown> {
-    return (await prisma.conversationStateRecord.findUnique({ where: { conversationId }, select: { data: true } }))?.data ?? null;
-  }
-
   static async getStateSnapshot(conversationId: string): Promise<{
     data: unknown;
     updatedAt: Date | null;
@@ -92,19 +59,12 @@ export class ConversationRepository {
       : { data: null, updatedAt: null };
   }
 
-  static saveState(conversationId: string, data: Prisma.InputJsonValue) {
-    return prisma.conversationStateRecord.upsert({
-      where: { conversationId },
-      create: { conversationId, data },
-      update: { data },
-    });
-  }
-
-  static commitAssistantTurn(
+  static commitTurn(
     conversationId: string,
     expectedStateUpdatedAt: Date | null,
     state: Prisma.InputJsonValue,
-    content: string,
+    userContent: string,
+    assistantContent: string,
     extra: {
       sources?: Prisma.InputJsonValue;
       metadata?: Prisma.InputJsonValue;
@@ -124,20 +84,30 @@ export class ConversationRepository {
           where: { conversationId },
           select: { conversationId: true },
         });
-        if (existing) throw new Error('Conversation state was created during turn execution');
+        if (existing)
+          throw new Error('Conversation state was created during turn execution');
         await tx.conversationStateRecord.create({
           data: { conversationId, data: state },
         });
       }
-      const message = await tx.message.create({
-        data: { conversationId, role: 'ASSISTANT', content, ...extra },
+      const userMessage = await tx.message.create({
+        data: { conversationId, role: 'USER', content: userContent },
+      });
+      const assistantMessage = await tx.message.create({
+        data: {
+          conversationId,
+          role: 'ASSISTANT',
+          content: assistantContent,
+          createdAt: new Date(userMessage.createdAt.getTime() + 1),
+          ...extra,
+        },
       });
       await tx.conversation.update({
         where: { id: conversationId },
-        data: { lastMessageAt: message.createdAt },
+        data: { lastMessageAt: assistantMessage.createdAt },
       });
 
-      return message;
+      return assistantMessage;
     });
   }
 }

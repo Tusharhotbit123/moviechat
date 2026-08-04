@@ -5,7 +5,8 @@ import {
   type QueryAnalysisResult,
   type QueryTask,
 } from '@/interfaces/query-understanding';
-import { ConversationResolver, ConversationStateService } from '@/services/conversations';
+import { ConversationContextService } from '@/services/conversations/conversation-context.service.js';
+import { ConversationStateService } from '@/services/conversations/conversation-state.service.js';
 import { QueryPreprocessingService } from '@/services/preprocessing';
 import {
   QueryAnalysisEngine,
@@ -99,22 +100,19 @@ export class DeterministicEvaluationAdapter implements EvaluationAdapter {
     const startedAt = performance.now();
     const previous = this.states.get(benchmark.id) ?? ConversationStateService.empty();
     const state = ConversationStateService.applyAnswerPreferences(previous, turn.query);
-    const canonical = QueryPreprocessingService.process(turn.query);
-    const resolution = ConversationResolver.resolve(canonical, state);
-    const resolvedCanonical =
-      resolution.resolvedQuery === canonical.originalQuery
-        ? canonical
-        : {
-            ...QueryPreprocessingService.process(resolution.resolvedQuery),
-            originalQuery: canonical.originalQuery,
-          };
+    const rawCanonical = QueryPreprocessingService.process(turn.query);
+    const resolution = ConversationContextService.resolve(rawCanonical, state);
+    const canonical =
+      resolution.resolvedQuery === rawCanonical.originalQuery
+        ? rawCanonical
+        : QueryPreprocessingService.process(resolution.resolvedQuery);
     const plannerStartedAt = performance.now();
     const analysis = await QueryAnalysisEngine.analyze(
-      resolvedCanonical,
+      canonical,
       offlineAnalysis,
       resolution,
     );
-    const plan = TaskPlanner.plan(resolvedCanonical, analysis);
+    const plan = TaskPlanner.plan(canonical, analysis);
     const plannerMs = performance.now() - plannerStartedAt;
     const nextState = ConversationStateService.updateAfterExecution(
       state,

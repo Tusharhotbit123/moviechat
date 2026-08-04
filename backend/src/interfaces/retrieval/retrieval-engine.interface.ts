@@ -6,10 +6,14 @@ import type { CanonicalQuery } from '@/services/preprocessing';
 
 export type CompactRetrievedChunk = Readonly<{
   id: string;
+  documentId?: string;
+  movieId?: string;
+  movieTitle?: string;
   score: number;
   source: string;
   section?: string;
   text: string;
+  metadata?: unknown;
 }>;
 
 export type RetrievalEngineResult = Readonly<{

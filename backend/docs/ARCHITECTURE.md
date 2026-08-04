@@ -30,8 +30,11 @@ controllers.
 - **Redis** stores caches and BullMQ queue state.
 - **BullMQ workers** process ingestion, embeddings, movie synchronization,
   cleanup, and summaries.
-- **TurnOrchestrator** runs the chat stages in a fixed order.
+- **ConversationService** owns conversation CRUD and the persisted chat-turn lifecycle.
+- **TurnOrchestrator** in `conversation-pipeline.service.ts` runs the AI stages in a fixed order.
 - **LLMFactory** supplies the configured planner and answer gateways.
+- **GroundingPolicy** is retained under `services/generation` as a future feature;
+  it is not wired into the production pipeline.
 
 ## Chat responsibility boundaries
 
@@ -40,7 +43,7 @@ Preprocessing → Conversation Resolution → Analysis → Planning → Retrieva
       → Context → Prompt → Generation → Post-processing
 ```
 
-Conversation Resolution owns deterministic references to prior entities and
+`ConversationContextService` owns deterministic references to prior entities and
 makes them explicit before analysis. Query Analysis owns semantic decisions.
 Later stages consume its immutable result and do not classify the query again.
 Retrieval finds evidence but does not build prompts. Context Assembly organizes

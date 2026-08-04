@@ -16,7 +16,8 @@ export class VectorRepository {
     const embeddingModel = LocalEmbeddingService.model;
 
     return prisma.$queryRaw<RetrievedChunk[]>`
-      SELECT c.id, c.document_id AS "documentId", d.title, c.content,
+      SELECT c.id, c.document_id AS "documentId", d.movie_id AS "movieId",
+        d.title, c.content,
         COALESCE(c.metadata->>'sourceUrl', d.source_uri) AS "sourceUri", c.metadata,
         COALESCE(1 - (c.embedding <=> ${vector}::vector), 0)::float AS score
       FROM knowledge_chunks c JOIN knowledge_documents d ON d.id = c.document_id
@@ -38,7 +39,8 @@ export class VectorRepository {
     const sections = filter?.sections ?? [];
 
     return prisma.$queryRaw<RetrievedChunk[]>`
-      SELECT c.id, c.document_id AS "documentId", d.title, c.content,
+      SELECT c.id, c.document_id AS "documentId", d.movie_id AS "movieId",
+        d.title, c.content,
         COALESCE(c.metadata->>'sourceUrl', d.source_uri) AS "sourceUri", c.metadata,
         ts_rank_cd(c.search_vector, plainto_tsquery('english', ${query}))::float AS score
       FROM knowledge_chunks c JOIN knowledge_documents d ON d.id = c.document_id
@@ -57,7 +59,8 @@ export class VectorRepository {
     if (!entities.length) return [];
 
     return prisma.$queryRaw<RetrievedChunk[]>`
-      SELECT c.id, c.document_id AS "documentId", d.title, c.content,
+      SELECT c.id, c.document_id AS "documentId", d.movie_id AS "movieId",
+        d.title, c.content,
         COALESCE(c.metadata->>'sourceUrl', d.source_uri) AS "sourceUri", c.metadata,
         1::float AS score
       FROM knowledge_chunks c
@@ -81,7 +84,8 @@ export class VectorRepository {
     const embeddingModel = LocalEmbeddingService.model;
 
     return prisma.$queryRaw<RetrievedChunk[]>`
-      SELECT c.id, c.document_id AS "documentId", d.title, c.content, COALESCE(c.metadata->>'sourceUrl', d.source_uri) AS "sourceUri", c.metadata,
+      SELECT c.id, c.document_id AS "documentId", d.movie_id AS "movieId",
+        d.title, c.content, COALESCE(c.metadata->>'sourceUrl', d.source_uri) AS "sourceUri", c.metadata,
         (
           0.75 * COALESCE(1 - (c.embedding <=> ${vector}::vector), 0)
           + 0.25 * COALESCE(

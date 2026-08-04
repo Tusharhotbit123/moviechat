@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { ConversationState } from '@/interfaces/conversations';
 import { Intent } from '@/interfaces/query-understanding';
-import { ConversationResolver, ConversationStateService } from '@/services/conversations';
+import { ConversationContextService } from '@/services/conversations/conversation-context.service.js';
+import { ConversationStateService } from '@/services/conversations/conversation-state.service.js';
 import { QueryPreprocessingService } from '@/services/preprocessing';
 import { QueryAnalysisEngine } from '@/services/query-understanding';
 
@@ -11,9 +12,12 @@ const state = (values: Partial<ConversationState>): ConversationState => ({
 });
 
 const resolve = (query: string, memory: Partial<ConversationState>) =>
-  ConversationResolver.resolve(QueryPreprocessingService.process(query), state(memory));
+  ConversationContextService.resolve(
+    QueryPreprocessingService.process(query),
+    state(memory),
+  );
 
-describe('ConversationResolver', () => {
+describe('ConversationContextService', () => {
   it('resolves a single movie pronoun', () => {
     const result = resolve('What is the budget of it?', {
       activeMovie: 'Interstellar',
@@ -58,7 +62,7 @@ describe('ConversationResolver', () => {
       });
       const processed = QueryPreprocessingService.process(resolution.resolvedQuery);
       const analysis = await QueryAnalysisEngine.analyze(
-        { ...processed, originalQuery: rawQuery },
+        processed,
         {
           classifyIntent: async () => ({ label: intent, confidence: 0.96 }),
           classifyEmotion: async () => ({
@@ -86,7 +90,7 @@ describe('ConversationResolver', () => {
     });
     const processed = QueryPreprocessingService.process(resolution.resolvedQuery);
     const analysis = await QueryAnalysisEngine.analyze(
-      { ...processed, originalQuery: rawQuery },
+      processed,
       {
         classifyIntent: async () => ({
           label: Intent.CLARIFICATION,
@@ -121,6 +125,21 @@ describe('ConversationResolver', () => {
     ]);
   });
 
+  it('resolves ordered references against the current comparison', () => {
+    const memory = {
+      activeMovies: ['Arrival', 'Contact'],
+      comparisonEntities: ['Arrival', 'Contact'],
+      lastComparedMovies: ['Arrival', 'Contact'],
+    };
+
+    expect(resolve('Tell me more about the first.', memory).resolvedQuery).toBe(
+      'Tell me more about Arrival.',
+    );
+    expect(resolve('Was the second film successful?', memory).resolvedQuery).toBe(
+      'Was Contact successful?',
+    );
+  });
+
   it('resolves singular and plural people deterministically', () => {
     expect(
       resolve('What awards did he win?', {
@@ -132,6 +151,29 @@ describe('ConversationResolver', () => {
         activePeople: ['Christopher Nolan', 'Steven Spielberg'],
       }).resolvedQuery,
     ).toBe('What films did Christopher Nolan and Steven Spielberg direct?');
+    expect(
+      resolve('What else did they direct?', {
+        activePeople: ['Christopher Nolan', 'Steven Spielberg'],
+      }).resolvedQuery,
+    ).toBe('What else did Christopher Nolan and Steven Spielberg direct?');
+  });
+
+  it('resolves role-specific references before generic movie pronouns', () => {
+    const memory = {
+      activeMovie: 'Interstellar',
+      activeMovies: ['Interstellar'],
+      activePeople: ['Christopher Nolan'],
+      recentlyMentionedEntities: [
+        { type: 'DIRECTOR' as const, name: 'Christopher Nolan' },
+      ],
+    };
+
+    expect(resolve('What else did that director make?', memory).resolvedQuery).toBe(
+      'What else did Christopher Nolan make?',
+    );
+    expect(resolve("What is that director's style?", memory).resolvedQuery).toBe(
+      "What is Christopher Nolan's style?",
+    );
   });
 
   it('preserves a resolved person type in Query Analysis', async () => {
@@ -141,7 +183,7 @@ describe('ConversationResolver', () => {
     });
     const processed = QueryPreprocessingService.process(resolution.resolvedQuery);
     const analysis = await QueryAnalysisEngine.analyze(
-      { ...processed, originalQuery: rawQuery },
+      processed,
       {
         classifyIntent: async () => ({
           label: Intent.ENTITY_INFO,
@@ -179,6 +221,15 @@ describe('ConversationResolver', () => {
     });
   });
 
+  it('uses the current franchise instead of stale franchise history', () => {
+    expect(
+      resolve('What about the sequel?', {
+        activeFranchise: 'Dune',
+        activeFranchises: ['Dune', 'The Dark Knight'],
+      }).resolvedQuery,
+    ).toBe('What about sequel to Dune?');
+  });
+
   it('preserves the active movie as a recommendation seed', () => {
     const result = resolve('What are similar movies?', {
       activeMovie: 'Interstellar',
@@ -192,18 +243,41 @@ describe('ConversationResolver', () => {
     });
   });
 
+  it('carries recommendation constraints without resolving request-level "it" as a movie', async () => {
+    const result = resolve('It should also have romance.', {
+      activeMovie: 'Alien',
+      activeMovies: ['Alien'],
+      previousTask: 'MOVIE_RECOMMENDATION',
+      previousConstraints: { genre: ['Horror'] },
+    });
+
+    expect(result.resolvedQuery).toBe('It should also have romance.');
+    expect(result.resolvedConstraints).toEqual({ genre: ['Horror'] });
+    expect(result.conversationReferences).toEqual([]);
+
+    const analysis = await QueryAnalysisEngine.analyze(
+      QueryPreprocessingService.process(result.resolvedQuery),
+      {
+        classifyIntent: async () => ({
+          label: Intent.RECOMMENDATION,
+          confidence: 0.96,
+        }),
+        classifyEmotion: async () => ({ label: 'neutral', confidence: 0.9 }),
+      },
+      result,
+    );
+    expect(analysis.constraints.genre).toEqual(['Horror', 'Romance']);
+    expect(analysis.entities).toEqual([]);
+  });
+
   it('resolves the remembered side of a comparison before analysis', async () => {
     const resolution = resolve('Compare it with Oppenheimer.', {
       activeMovie: 'Interstellar',
       activeMovies: ['Interstellar'],
     });
     const processed = QueryPreprocessingService.process(resolution.resolvedQuery);
-    const canonical = {
-      ...processed,
-      originalQuery: resolution.rawQuery,
-    };
     const analysis = await QueryAnalysisEngine.analyze(
-      canonical,
+      processed,
       {
         classifyIntent: async () => ({
           label: Intent.COMPARISON,

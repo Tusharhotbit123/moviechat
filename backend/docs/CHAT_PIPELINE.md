@@ -1,7 +1,8 @@
 # Chat pipeline
 
-`TurnOrchestrator` is the production entry point for a chat turn. It runs the
-stages below in order and returns a streamed response.
+`ConversationService.respond()` is the production application entry point for a
+chat turn. It delegates the AI stages below to `TurnOrchestrator`, which runs
+them in order and returns the turn outcome.
 
 ```text
 User query
@@ -69,7 +70,7 @@ Intent and emotion use separate local Transformers.js models. `ModelManager`
 loads them lazily, caches them, and never permits a runtime model download.
 Deterministic analyzers supply the remaining structured fields.
 
-Query Analysis consumes the resolved query and merges the resolver's typed
+Query Analysis consumes the resolved query and merges `ConversationContextService`'s typed
 entities and constraints into its immutable result. That same result is passed
 unchanged to downstream stages.
 

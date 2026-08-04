@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ConversationResolutionResult } from '@/interfaces/conversations';
 import { Intent, type QueryAnalysisResult } from '@/interfaces/query-understanding';
-import { TurnOrchestrator } from '@/services/chat';
-import { ConversationStateService } from '@/services/conversations';
+import { ConversationStateService } from '@/services/conversations/conversation-state.service.js';
+import { TurnOrchestrator } from '@/services/conversations/conversation-pipeline.service.js';
 import type { CanonicalQuery } from '@/services/preprocessing';
 import { TaskPlanner } from '@/services/query-understanding';
 
@@ -205,7 +205,7 @@ describe('Query Analysis single-owner production pipeline', () => {
     const canonicalQueries: CanonicalQuery[] = [];
     const analyze = vi.fn(
       async (canonical: CanonicalQuery, resolution: ConversationResolutionResult) => {
-        expect(canonical.originalQuery).toBe('What is the budget of it?');
+        expect(canonical.originalQuery).toBe('What is the budget of Interstellar?');
         expect(canonical.normalizedQuery).toBe('what is the budget of interstellar?');
         expect(resolution.resolvedEntities.map(({ name }) => name)).toEqual([
           'Interstellar',

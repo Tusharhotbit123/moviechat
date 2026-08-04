@@ -2,8 +2,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { describe, expect, it, vi } from 'vitest';
 import { PipelineTrace, getRequestLogContext, runWithRequestLogContext } from '@/logger';
 import { Intent, type QueryAnalysisResult } from '@/interfaces/query-understanding';
-import { TurnOrchestrator } from '@/services/chat';
-import { ConversationStateService } from '@/services/conversations';
+import { ConversationStateService } from '@/services/conversations/conversation-state.service.js';
+import { TurnOrchestrator } from '@/services/conversations/conversation-pipeline.service.js';
 import { TaskPlanner } from '@/services/query-understanding';
 
 const analysis: QueryAnalysisResult = Object.freeze({

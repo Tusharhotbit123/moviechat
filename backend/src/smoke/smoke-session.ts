@@ -1,6 +1,6 @@
 import type { RetrievedChunk } from '@/interfaces/rag';
-import { ConversationStateService } from '@/services/conversations';
-import { TurnOrchestrator } from '@/services/chat';
+import { ConversationStateService } from '@/services/conversations/conversation-state.service.js';
+import { TurnOrchestrator } from '@/services/conversations/conversation-pipeline.service.js';
 import type { SmokeTurn } from './smoke.types.js';
 
 const movieTitles = (

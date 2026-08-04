@@ -33,10 +33,10 @@ const movieCandidates = (state: ConversationState, plural: boolean): Candidate[]
       ? state.comparisonEntities
       : state.lastComparedMovies.length
         ? state.lastComparedMovies
-        : state.lastAssistantMovies.length
-          ? state.lastAssistantMovies
-          : state.lastRecommendation.length
-            ? state.lastRecommendation
+        : state.lastRecommendation.length
+          ? state.lastRecommendation
+          : state.lastAssistantMovies.length
+            ? state.lastAssistantMovies
             : state.activeMovies.length
               ? state.activeMovies
               : recentMovies.length
@@ -75,12 +75,29 @@ const peopleCandidates = (state: ConversationState, plural: boolean): Candidate[
 };
 
 const franchiseCandidates = (state: ConversationState): Candidate[] => {
-  const names = unique([
-    ...(state.activeFranchise ? [state.activeFranchise] : []),
-    ...state.activeFranchises,
-  ]);
+  if (state.activeFranchise)
+    return candidates('FRANCHISE', [state.activeFranchise], 'franchise_memory');
+  const names = unique([...state.activeFranchises]);
 
   return names.length === 1 ? candidates('FRANCHISE', names, 'franchise_memory') : [];
+};
+
+const roleCandidates = (
+  state: ConversationState,
+  type: Extract<QueryEntityType, 'ACTOR' | 'DIRECTOR'>,
+): Candidate[] => {
+  const linked = state.activeLinkedEntities
+    .filter((entity) => entity.type === type)
+    .map(({ title }) => title);
+  const recent = state.recentlyMentionedEntities
+    .filter((entity) => entity.type === type)
+    .map(({ name }) => name);
+  const names = unique([...recent, ...linked]);
+  if (names.length === 1) return candidates(type, names, 'conversation_memory');
+
+  return names.length === 0 && state.activePeople.length === 1
+    ? candidates(type, state.activePeople, 'conversation_memory')
+    : [];
 };
 
 const joined = (items: readonly Candidate[]): string =>
@@ -171,7 +188,7 @@ const immutableConstraints = (
     ),
   );
 
-export class ConversationResolver {
+export class ConversationContextService {
   static resolve(
     query: CanonicalQuery,
     state: ConversationState,
@@ -182,6 +199,13 @@ export class ConversationResolver {
     const references: ConversationReference[] = [];
     const constraints: Record<string, string | number | boolean | readonly string[]> = {};
     let recommendationSeedMovie: string | null = null;
+    const constraintFollowUp =
+      (state.previousTask === 'MOVIE_RECOMMENDATION' ||
+        state.previousTask === 'DATABASE_STATISTICS') &&
+      /^(?:and|also|but|with|it\s+should|they\s+should|make\s+(?:it|them))\b/iu.test(
+        rawQuery.trim(),
+      );
+    if (constraintFollowUp) Object.assign(constraints, state.previousConstraints);
 
     const pluralMovies = movieCandidates(state, true);
     const singularMovie = movieCandidates(state, false);
@@ -212,7 +236,7 @@ export class ConversationResolver {
 
     resolvedQuery = replace(
       resolvedQuery,
-      /\b(?:the\s+)?(?:first\s+one|former)\b/giu,
+      /\b(?:(?:the\s+)?first(?:\s+(?:one|movie|film))?|former)\b/giu,
       pluralMovies[0] ? [pluralMovies[0]] : [],
       references,
       entities,
@@ -220,7 +244,7 @@ export class ConversationResolver {
     );
     resolvedQuery = replace(
       resolvedQuery,
-      /\b(?:the\s+)?(?:second\s+one|other\s+one|latter)\b/giu,
+      /\b(?:(?:the\s+)?second(?:\s+(?:one|movie|film))?|(?:the\s+)?other\s+one|latter)\b/giu,
       pluralMovies[1] ? [pluralMovies[1]] : [],
       references,
       entities,
@@ -233,6 +257,38 @@ export class ConversationResolver {
       references,
       entities,
       0.97,
+    );
+    const director = roleCandidates(state, 'DIRECTOR');
+    const actor = roleCandidates(state, 'ACTOR');
+    resolvedQuery = replace(
+      resolvedQuery,
+      /\b(?:that|this|the)\s+director's\b/giu,
+      director,
+      references,
+      entities,
+      0.98,
+      true,
+      state.activePeople.length > 1 ? 'AMBIGUOUS' : 'UNRESOLVED',
+    );
+    resolvedQuery = replace(
+      resolvedQuery,
+      /\b(?:that|this|the)\s+director\b/giu,
+      director,
+      references,
+      entities,
+      0.98,
+      false,
+      state.activePeople.length > 1 ? 'AMBIGUOUS' : 'UNRESOLVED',
+    );
+    resolvedQuery = replace(
+      resolvedQuery,
+      /\b(?:that|this|the)\s+actor\b/giu,
+      actor,
+      references,
+      entities,
+      0.98,
+      false,
+      state.activePeople.length > 1 ? 'AMBIGUOUS' : 'UNRESOLVED',
     );
     resolvedQuery = replace(
       resolvedQuery,
@@ -256,13 +312,17 @@ export class ConversationResolver {
     );
 
     const peopleContext =
-      /\b(?:person|people|director|actor|writer|composer|awards?|films?\s+did)\b/iu.test(
+      /\b(?:person|people|director|directed?|actor|writer|composer|awards?|films?\s+did)\b/iu.test(
         rawQuery,
       );
+    const pluralReferent =
+      peopleContext || (!pluralMovies.length && pluralPeople.length)
+        ? pluralPeople
+        : pluralMovies;
     resolvedQuery = replace(
       resolvedQuery,
       /\b(?:they|them|these\s+people|those\s+people)\b/giu,
-      peopleContext ? pluralPeople : pluralMovies,
+      pluralReferent,
       references,
       entities,
       0.95,
@@ -300,7 +360,9 @@ export class ConversationResolver {
     );
     resolvedQuery = replace(
       resolvedQuery,
-      /\b(?:this\s+movie|that\s+movie|the\s+movie|it|this|that)\b/giu,
+      constraintFollowUp
+        ? /\b(?:this\s+movie|that\s+movie|the\s+movie)\b/giu
+        : /\b(?:this\s+movie|that\s+movie|the\s+movie|it|this|that)\b/giu,
       singularMovie,
       references,
       entities,

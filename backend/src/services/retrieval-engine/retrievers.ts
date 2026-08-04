@@ -12,10 +12,14 @@ const compact = (chunk: RetrievedChunk): CompactRetrievedChunk => {
 
   return {
     id: chunk.id,
+    documentId: chunk.documentId,
+    ...(chunk.movieId ? { movieId: chunk.movieId } : {}),
+    movieTitle: chunk.title.replace(/\s+\(film\)$/iu, '').trim(),
     score: Math.max(0, Math.min(1, chunk.score)),
     source: chunk.sourceUri || chunk.title,
     ...(section ? { section } : {}),
     text: chunk.content,
+    metadata: chunk.metadata,
   };
 };
 
@@ -82,15 +86,8 @@ export const ExactEntityRetriever: Retriever = {
     ).map(compact),
 };
 
-export const ConversationMemoryRetriever: Retriever = {
-  name: 'conversation-memory',
-  supports: (strategy) => strategy === 'MEMORY',
-  retrieve: async () => [],
-};
-
 export const defaultRetrievers: readonly Retriever[] = [
   PgVectorRetriever,
   Bm25Retriever,
   ExactEntityRetriever,
-  ConversationMemoryRetriever,
 ];
