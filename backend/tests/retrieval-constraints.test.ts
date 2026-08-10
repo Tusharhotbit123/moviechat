@@ -4,14 +4,15 @@ import { prisma } from '@/config';
 import type { QueryAnalysisResult, QueryConstraints } from '@/interfaces/query-understanding';
 import { Intent } from '@/interfaces/query-understanding';
 import { VectorRepository, buildMovieConstraintFilter } from '@/repositories/rag';
-import { LocalEmbeddingService } from '@/services/embeddings';
-import { QueryPreprocessingService } from '@/services/preprocessing';
+import { LocalEmbeddingService } from '@/services/knowledge/embeddings';
+import { QueryPreprocessingService } from '@/services/chat/preprocessing';
 import {
   Bm25Retriever,
   ExactEntityRetriever,
+  keywordRetrievalQuery,
   PgVectorRetriever,
-  RetrievalEngine,
-} from '@/services/retrieval-engine';
+} from '@/services/chat/retrieval/retrievers.js';
+import { ChatRetrievalService } from '@/services/chat/retrieval';
 
 const sqlText = (query: Prisma.Sql): string => query.strings.join('?');
 const isSql = (value: unknown): value is Prisma.Sql =>
@@ -128,22 +129,21 @@ describe('constraint-aware retrieval integration', () => {
     const keyword = vi.spyOn(VectorRepository, 'keywordSearch').mockResolvedValue([]);
     const exact = vi.spyOn(VectorRepository, 'exactEntitySearch').mockResolvedValue([]);
 
-    const result = await RetrievalEngine.retrieve(canonical, analysis, {
+    const result = await ChatRetrievalService.retrieve(canonical, analysis, {
       retrievers: [PgVectorRetriever, Bm25Retriever, ExactEntityRetriever],
     });
 
-    expect(vector).toHaveBeenCalledWith([0, 0], 24, {
+    const filter = {
       constraints,
       movieIds: [],
-    }, undefined);
-    expect(keyword).toHaveBeenCalledWith(canonical.normalizedQuery, 24, {
-      constraints,
-      movieIds: [],
-    }, undefined);
-    expect(exact).toHaveBeenCalledWith(['Arrival'], 24, {
-      constraints,
-      movieIds: [],
-    }, undefined);
+    };
+    expect(vector).toHaveBeenCalledWith([0, 0], 24, filter);
+    expect(keyword).toHaveBeenCalledWith(
+      keywordRetrievalQuery(canonical, analysis),
+      24,
+      filter,
+    );
+    expect(exact).toHaveBeenCalledWith(['Arrival'], 24, filter);
     expect(result).toMatchObject({ chunks: [], totalChunks: 0, confidence: 0 });
   });
 });

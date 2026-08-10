@@ -1,6 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../src/config/database.js';
-import { LocalEmbeddingService } from '../src/services/embeddings/local-embedding.service.js';
+import { LocalEmbeddingService } from '../src/services/knowledge/embeddings/local-embedding.service.js';
 
 type EmbeddingRow = Readonly<{
   id: string;

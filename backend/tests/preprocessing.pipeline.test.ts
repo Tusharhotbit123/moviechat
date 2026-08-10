@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { QueryPreprocessingService, type QueryProcessor } from '@/services/preprocessing';
+import { QueryPreprocessingService, type QueryProcessor } from '@/services/chat/preprocessing';
 
 describe('QueryPreprocessingService', () => {
   it('returns only the canonical query without internal stage snapshots', () => {

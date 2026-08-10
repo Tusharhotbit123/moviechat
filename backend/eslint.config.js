@@ -60,7 +60,7 @@ export default tseslint.config(
         },
         {
           selector:
-            'NewExpression[callee.name=/^(AuthRepository|ConversationRepository|VectorRepository|UserRepository|AuthService|TokenService|RedisCacheService|ChatService|OpenAiChatService|PromptService|ConversationService|OpenAiEmbeddingService|RetrievalService|UserService|EtlService|LiveMovieSyncService|CsvDocumentSource|JsonDocumentSource|MarkdownDocumentSource|TmdbDocumentSource|TmdbService|TmdbGateway)$/]',
+            'NewExpression[callee.name=/^(AuthRepository|ConversationRepository|VectorRepository|AuthService|TokenService|ChatService|OpenAiChatService|PromptService|ConversationService|OpenAiEmbeddingService|ChatRetrievalService|EtlService|WikipediaService|LiveMovieSyncService|CsvDocumentSource|JsonDocumentSource|MarkdownDocumentSource|TmdbDocumentSource|TmdbGateway)$/]',
           message: 'Application-owned classes must only be used statically.',
         },
       ],
@@ -87,7 +87,7 @@ export default tseslint.config(
         'error',
         {
           selector:
-            'NewExpression[callee.name=/^(AuthRepository|ConversationRepository|VectorRepository|UserRepository|AuthService|TokenService|RedisCacheService|ChatService|OpenAiChatService|PromptService|ConversationService|OpenAiEmbeddingService|RetrievalService|UserService|EtlService|LiveMovieSyncService|CsvDocumentSource|JsonDocumentSource|MarkdownDocumentSource|TmdbDocumentSource|TmdbService|TmdbGateway)$/]',
+            'NewExpression[callee.name=/^(AuthRepository|ConversationRepository|VectorRepository|AuthService|TokenService|ChatService|OpenAiChatService|PromptService|ConversationService|OpenAiEmbeddingService|ChatRetrievalService|EtlService|WikipediaService|LiveMovieSyncService|CsvDocumentSource|JsonDocumentSource|MarkdownDocumentSource|TmdbDocumentSource|TmdbGateway)$/]',
           message: 'Application-owned classes must only be used statically.',
         },
       ],

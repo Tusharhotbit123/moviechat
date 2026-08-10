@@ -7,21 +7,19 @@ import type {
   DebugQueryDto,
   DebugRetrieveDto,
 } from '@/dto/debug';
-import { QueryPreprocessingService } from '@/services/preprocessing';
+import { QueryPreprocessingService } from '@/services/chat/preprocessing';
+import { QueryAnalysisEngine } from '@/services/chat/query-understanding';
 import {
   EmotionClassificationNetwork,
   IntentClassificationNetwork,
-  QueryAnalysisEngine,
-} from '@/services/query-understanding';
-import {
-  defaultRetrievers,
-  RetrievalEngine,
-  RetrievalStrategyRouter,
-} from '@/services/retrieval-engine';
-import { ContextAssemblyEngine, defaultContextSources } from '@/services/context-assembly';
-import { PromptAssemblyEngine } from '@/services/prompt-assembly';
-import { LLMGenerationEngine } from '@/services/generation';
-import { ResponsePostProcessingEngine } from '@/services/postprocessing';
+} from '@/services/chat/query-understanding/neural-classifiers.service.js';
+import { ChatRetrievalService } from '@/services/chat/retrieval';
+import { selectRetrievers } from '@/services/chat/retrieval/retrieval-components.js';
+import { defaultRetrievers } from '@/services/chat/retrieval/retrievers.js';
+import { ContextAssemblyEngine, defaultContextSources } from '@/services/chat/context-assembly';
+import { PromptAssemblyEngine } from '@/services/chat/prompt-assembly';
+import { LLMGenerationEngine } from '@/services/chat/generation';
+import { ResponsePostProcessingEngine } from '@/services/chat/postprocessing';
 import { success } from '@/utils';
 
 export class DebugController {
@@ -55,10 +53,10 @@ export class DebugController {
     const { query, topK } = req.body as DebugRetrieveDto;
     const canonical = QueryPreprocessingService.process(query);
     const analysis = await QueryAnalysisEngine.analyze(canonical);
-    const result = await RetrievalEngine.retrieve(canonical, analysis, {
+    const result = await ChatRetrievalService.retrieve(canonical, analysis, {
       ...(topK === undefined ? {} : { topN: topK }),
     });
-    const retrieversUsed = RetrievalStrategyRouter.select(
+    const retrieversUsed = result.diagnostics?.retrieversUsed ?? selectRetrievers(
       result.strategy,
       defaultRetrievers,
     ).map(({ name }) => name);
@@ -83,7 +81,7 @@ export class DebugController {
     } = req.body as DebugContextDto;
     const canonical = QueryPreprocessingService.process(query);
     const analysis = await QueryAnalysisEngine.analyze(canonical);
-    const retrieval = await RetrievalEngine.retrieve(canonical, analysis, {
+    const retrieval = await ChatRetrievalService.retrieve(canonical, analysis, {
       ...(topK === undefined ? {} : { topN: topK }),
     });
     const result = await ContextAssemblyEngine.assemble(
@@ -117,7 +115,7 @@ export class DebugController {
     } = req.body as DebugPromptDto;
     const canonical = QueryPreprocessingService.process(query);
     const analysis = await QueryAnalysisEngine.analyze(canonical);
-    const retrieval = await RetrievalEngine.retrieve(canonical, analysis, {
+    const retrieval = await ChatRetrievalService.retrieve(canonical, analysis, {
       ...(topK === undefined ? {} : { topN: topK }),
     });
     const context = await ContextAssemblyEngine.assemble(

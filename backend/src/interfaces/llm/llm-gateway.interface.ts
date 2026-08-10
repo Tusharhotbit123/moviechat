@@ -11,6 +11,8 @@ export interface LlmChatRequest extends LlmGenerationOptions {
 
 export type LLMProvider = 'ollama' | 'groq' | 'gemini' | 'openrouter';
 
+export const OPENROUTER_LLAMA_MODEL = 'meta-llama/llama-3.1-8b-instruct';
+
 export interface LLMGateway {
   readonly name: LLMProvider;
   readonly model: string;

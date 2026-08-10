@@ -6,7 +6,7 @@ import {
   pipeline,
   type PipelineType,
 } from '@huggingface/transformers';
-import { validateLocalModelDirectory } from '../src/services/query-understanding/local-model-files.js';
+import { validateLocalModelDirectory } from '../src/utils/local-model-files.js';
 
 type ModelSetup = Readonly<{
   name: 'intent' | 'emotion' | 'embedding';

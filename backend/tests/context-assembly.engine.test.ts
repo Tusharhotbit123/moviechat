@@ -8,8 +8,8 @@ import {
   ContextDeduplicator,
   ContextRanker,
   TokenEstimator,
-} from '@/services/context-assembly';
-import { QueryPreprocessingService } from '@/services/preprocessing';
+} from '@/services/chat/context-assembly';
+import { QueryPreprocessingService } from '@/services/chat/preprocessing';
 
 const query = QueryPreprocessingService.process('Tell me about Arrival');
 

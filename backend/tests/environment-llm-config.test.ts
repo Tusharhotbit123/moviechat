@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseEnvironment } from '@/config/env.js';
+import { OPENROUTER_LLAMA_MODEL } from '@/interfaces/llm';
 
 const configuration = (overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv => ({
   ...process.env,
@@ -69,6 +70,35 @@ describe('LLM environment configuration', () => {
         }),
       ),
     ).toThrow(/Invalid environment: ANSWER_PROVIDER:/);
+  });
+
+  it('requires the OpenRouter key and exact Llama 3.1 8B model only when selected', () => {
+    expect(() =>
+      parseEnvironment(configuration({
+        ANSWER_PROVIDER: 'openrouter',
+        ANSWER_MODEL: OPENROUTER_LLAMA_MODEL,
+        OPENROUTER_API_KEY: '',
+      })),
+    ).toThrow('OPENROUTER_API_KEY is required when answer provider is openrouter');
+    expect(() =>
+      parseEnvironment(configuration({
+        ANSWER_PROVIDER: 'openrouter',
+        ANSWER_MODEL: 'meta-llama/a-different-model',
+        OPENROUTER_API_KEY: 'configured',
+      })),
+    ).toThrow(`OpenRouter answer model must be ${OPENROUTER_LLAMA_MODEL}`);
+    expect(
+      parseEnvironment(configuration({
+        ANSWER_PROVIDER: 'openrouter',
+        ANSWER_MODEL: OPENROUTER_LLAMA_MODEL,
+        OPENROUTER_API_KEY: 'configured',
+      })),
+    ).toMatchObject({
+      ANSWER_PROVIDER: 'openrouter',
+      ANSWER_MODEL: OPENROUTER_LLAMA_MODEL,
+      OPENROUTER_API_KEY: 'configured',
+      OPENROUTER_BASE_URL: 'https://openrouter.ai/api/v1',
+    });
   });
 
   it('provides local offline query-analysis model paths', () => {

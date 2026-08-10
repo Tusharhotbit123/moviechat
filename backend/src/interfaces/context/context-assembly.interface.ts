@@ -1,6 +1,6 @@
 import type { QueryAnalysisResult } from '@/interfaces/query-understanding';
 import type { RetrievalEngineResult } from '@/interfaces/retrieval';
-import type { CanonicalQuery } from '@/services/preprocessing';
+import type { CanonicalQuery } from '@/services/chat/preprocessing';
 
 export type ContextBlockType =
   | 'retrieval'
@@ -14,6 +14,7 @@ export type ContextBlock = Readonly<{
   source: string;
   priority: number;
   content: string;
+  evidenceId?: string;
 }>;
 
 export type ConversationContextItem = Readonly<{

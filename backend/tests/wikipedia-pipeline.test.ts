@@ -1,12 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ChunkGenerator } from '@/services/wikipedia/chunk-generator.service.js';
-import { CsvIngestionService } from '@/services/wikipedia/csv-ingestion.service.js';
-import { InfoboxExtractor } from '@/services/wikipedia/infobox-extractor.service.js';
-import { SectionExtractor } from '@/services/wikipedia/section-extractor.service.js';
-import { CanonicalMovieParser } from '@/services/wikipedia/canonical-movie-parser.service.js';
-import { WikipediaIngestionService } from '@/services/wikipedia/wikipedia-ingestion.service.js';
-import { WikipediaResolver } from '@/services/wikipedia/wikipedia-resolver.service.js';
-import { WikipediaPersistenceService } from '@/services/wikipedia/persistence.service.js';
+import { ChunkGenerator } from '@/services/knowledge/wikipedia/chunk-generator.service.js';
+import { CsvIngestionService } from '@/services/knowledge/wikipedia/csv-ingestion.service.js';
+import { WikipediaContentExtractor } from '@/services/knowledge/wikipedia/wikipedia-content.extractor.js';
+import { WikipediaService } from '@/services/knowledge/wikipedia';
+import { WikipediaResolver } from '@/services/knowledge/wikipedia/wikipedia-resolver.service.js';
+import { WikipediaPersistenceService } from '@/services/knowledge/wikipedia/persistence.service.js';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -15,16 +13,20 @@ afterEach(() => {
 describe('Wikipedia movie ingestion components', () => {
   it('accepts title/year manifests with optional IMDb IDs', () => {
     expect(
-      CsvIngestionService.parse('title,year,imdb_id\nArrival,2016,tt2543164\nHeat,1995,'),
+      WikipediaService.parseManifest(
+        'title,year,imdb_id\nArrival,2016,tt2543164\nHeat,1995,',
+      ),
     ).toEqual([
       { title: 'Arrival', year: 2016, imdbId: 'tt2543164', rowNumber: 2 },
       { title: 'Heat', year: 1995, rowNumber: 3 },
     ]);
-    expect(() => CsvIngestionService.parse('title,year\nArrival,nope')).toThrow(/row 2/i);
+    expect(() => WikipediaService.parseManifest('title,year\nArrival,nope')).toThrow(
+      /row 2/i,
+    );
   });
 
   it('extracts nested film infobox fields without crossing template boundaries', () => {
-    const result = InfoboxExtractor.extract(`{{Infobox film
+    const result = WikipediaContentExtractor.extractInfobox(`{{Infobox film
 | name = Arrival
 | director = [[Denis Villeneuve]]
 | starring = {{Plainlist|* [[Amy Adams]]\n* [[Jeremy Renner]]}}
@@ -37,7 +39,7 @@ Lead text.`);
   });
 
   it('preserves meaningful section boundaries and chunks sections independently', () => {
-    const sections = SectionExtractor.extract(
+    const sections = WikipediaContentExtractor.extractSections(
       '<p>Lead facts.</p><h2>Plot</h2><p>Plot facts.</p><h2>Production</h2><p>Production facts.</p><h2>References</h2><p>Ignored.</p>',
     );
     expect(sections.map((section) => section.name)).toEqual([
@@ -45,20 +47,21 @@ Lead text.`);
       'Plot',
       'Production',
     ]);
-    const chunks = ChunkGenerator.generate({
-      input: { title: 'Example', year: 2001, rowNumber: 2 },
-      page: {
-        pageId: 10,
-        revisionId: 20,
-        title: 'Example (film)',
-        sourceUrl: 'https://en.wikipedia.org/?curid=10',
-        wikitext: '',
-        html: '',
-        sections: [],
-      },
-      infobox: { director: 'A Director' },
-      sections,
-    });
+    const chunks = ChunkGenerator.generate(
+      WikipediaService.mapMovie({
+        input: { title: 'Example', year: 2001, rowNumber: 2 },
+        page: {
+          pageId: 10,
+          revisionId: 20,
+          title: 'Example (film)',
+          sourceUrl: 'https://en.wikipedia.org/?curid=10',
+          wikitext: '',
+          html: '',
+        },
+        infobox: { director: 'A Director' },
+        sections,
+      }),
+    );
     expect(chunks.map((chunk) => chunk.metadata.section)).toEqual([
       'Lead',
       'Plot',
@@ -73,7 +76,7 @@ Lead text.`);
   });
 
   it('normalizes one canonical movie for both catalog rows and vector chunks', () => {
-    const canonical = CanonicalMovieParser.parse({
+    const wikipediaMovie = WikipediaService.mapMovie({
       input: { title: 'Arrival', year: 2016, imdbId: 'tt2543164', rowNumber: 2 },
       page: {
         pageId: 42,
@@ -82,7 +85,6 @@ Lead text.`);
         sourceUrl: 'https://en.wikipedia.org/wiki/Arrival_(film)',
         wikitext: '',
         html: '',
-        sections: [],
       },
       infobox: {
         name: 'Arrival',
@@ -108,7 +110,7 @@ Lead text.`);
       ],
     });
 
-    expect(canonical).toMatchObject({
+    expect(wikipediaMovie).toMatchObject({
       title: 'Arrival',
       releaseYear: 2016,
       runtimeMinutes: 116,
@@ -117,11 +119,11 @@ Lead text.`);
       boxOffice: 203_400_000n,
       genres: ['Drama', 'Science fiction'],
     });
-    expect(canonical.people).toContainEqual({
+    expect(wikipediaMovie.people).toContainEqual({
       name: 'Denis Villeneuve',
       role: 'DIRECTOR',
     });
-    expect(ChunkGenerator.generate(canonical)[0]?.metadata).toMatchObject({
+    expect(ChunkGenerator.generate(wikipediaMovie)[0]?.metadata).toMatchObject({
       pageId: 42,
       movieTitle: 'Arrival',
     });
@@ -139,7 +141,6 @@ Lead text.`);
       sourceUrl: 'https://en.wikipedia.org/wiki/Arrival_(film)',
       wikitext: '',
       html: '',
-      sections: [],
     });
     vi.spyOn(WikipediaPersistenceService, 'isUnchanged').mockResolvedValue('document-1');
     const progress = vi.fn().mockResolvedValue(undefined);
@@ -148,7 +149,7 @@ Lead text.`);
       .mockResolvedValueOnce('continue')
       .mockResolvedValueOnce('cancel');
 
-    const result = await WikipediaIngestionService.ingest(
+    const result = await WikipediaService.ingest(
       { csv: 'ignored' },
       progress,
       undefined,
@@ -172,7 +173,7 @@ Lead text.`);
     const resolve = vi.spyOn(WikipediaResolver, 'resolve');
 
     await expect(
-      WikipediaIngestionService.ingest(
+      WikipediaService.ingest(
         { csv: 'ignored' },
         undefined,
         undefined,
@@ -193,7 +194,7 @@ Lead text.`);
     ]);
 
     await expect(
-      WikipediaIngestionService.ingest(
+      WikipediaService.ingest(
         { csv: 'ignored' },
         undefined,
         undefined,

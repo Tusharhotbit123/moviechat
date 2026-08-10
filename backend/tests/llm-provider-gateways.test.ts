@@ -5,6 +5,7 @@ import {
   createOllamaGateway,
   createOpenRouterGateway,
 } from '@/gateways/llm';
+import { OPENROUTER_LLAMA_MODEL } from '@/interfaces/llm';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -58,7 +59,7 @@ describe('provider LLM gateways', () => {
     }), { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);
     const gateway = createOpenRouterGateway({
-      model: 'configured-openrouter-model',
+      model: OPENROUTER_LLAMA_MODEL,
       apiKey: 'secret',
       baseUrl: 'https://openrouter.example/api/v1',
     });
@@ -66,6 +67,10 @@ describe('provider LLM gateways', () => {
     await expect(gateway.chat({
       messages: [{ role: 'user', content: 'hello' }],
     })).resolves.toBe('answer');
+    expect(gateway).toMatchObject({
+      name: 'openrouter',
+      model: OPENROUTER_LLAMA_MODEL,
+    });
     expect(fetchMock).toHaveBeenCalledWith(
       'https://openrouter.example/api/v1/chat/completions',
       expect.any(Object),

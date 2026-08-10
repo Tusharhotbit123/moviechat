@@ -42,6 +42,20 @@ const headers = (apiKey: string) => ({
   'content-type': 'application/json',
 });
 
+const compatibleProviderError = (
+  options: OpenAiCompatibleOptions,
+  operation: string,
+  error: unknown,
+) => {
+  if (options.provider !== 'openrouter')
+    return providerError(options.provider, operation, error);
+  const safeError = error instanceof Error
+    ? new Error(error.message.split(options.apiKey).join('[REDACTED]'), { cause: error })
+    : error;
+
+  return providerError(options.provider, operation, safeError);
+};
+
 const complete = async (
   options: OpenAiCompatibleOptions,
   input: LlmChatRequest,
@@ -76,7 +90,7 @@ export const createOpenAiCompatibleGateway = (
 
       return result.choices?.[0]?.message?.content?.trim() ?? '';
     } catch (error) {
-      throw providerError(options.provider, 'request', error);
+      throw compatibleProviderError(options, 'request', error);
     }
   };
 
@@ -107,7 +121,7 @@ export const createOpenAiCompatibleGateway = (
           if (token) yield token;
         }
       } catch (error) {
-        throw providerError(options.provider, 'streaming', error);
+        throw compatibleProviderError(options, 'streaming', error);
       }
     },
   };

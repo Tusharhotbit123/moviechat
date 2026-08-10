@@ -32,8 +32,8 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
 FROM dependencies AS models
 
 COPY backend/scripts/download-models.ts ./scripts/download-models.ts
-COPY backend/src/services/query-understanding/local-model-files.ts \
-  ./src/services/query-understanding/local-model-files.ts
+COPY backend/src/utils/local-model-files.ts \
+  ./src/utils/local-model-files.ts
 
 RUN pnpm download-models
 

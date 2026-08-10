@@ -4,7 +4,7 @@ import type { RetrievalEngineResult } from '@/interfaces/retrieval';
 import {
   GroundedResponseStream,
   GroundingPolicy,
-} from '@/services/generation';
+} from '@/services/chat/generation';
 
 const analysis = (
   task: QueryAnalysisResult['task'],

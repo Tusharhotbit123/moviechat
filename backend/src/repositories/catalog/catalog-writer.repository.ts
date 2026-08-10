@@ -1,8 +1,8 @@
 import type { Prisma } from '@prisma/client';
-import type { CanonicalMovie } from '@/services/wikipedia/types.js';
+import type { WikipediaMovie } from '@/services/knowledge/wikipedia';
 
 export class CatalogWriterRepository {
-  static async upsert(movie: CanonicalMovie, tx: Prisma.TransactionClient): Promise<string> {
+  static async upsert(movie: WikipediaMovie, tx: Prisma.TransactionClient): Promise<string> {
     const stored = await tx.movie.upsert({
       where: { wikipediaUrl: movie.wikipediaUrl },
       create: {

@@ -1,10 +1,10 @@
 import { prisma } from '../src/config/database.js';
 import { redis } from '../src/config/redis.js';
-import { TurnOrchestrator } from '../src/services/conversations/conversation-pipeline.service.js';
-import { ConversationStateService } from '../src/services/conversations/conversation-state.service.js';
-import { LLMGenerationEngine } from '../src/services/generation/llm-generation.service.js';
-import { LLMFactory } from '../src/services/llm/llm.factory.js';
-import { ModelManager } from '../src/services/query-understanding/model-manager.service.js';
+import { TurnOrchestrator } from '../src/services/chat/conversation/conversation-pipeline.service.js';
+import { ConversationStateService } from '../src/services/chat/conversation/conversation-state.service.js';
+import { LLMGenerationEngine } from '../src/services/chat/generation/llm-generation.service.js';
+import { LLMFactory } from '../src/gateways/llm/llm.factory.js';
+import { ModelManager } from '../src/services/chat/query-understanding/model-manager.service.js';
 
 const mean = (values: readonly number[]): number =>
   values.reduce((sum, value) => sum + value, 0) / Math.max(1, values.length);

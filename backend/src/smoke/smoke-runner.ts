@@ -1,4 +1,4 @@
-import { INSUFFICIENT_EVIDENCE_RESPONSE } from '@/services/conversations/conversation-response.constants.js';
+import { INSUFFICIENT_EVIDENCE_RESPONSE } from '@/services/chat/conversation/conversation-response.constants.js';
 import { SmokeSession } from './smoke-session.js';
 import type { SmokeExpectation, SmokeScenario, SmokeTurn } from './smoke.types.js';
 

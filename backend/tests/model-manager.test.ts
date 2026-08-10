@@ -15,11 +15,11 @@ import {
   INTENT_HYPOTHESES,
   Intent,
 } from '@/interfaces/query-understanding';
+import { ModelManager } from '@/services/chat/query-understanding/model-manager.service.js';
 import {
   EmotionClassificationNetwork,
   IntentClassificationNetwork,
-  ModelManager,
-} from '@/services/query-understanding';
+} from '@/services/chat/query-understanding/neural-classifiers.service.js';
 
 const createModelFixture = async (directory: string): Promise<void> => {
   await mkdir(path.join(directory, 'onnx'), { recursive: true });

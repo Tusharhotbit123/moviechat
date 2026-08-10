@@ -1,5 +1,4 @@
 import type { LLMGateway } from '@/interfaces/llm';
-import type { PromptAssemblyResult } from '@/interfaces/prompt';
 
 export type GenerationFinishReason = 'stop' | 'length';
 
@@ -20,14 +19,3 @@ export type GenerationOptions = Readonly<{
   maxTokens?: number;
   temperature?: number;
 }>;
-
-export interface GenerationEngine {
-  readonly generate: (
-    prompt: PromptAssemblyResult,
-    options?: GenerationOptions,
-  ) => Promise<GenerationResult>;
-  readonly stream: (
-    prompt: PromptAssemblyResult,
-    options?: GenerationOptions,
-  ) => AsyncGenerator<string, GenerationResult>;
-}

@@ -76,7 +76,7 @@ sequenceDiagram
     participant DB as PostgreSQL/Prisma
     participant Q as Query analysis (rules + ONNX)
     participant P as TaskPlanner
-    participant RET as RetrievalEngine
+    participant RET as ChatRetrievalService
     participant EMB as MiniLM ONNX
     participant CTX as Context/Prompt assembly
     participant L as Ollama or configured gateway
@@ -133,7 +133,7 @@ development-only debug generate route when explicitly enabled.
 | Optional Ollama/Gemini/OpenRouter model       | Configurable LLM gateway                 | Alternative final answer provider                             | Selected by `ANSWER_PROVIDER`; not an automatic fallback list |
 | pgvector HNSW                                 | PostgreSQL extension, not a neural model | Approximate semantic neighbor index                           | `VectorRepository` SQL                                        |
 | “BM25” retriever                              | PostgreSQL FTS plus local TF saturation  | Keyword candidate retrieval/ranking                           | `Bm25Retriever`; it is not corpus BM25                        |
-| Deterministic reranker                        | Handwritten scoring                      | Reorder fused chunks                                          | `DeterministicRetrievalReranker`                              |
+| Deterministic reranker                        | Handwritten scoring                      | Reorder fused chunks                                          | private `deterministicReranker` in retrieval components       |
 
 There is no neural NER model, cross-encoder reranker, sentence-transformers
 Python service, custom ONNX model beyond the local Transformers.js artifacts, or
@@ -145,9 +145,9 @@ LLM-based planner in the production request path.
 
 #### C-01 — The client receives a different and less-safe answer than the database stores
 
-- **Location:** `src/services/conversations/conversation-pipeline.service.ts`,
+- **Location:** `src/services/chat/conversation/conversation-pipeline.service.ts`,
   `TurnOrchestrator.run`; `src/controllers/conversations/conversation.controller.ts`,
-  `ConversationController.stream`; `src/services/postprocessing/response-components.ts`,
+  `ConversationController.stream`; `src/services/chat/postprocessing/response-components.ts`,
   `UnsafeMarkupFilter`.
 - **Root cause:** `onToken` emits each raw provider fragment immediately.
   `ResponsePostProcessingEngine.process` runs only after generation finishes.
@@ -165,10 +165,10 @@ LLM-based planner in the production request path.
 
 #### C-02 — Grounded generation is not enforced
 
-- **Location:** `src/services/conversations/conversation-pipeline.service.ts`,
-  `TurnOrchestrator.run`; `src/services/retrieval-engine/retrieval-engine.service.ts`,
-  `RetrievalEngine.retrieve`; `src/services/retrieval-engine/retrieval-components.ts`,
-  `RetrievalConfidenceCalculator.calculate`.
+- **Location:** `src/services/chat/conversation/conversation-pipeline.service.ts`,
+  `TurnOrchestrator.run`; `src/services/chat/retrieval/chat-retrieval.service.ts`,
+  `ChatRetrievalService.retrieve`; `src/services/chat/retrieval/retrieval-components.ts`,
+  private confidence calculation.
 - **Root cause:** retrieval confidence is calculated but never checked. There is
   no minimum relevance threshold, no empty-evidence gate for factual/recommendation
   tasks, and no deterministic verification that claims or recommended titles are
@@ -186,23 +186,23 @@ LLM-based planner in the production request path.
 
 #### H-01 — The deterministic planner is telemetry, not an executable planner
 
-- **Location:** `src/services/query-understanding/task-planner.service.ts`,
-  `TaskPlanner.plan`; `src/services/conversations/conversation-pipeline.service.ts`,
+- **Location:** `src/services/chat/query-understanding/task-planner.service.ts`,
+  `TaskPlanner.plan`; `src/services/chat/conversation/conversation-pipeline.service.ts`,
   `TurnOrchestrator.run`.
 - **Root cause:** the planner produces `COUNT`, `CATALOG_SCAN`, `VECTOR_SEARCH`,
   and `ENTITY_LOOKUP` operations, but `TurnOrchestrator` passes only
-  `QueryAnalysisResult` to `RetrievalEngine`; no operation executor consumes the
+  `QueryAnalysisResult` to `ChatRetrievalService`; no operation executor consumes the
   plan.
 - **Impact:** the `intent` SSE payload and persisted plan imply work that never
   happens. Count/statistics and structured metadata plans cannot produce verified
   figures. The planner adds complexity and state without controlling execution.
 - **Recommended fix:** either execute the plan through one authoritative executor,
   or remove operation-level planning and expose only the routing decision actually
-  used by `RetrievalEngine`.
+  used by `ChatRetrievalService`.
 
 #### H-02 — Two prompt templates deliberately discard retrieved evidence
 
-- **Location:** `src/services/prompt-assembly/prompt-templates.ts`, templates
+- **Location:** `src/services/chat/prompt-assembly/prompt-templates.ts`, templates
   `DATABASE_STATISTICS` and `METADATA_QUERY`.
 - **Root cause:** both declare `acceptedContextTypes: []` and interpolate no
   context, even though their instructions refer to “supplied verified” data.
@@ -214,8 +214,8 @@ LLM-based planner in the production request path.
 
 #### H-03 — Resolved entity IDs do not constrain semantic or keyword retrieval
 
-- **Location:** `src/services/query-understanding/query-analysis.service.ts`,
-  `QueryAnalysisEngine.analyze`; `src/services/retrieval-engine/retrievers.ts`,
+- **Location:** `src/services/chat/query-understanding/query-analysis.service.ts`,
+  `QueryAnalysisEngine.analyze`; `src/services/chat/retrieval/retrievers.ts`,
   `PgVectorRetriever` and `Bm25Retriever`; `src/repositories/rag/vector.repository.ts`.
 - **Root cause:** DB validation produces resolved IDs, and repository APIs support
   `movieIds`, but retrievers pass only generic constraints.
@@ -228,8 +228,8 @@ LLM-based planner in the production request path.
 
 #### H-04 — Hybrid “fusion” destroys relevance and ignores corroboration
 
-- **Location:** `src/services/retrieval-engine/retrieval-components.ts`,
-  `ResultFusion.fuse`.
+- **Location:** `src/services/chat/retrieval/retrieval-components.ts`, private result
+  fusion.
 - **Root cause:** each result list is normalized by its own maximum, guaranteeing
   every nonempty retriever a score of 1.0 for its top result. Duplicate chunks keep
   only the maximum instead of combining independent evidence.
@@ -266,9 +266,9 @@ LLM-based planner in the production request path.
 
 #### H-07 — Conversation memory stores incorrect movie identities and never records recommendations
 
-- **Location:** `src/services/conversations/conversation-state.service.ts`,
+- **Location:** `src/services/chat/conversation/conversation-state.service.ts`,
   `canonicalMovieTitles`, `updateAfterExecution`, and
-  `updateAfterAssistantResponse`; `src/services/conversations/conversation-pipeline.service.ts`,
+  `updateAfterAssistantResponse`; `src/services/chat/conversation/conversation-pipeline.service.ts`,
   `toDocuments`.
 - **Root cause:** execution document titles are section names or source URIs, not
   canonical movie titles. `assistantMovies` is always an empty array. Linked
@@ -284,7 +284,7 @@ LLM-based planner in the production request path.
 
 #### H-08 — Failed or aborted turns leave a persisted user message without a matching state transition
 
-- **Location:** `src/services/conversations/conversation-manager.service.ts`,
+- **Location:** former `conversation-manager.service.ts`,
   `ConversationService.respond`.
 - **Root cause:** the user message is inserted before analysis in an independent
   transaction. Only successful/fallback completion atomically commits assistant
@@ -299,7 +299,7 @@ LLM-based planner in the production request path.
 
 #### H-09 — Partial streams have no reliable terminal state
 
-- **Location:** `src/services/conversations/conversation-pipeline.service.ts`, generation catch;
+- **Location:** `src/services/chat/conversation/conversation-pipeline.service.ts`, generation catch;
   `src/controllers/conversations/conversation.controller.ts`, stream catch.
 - **Root cause:** once any generation token is emitted, a provider error is
   rethrown. The controller emits an ad-hoc `error` event containing the internal
@@ -314,7 +314,7 @@ LLM-based planner in the production request path.
 #### H-10 — Disconnect cancellation covers only late generation work
 
 - **Location:** `ConversationController.stream`, `ConversationService.respond`,
-  `TurnOrchestrator.run`, `RetrievalEngine.retrieve`.
+  `TurnOrchestrator.run`, `ChatRetrievalService.retrieve`.
 - **Root cause:** the abort signal reaches the generation gateway but is not passed
   into ONNX intent/emotion inference, DB entity validation, embedding, retrieval
   SQL, context assembly, or persistence calls.
@@ -327,7 +327,7 @@ LLM-based planner in the production request path.
 
 #### H-11 — Redis lock renewal failures can permit overlapping turns
 
-- **Location:** `src/services/conversations/conversation-turn-coordinator.service.ts`,
+- **Location:** former `conversation-turn-coordinator.service.ts`,
   `ConversationService.acquireTurn` heartbeat.
 - **Root cause:** renewal is fire-and-forget without `.catch`, result validation,
   logging, or loss-of-ownership cancellation.
@@ -354,9 +354,9 @@ LLM-based planner in the production request path.
 
 #### H-13 — Prompt trust boundaries are injection-prone
 
-- **Location:** `src/services/prompt-assembly/prompt-assembly.service.ts` and
+- **Location:** `src/services/chat/prompt-assembly/prompt-assembly.service.ts` and
   `prompt-templates.ts`; context sources in
-  `src/services/context-assembly/context-sources.ts`.
+  `src/services/chat/context-assembly/context-sources.ts`.
 - **Root cause:** prior user/assistant text and imported Wikipedia/KB content are
   interpolated into a system message without escaping or a robust data boundary.
   Imported text can contain instruction-like text or closing delimiters.
@@ -449,7 +449,7 @@ LLM-based planner in the production request path.
 
 #### H-20 — Expensive model-backed search is unauthenticated and rate limiting is per process
 
-- **Location:** `src/routes/search/search.routes.ts`; `RetrievalService.retrieve`;
+- **Location:** `src/routes/search/search.routes.ts`; `SearchController.search`;
   `src/middleware/security/rate-limit.middleware.ts`.
 - **Root cause:** public search invokes local embedding inference and vector SQL.
   The default express-rate-limit memory store is not shared across replicas.
@@ -489,7 +489,7 @@ LLM-based planner in the production request path.
 
 #### M-01 — “BM25” is not BM25
 
-- **Location:** `src/services/retrieval-engine/retrievers.ts`, `Bm25Retriever` and
+- **Location:** `src/services/chat/retrieval/retrievers.ts`, `Bm25Retriever` and
   `bm25Score`; `VectorRepository.keywordSearch`.
 - **Root cause:** PostgreSQL `ts_rank_cd` selects candidates; a local formula uses
   term frequency and fixed average document length but no corpus document
@@ -511,7 +511,7 @@ LLM-based planner in the production request path.
 
 #### M-03 — Entity extraction accepts unvalidated quoted phrases and broad role phrases
 
-- **Location:** `src/services/query-understanding/nlp-query-analyzer.service.ts`,
+- **Location:** `src/services/chat/query-understanding/nlp-query-analyzer.service.ts`,
   deterministic candidate extraction and validation flags.
 - **Root cause:** quoted strings can become movie entities without catalog
   validation; several person/franchise/studio patterns also bypass validation.
@@ -635,30 +635,26 @@ LLM-based planner in the production request path.
 - **Recommended fix:** emit escaped plain text or sanitize with a maintained
   allow-list at the rendering boundary; never rely on regex HTML sanitization.
 
-#### M-14 — Movie cache expiry is written but not enforced
+#### Resolved — Public TMDB endpoints no longer use PostgreSQL movie cache
 
-- **Location:** `src/repositories/movies/movie.repository.ts`, cache reads.
-- **Root cause:** `MovieCache.expiresAt` is stored but queries do not exclude stale
-  records.
-- **Impact:** local-first endpoints can serve indefinitely stale TMDB content and
-  never refresh it.
-- **Recommended fix:** filter on expiry, refresh with stale-while-revalidate if
-  desired, and delete expired rows in scheduled maintenance.
+- **Location:** `src/controllers/movies/movie.controller.ts` and
+  `src/gateways/movies/tmdb.gateway.ts`.
+- Movie endpoints now call the TMDB gateway directly. Redis remains the transient,
+  best-effort integration cache; the legacy PostgreSQL `movie_cache` repository
+  methods and table are no longer part of the production endpoint flow.
 
-#### M-15 — Public search silently overrides its source filter
+#### Resolved — Public search source selection is internal
 
-- **Location:** `src/services/rag/retrieval.service.ts`,
-  `RetrievalService.retrieve`.
-- **Root cause:** the service replaces the caller’s source choice with a hardcoded
-  `sourceTypes: ['wikipedia']`.
-- **Impact:** the API contract accepts a filter that does not affect results.
-- **Recommended fix:** either honor and validate supported source types or remove
-  the parameter from DTO/OpenAPI.
+- **Location:** `src/controllers/search/search.controller.ts`,
+  `SearchController.search`.
+- The public API accepts only the query and result limit. A single internal source
+  policy currently selects Wikipedia and can be extended when another source is
+  implemented.
 
 #### M-16 — Two incompatible hybrid retrieval implementations exist
 
-- **Location:** `RetrievalEngine`/retrievers for chat versus
-  `VectorRepository.hybridSearch` through public `RetrievalService`.
+- **Location:** `ChatRetrievalService.retrieve`/retrievers for chat versus
+  `VectorRepository.hybridSearch` through `SearchController.search`.
 - **Root cause:** chat uses per-retriever normalization and deterministic reranking;
   public search uses a fixed 0.75/0.25 SQL expression.
 - **Impact:** “hybrid search” has different ranking behavior by endpoint, duplicates
@@ -679,7 +675,7 @@ LLM-based planner in the production request path.
 
 #### M-18 — MediaWiki client has process-global mutable state and global serialization
 
-- **Location:** `MediaWikiClient.tail`, `logSink`, and `inFlight`.
+- **Location:** `MediaWikiGateway.tail`, `logSink`, and `inFlight`.
 - **Root cause:** every MediaWiki request is serialized through one promise chain,
   and ingestion replaces a singleton logging sink.
 - **Impact:** independent pages cannot use safe bounded concurrency, throughput is
@@ -916,12 +912,12 @@ SEMANTIC/HYBRID`. Documentation asserts no dead components and complete
 | Prompt assembly                 | Deterministic templates                           | Create system/user prompts                      | orchestrator/debug          | context                            | Required; metadata/statistics broken                               |
 | Generation engine               | Ollama Qwen by default; optional remote providers | Final answer stream and metrics                 | orchestrator/debug          | HTTP gateways                      | Required; only normal-request LLM call                             |
 | Post-processing                 | Regex/deterministic                               | Clean/normalize/citations                       | orchestrator                | generation/retrieval               | Required only if moved before client visibility                    |
-| Movie/TMDB service              | Prisma, Redis, TMDB HTTP                          | Catalog/movie endpoints                         | movie routes                | PostgreSQL, Redis, TMDB            | Required; stale cache and external dependency behavior             |
+| Movie controller/TMDB gateway   | Redis, TMDB HTTP                                  | Public TMDB explorer endpoints                  | movie routes                | Redis, TMDB                        | Required for the current API; no PostgreSQL catalog ownership      |
 | Public retrieval service        | MiniLM + alternate hybrid SQL                     | `/search` endpoint                              | search route                | ONNX, PostgreSQL                   | Duplicates chat retrieval semantics                                |
 | Ingestion service               | CSV, MediaWiki HTTP, ONNX embeddings              | Build catalog and KB chunks                     | ETL worker                  | MediaWiki, PostgreSQL              | Required; memory/serialization/performance concerns                |
 | BullMQ worker                   | BullMQ/Redis                                      | ETL, transfer, embedding, cleanup work          | worker entrypoint           | Prisma, Redis, model/tool services | Required; job API/health/retry/shutdown gaps                       |
 | KB transfer                     | pg_dump/pg_restore/psql, filesystem               | Export/import KB tables                         | transfer worker/admin       | PostgreSQL tools, disk             | Required if product feature; needs stronger validation/audit       |
-| Cache service                   | Redis                                             | General/TMDB caching                            | movie services              | Redis                              | Required; hard-failure behavior and stale DB cache                 |
+| TMDB gateway cache policy       | Redis                                             | Transient TMDB response caching                 | movie controller            | Redis                              | Best-effort external-integration cache                             |
 | Evaluation/smoke CLIs           | Vitest/custom harness                             | Offline scoring/live acceptance                 | scripts/CI/manual           | production adapters                | Non-production; stale evaluation vocabulary                        |
 
 ## State, transaction, retry, and cleanup assessment

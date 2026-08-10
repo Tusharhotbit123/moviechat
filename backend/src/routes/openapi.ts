@@ -55,13 +55,6 @@ export const openApiDocument = {
         responses: { '200': { description: 'New token pair' } },
       },
     },
-    '/users/me': {
-      get: {
-        tags: ['Users'],
-        security: [{ bearerAuth: [] }],
-        responses: { '200': { description: 'Current profile' } },
-      },
-    },
     '/conversations': {
       get: {
         tags: ['Conversations'],
@@ -105,6 +98,11 @@ export const openApiDocument = {
         summary: 'Hybrid knowledge search',
         parameters: [
           { name: 'q', in: 'query', required: true, schema: { type: 'string' } },
+          {
+            name: 'topK',
+            in: 'query',
+            schema: { type: 'integer', minimum: 1, maximum: 20, default: 8 },
+          },
         ],
         responses: { '200': { description: 'Ranked chunks' } },
       },

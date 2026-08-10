@@ -16,12 +16,16 @@ export type PromptAssemblyResult = Readonly<{
   systemPrompt: string;
   userPrompt: string;
   estimatedTokens: number;
+  evidenceIds?: readonly string[];
+  conversationBlocks?: number;
 }>;
 
 export type PromptAssemblyDiagnostics = Readonly<{
   result: PromptAssemblyResult;
   contextChunks: number;
   sectionsIncluded: readonly string[];
+  conversationBlocks?: number;
+  evidenceIds?: readonly string[];
   processingTimeMs: number;
 }>;
 

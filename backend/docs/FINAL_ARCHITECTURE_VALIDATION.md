@@ -46,7 +46,7 @@ sequenceDiagram
 
 ## Implemented remediation
 
-- The future grounding policy is preserved under `services/generation` but is
+- The future grounding policy is preserved under `services/chat/generation` but is
   not wired into the production pipeline. Current response behavior is unchanged.
 - SSE and persistence use the same assembled bytes. Backpressure, heartbeat,
   cancellation, stable terminal events, and aborted/failed state transitions

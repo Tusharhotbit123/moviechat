@@ -76,6 +76,19 @@ OLLAMA_BASE_URL=http://localhost:11434
 
 Install the Ollama model with `ollama pull qwen2.5:3b`.
 
+For OpenRouter generation with Meta Llama 3.1 8B Instruct:
+
+```dotenv
+ANSWER_PROVIDER=openrouter
+ANSWER_MODEL=meta-llama/llama-3.1-8b-instruct
+OPENROUTER_API_KEY=your-key
+OPENROUTER_BASE_URL=https://openrouter.ai/api/v1
+```
+
+OpenRouter uses its OpenAI-compatible
+`https://openrouter.ai/api/v1/chat/completions` endpoint. It is selectable but
+does not replace Groq or become an automatic fallback.
+
 API keys are required only for selected hosted providers:
 
 - `GROQ_API_KEY`

@@ -29,12 +29,14 @@ The route requires an `ADMIN` or `SUPER_ADMIN` access token.
 ```text
 CSV upload
   → validate rows
-  → resolve Wikipedia article
-  → fetch and parse article
-  → normalize movie metadata
-  → create section chunks
-  → create embeddings
-  → save catalog and PGVector data
+  → WikipediaService
+      → WikipediaIngestionService
+          → resolve Wikipedia article
+          → fetch and parse article
+          → normalize movie metadata
+          → create section chunks
+          → create embeddings
+          → save catalog and PGVector data
 ```
 
 The worker processes rows sequentially and checkpoints successful movies. A

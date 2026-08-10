@@ -2,7 +2,7 @@ import { performance } from 'node:perf_hooks';
 import { prisma } from '../src/config/database.js';
 import { redis } from '../src/config/redis.js';
 import { VectorRepository } from '../src/repositories/rag/vector.repository.js';
-import { LocalEmbeddingService } from '../src/services/embeddings/local-embedding.service.js';
+import { LocalEmbeddingService } from '../src/services/knowledge/embeddings/local-embedding.service.js';
 
 const cases = Object.freeze([
   ['a science fiction film about astronauts traveling through a wormhole to save humanity', 'Interstellar'],

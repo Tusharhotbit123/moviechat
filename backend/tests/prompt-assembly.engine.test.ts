@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { ContextAssemblyResult } from '@/interfaces/context';
 import { Intent } from '@/interfaces/query-understanding';
 import type { QueryAnalysisResult } from '@/interfaces/query-understanding';
-import { PromptAssemblyEngine } from '@/services/prompt-assembly';
-import { QueryPreprocessingService } from '@/services/preprocessing';
+import { PromptAssemblyEngine } from '@/services/chat/prompt-assembly';
+import { QueryPreprocessingService } from '@/services/chat/preprocessing';
 
 const analysis = (
   intent: Intent,
@@ -96,5 +96,19 @@ describe('Prompt Assembly Engine', () => {
     expect(diagnostics.contextChunks).toBe(0);
     expect(diagnostics.sectionsIncluded).toEqual([]);
     expect(diagnostics.result.estimatedTokens).toBeGreaterThan(0);
+  });
+
+  it('includes attributed retrieval evidence for metadata questions', () => {
+    const result = PromptAssemblyEngine.assemble(
+      QueryPreprocessingService.process('Who played Batman?'),
+      { ...analysis(Intent.ENTITY_INFO, 'EXACT_ENTITY'), task: 'METADATA_QUERY' },
+      context,
+    );
+
+    expect(result.template).toBe('METADATA_QUERY');
+    expect(result.systemPrompt).toContain('Verified plot fact.');
+    expect(result.systemPrompt).toContain('source="wiki"');
+    expect(result.systemPrompt).toContain('{"year":2016}');
+    expect(result.systemPrompt).not.toContain('Earlier preference.');
   });
 });

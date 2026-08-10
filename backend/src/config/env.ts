@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import { z } from 'zod';
+import { OPENROUTER_LLAMA_MODEL } from '@/interfaces/llm';
 
 const providerSchema = z.enum(['ollama', 'groq', 'gemini', 'openrouter']);
 const optionalSecret = z.preprocess(
@@ -62,7 +63,7 @@ export const environmentSchema = z
     OPENROUTER_API_KEY: optionalSecret,
     OPENROUTER_BASE_URL: z.string().url().default('https://openrouter.ai/api/v1'),
     LOCAL_EMBEDDING_MODEL: z.string().default('Xenova/all-MiniLM-L6-v2'),
-    EMBEDDING_DIMENSIONS: z.coerce.number().int().positive().default(1536),
+    EMBEDDING_DIMENSIONS: z.coerce.number().int().positive().default(384),
     TMDB_API_TOKEN: z.string().optional(),
     TMDB_BASE_URL: z.string().url().default('https://api.themoviedb.org/3'),
     MEDIAWIKI_API_URL: z.string().url(),
@@ -164,6 +165,15 @@ export const environmentSchema = z
         code: z.ZodIssueCode.custom,
         path: ['OPENROUTER_API_KEY'],
         message: 'OPENROUTER_API_KEY is required when answer provider is openrouter',
+      });
+    if (
+      value.ANSWER_PROVIDER === 'openrouter' &&
+      value.ANSWER_MODEL !== OPENROUTER_LLAMA_MODEL
+    )
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['ANSWER_MODEL'],
+        message: `OpenRouter answer model must be ${OPENROUTER_LLAMA_MODEL}`,
       });
   });
 

@@ -2,15 +2,15 @@ import express from 'express';
 import request from 'supertest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { debugRoutes } from '@/routes/debug';
-import { RetrievalEngine } from '@/services/retrieval-engine';
-import { ContextAssemblyEngine } from '@/services/context-assembly';
-import { PromptAssemblyEngine } from '@/services/prompt-assembly';
-import { LLMGenerationEngine } from '@/services/generation';
-import { ResponsePostProcessingEngine } from '@/services/postprocessing';
+import { ChatRetrievalService } from '@/services/chat/retrieval';
+import { ContextAssemblyEngine } from '@/services/chat/context-assembly';
+import { PromptAssemblyEngine } from '@/services/chat/prompt-assembly';
+import { LLMGenerationEngine } from '@/services/chat/generation';
+import { ResponsePostProcessingEngine } from '@/services/chat/postprocessing';
 import {
   EmotionClassificationNetwork,
   IntentClassificationNetwork,
-} from '@/services/query-understanding';
+} from '@/services/chat/query-understanding/neural-classifiers.service.js';
 import { Intent } from '@/interfaces/query-understanding';
 
 describe('query analysis debug route', () => {
@@ -64,7 +64,7 @@ describe('query analysis debug route', () => {
   });
 
   it('returns compact retrieval diagnostics', async () => {
-    const retrieve = vi.spyOn(RetrievalEngine, 'retrieve').mockResolvedValue({
+    const retrieve = vi.spyOn(ChatRetrievalService, 'retrieve').mockResolvedValue({
       strategy: 'HYBRID',
       chunks: [],
       retrievalTimeMs: 4,
@@ -95,7 +95,7 @@ describe('query analysis debug route', () => {
   });
 
   it('returns compact context diagnostics', async () => {
-    const retrieve = vi.spyOn(RetrievalEngine, 'retrieve').mockResolvedValue({
+    const retrieve = vi.spyOn(ChatRetrievalService, 'retrieve').mockResolvedValue({
       strategy: 'HYBRID',
       chunks: [],
       retrievalTimeMs: 2,
@@ -127,7 +127,7 @@ describe('query analysis debug route', () => {
   });
 
   it('returns compact prompt diagnostics', async () => {
-    const retrieve = vi.spyOn(RetrievalEngine, 'retrieve').mockResolvedValue({
+    const retrieve = vi.spyOn(ChatRetrievalService, 'retrieve').mockResolvedValue({
       strategy: 'NONE',
       chunks: [],
       retrievalTimeMs: 1,

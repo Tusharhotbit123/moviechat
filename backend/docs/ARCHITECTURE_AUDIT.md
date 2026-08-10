@@ -26,7 +26,7 @@ HTTP request
           → EmotionClassificationNetwork
           → deterministic analyzers
       → TaskPlanner
-      → RetrievalEngine
+      → ChatRetrievalService
       → ContextAssemblyEngine
       → PromptAssemblyEngine
       → LLMGenerationEngine
@@ -38,7 +38,7 @@ HTTP request
 
 `QueryAnalysisEngine` is the only production semantic owner. `TaskPlanner`
 copies its decisions into executable operations without examining query text.
-`RetrievalEngine` routes only from `QueryAnalysisResult.retrievalStrategy`.
+`ChatRetrievalService` routes only from `QueryAnalysisResult.retrievalStrategy`.
 Context, prompt, generation, and post-processing consume the same immutable
 analysis result without reclassification.
 
@@ -82,8 +82,9 @@ Removed the parallel retrieval/execution architecture:
 - unused entity-resolution service and repository
 - the standalone SearXNG search provider
 
-The retained retrieval entry point is `RetrievalEngine`. The separate
-`RetrievalService` remains only for the existing public search route.
+The retained chat retrieval entry point is `ChatRetrievalService`. It owns the
+analyzed chat retrieval flow. `SearchController` separately owns the small public
+search policy without routing it through chat retrieval.
 
 ### Prompt and chat
 
@@ -110,7 +111,7 @@ Removed unused experimental implementations:
 
 The current preprocessing pipeline, tracing, conversation memory, and query-plan
 validator were preserved. The unwired future grounding policy is retained under
-`services/generation` and is not part of the production call graph.
+`services/chat/generation` and is not part of the production call graph.
 
 ### Barrels and exports
 
@@ -150,7 +151,7 @@ the configured answer provider.
 | --------------------------------------------------------------------------------------- | -------------------------- | ------------------------------------------------------------------------------------------ |
 | Intent, task, emotion, sentiment, entities, constraints, retrieval strategy, confidence | `QueryAnalysisEngine`      | semantic engine, heuristic router, query IR, reasoning planner, query-understanding facade |
 | Task operations                                                                         | `TaskPlanner`              | LLM query planner and legacy execution planning                                            |
-| Retrieval routing, fusion, deduplication, ranking                                       | `RetrievalEngine`          | knowledge, adaptive RAG, old retrieval, and execution stacks                               |
+| Retrieval routing, fusion, deduplication, ranking                                       | `ChatRetrievalService`     | knowledge, adaptive RAG, old retrieval, and execution stacks                               |
 | Context assembly                                                                        | `ContextAssemblyEngine`    | old context builder/merger                                                                 |
 | Prompt selection and rendering                                                          | `PromptAssemblyEngine`     | `PromptService`, `AnswerComposer` prompt paths                                             |
 | Answer generation                                                                       | `LLMGenerationEngine`      | compatibility generation helpers                                                           |
@@ -189,9 +190,8 @@ reachable from the API, worker, evaluation, smoke, or maintenance entry points.
   large.
 - The evaluation DTO remains broader than the compact production DTOs because
   benchmark reporting requires compatibility fields.
-- `RetrievalService` and `RetrievalEngine` coexist for two different public
-  paths. Their names are easy to confuse even though their responsibilities do
-  not currently overlap.
+- `ChatRetrievalService.retrieve` serves analyzed chat retrieval while
+  `SearchController.search` preserves the separate public search policy.
 - The repository-wide Prettier check has an existing baseline of unformatted
   source, generated evaluation output, and local model JSON. Changed audit
   documentation is formatted, while unrelated files were left untouched.

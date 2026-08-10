@@ -4,7 +4,7 @@ import {
   CitationFormatter,
   MarkdownValidator,
   ResponsePostProcessingEngine,
-} from '@/services/postprocessing';
+} from '@/services/chat/postprocessing';
 
 const generation: GenerationResult = {
   response:

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { LLMGateway, LLMProvider } from '@/interfaces/llm';
 import type { PromptAssemblyResult } from '@/interfaces/prompt';
-import { LLMGenerationEngine } from '@/services/generation';
+import { LLMGenerationEngine } from '@/services/chat/generation';
 
 const prompt: PromptAssemblyResult = {
   template: 'RAG_QUESTION',

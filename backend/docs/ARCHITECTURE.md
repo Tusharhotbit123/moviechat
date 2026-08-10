@@ -33,7 +33,7 @@ controllers.
 - **ConversationService** owns conversation CRUD and the persisted chat-turn lifecycle.
 - **TurnOrchestrator** in `conversation-pipeline.service.ts` runs the AI stages in a fixed order.
 - **LLMFactory** supplies the configured planner and answer gateways.
-- **GroundingPolicy** is retained under `services/generation` as a future feature;
+- **GroundingPolicy** is retained under `services/chat/generation` as a future feature;
   it is not wired into the production pipeline.
 
 ## Chat responsibility boundaries
@@ -92,3 +92,30 @@ independently.
 | `src/routes`       | Route registration                       |
 | `src/middleware`   | Authentication, validation, and security |
 | `src/workers`      | BullMQ consumers                         |
+
+Knowledge services are grouped by domain while retaining separate capabilities:
+
+```text
+src/services/
+├── chat/
+│   ├── preprocessing/
+│   └── ...
+├── knowledge/
+│   ├── wikipedia/
+│   └── embeddings/
+├── admin/
+└── auth/
+```
+
+Wikipedia ingestion consumes the sibling embedding capability. Embeddings remain
+independently usable by chat retrieval, search, workers, and maintenance tooling.
+Conversational query preprocessing is owned by chat and remains outside the
+knowledge hierarchy.
+
+User self-service and profile management are intentionally outside the current
+POC scope. Authentication remains:
+
+`AuthController → AuthService → AuthRepository → PostgreSQL`
+
+Passport supplies `req.user.id`, which conversation services use to enforce
+ownership through `ConversationRepository`.

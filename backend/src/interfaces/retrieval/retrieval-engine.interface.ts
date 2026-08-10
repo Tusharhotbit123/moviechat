@@ -2,7 +2,10 @@ import type {
   AnalysisRetrievalStrategy,
   QueryAnalysisResult,
 } from '@/interfaces/query-understanding';
-import type { CanonicalQuery } from '@/services/preprocessing';
+import type { CanonicalQuery } from '@/services/chat/preprocessing';
+import type { RetrievalFilter } from '@/interfaces/rag';
+
+export const MIN_USABLE_RETRIEVAL_SCORE = 0.3;
 
 export type CompactRetrievedChunk = Readonly<{
   id: string;
@@ -22,6 +25,13 @@ export type RetrievalEngineResult = Readonly<{
   retrievalTimeMs: number;
   totalChunks: number;
   confidence: number;
+  diagnostics?: Readonly<{
+    retrieversUsed: readonly string[];
+    retrieverResultCounts: Readonly<Record<string, number>>;
+    preRerankCount: number;
+    postRerankCount: number;
+    usableEvidenceCount: number;
+  }>;
 }>;
 
 export interface Retriever {
@@ -30,6 +40,7 @@ export interface Retriever {
   readonly retrieve: (
     query: CanonicalQuery,
     analysis: QueryAnalysisResult,
+    filter?: RetrievalFilter,
   ) => Promise<readonly CompactRetrievedChunk[]>;
 }
 

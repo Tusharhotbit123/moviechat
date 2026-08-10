@@ -1,10 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { QueryPreprocessingService } from '@/services/preprocessing';
-import { PromptAssemblyEngine } from '@/services/prompt-assembly';
-import {
-  EmotionClassificationNetwork,
-  QueryAnalysisEngine,
-} from '@/services/query-understanding';
+import { QueryPreprocessingService } from '@/services/chat/preprocessing';
+import { PromptAssemblyEngine } from '@/services/chat/prompt-assembly';
+import { QueryAnalysisEngine } from '@/services/chat/query-understanding';
+import { EmotionClassificationNetwork } from '@/services/chat/query-understanding/neural-classifiers.service.js';
 
 const emotionalInputs = [
   ['I am so happy to watch something fun!', 'joy'],

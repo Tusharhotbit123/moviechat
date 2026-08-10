@@ -145,11 +145,11 @@ export const queryPlanSchema = queryPlanShapeSchema
       [Intent.MOVIE_FACT]: ['SEMANTIC', 'KEYWORD', 'HYBRID', 'EXACT_ENTITY'],
       [Intent.ENTITY_INFO]: ['SEMANTIC', 'KEYWORD', 'HYBRID', 'EXACT_ENTITY'],
       [Intent.DISCOVERY]: ['SEMANTIC', 'KEYWORD', 'CATALOG', 'AGGREGATE', 'HYBRID'],
-      [Intent.COMPARISON]: ['COMPARISON'],
+      [Intent.COMPARISON]: ['COMPARISON', 'HYBRID'],
       [Intent.RECOMMENDATION]: ['CATALOG', 'HYBRID'],
       [Intent.LIST_RECOMMENDATION]: ['CATALOG', 'HYBRID'],
       [Intent.SIMILAR_MOVIES]: ['HYBRID'],
-      [Intent.SECTION_QUERY]: ['SECTION'],
+      [Intent.SECTION_QUERY]: ['SECTION', 'HYBRID'],
       [Intent.EXPLANATION]: ['HYBRID'],
       [Intent.WHY_QUESTION]: ['HYBRID'],
       [Intent.HOW_QUESTION]: ['HYBRID'],
@@ -180,26 +180,13 @@ export const queryPlanSchema = queryPlanShapeSchema
         path: ['executionPlan', 'operations'],
         message: `${plan.intent} requires executable operations`,
       });
-    if (plan.intent === Intent.GENERAL_CHAT
-      && (plan.entities.length || plan.section !== null || Object.keys(plan.filters).length))
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: [],
-        message: 'GENERAL_CHAT cannot contain entities, section, or filters',
-      });
-    if (plan.intent === Intent.COMPARISON
-      && new Set(plan.entities.map((entity) => entity.trim().toLocaleLowerCase())).size < 2)
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['entities'],
-        message: 'COMPARISON requires at least two unique entities',
-      });
     if (plan.intent === Intent.SECTION_QUERY
-      && (!plan.section || !QUERY_PLAN_SECTIONS.includes(plan.section.toLocaleLowerCase() as typeof QUERY_PLAN_SECTIONS[number])))
+      && plan.section !== null
+      && !QUERY_PLAN_SECTIONS.includes(plan.section.toLocaleLowerCase() as typeof QUERY_PLAN_SECTIONS[number]))
       context.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['section'],
-        message: 'SECTION_QUERY requires a supported evidence section',
+        message: 'SECTION_QUERY section must be a supported evidence section',
       });
     if (plan.intent !== Intent.SECTION_QUERY && plan.section !== null)
       context.addIssue({
@@ -303,42 +290,6 @@ export const queryPlanSchema = queryPlanShapeSchema
         path: ['retrievalStrategy'],
         message: 'CATALOG retrieval strategy cannot contain VECTOR_SEARCH',
       });
-    const operationFilters: Record<string, unknown> = {};
-    for (const operation of operations) {
-      if (operation.type !== 'METADATA_FILTER') continue;
-      const filters = Object.fromEntries(
-        Object.entries(operation).filter(([key]) => key !== 'type'),
-      );
-      Object.assign(operationFilters, filters);
-    }
-    const planningOnlyFilters = new Set([
-      'excludeSpoilers',
-      'followUpAction',
-      'relationship',
-    ]);
-    const executablePlanFilters = Object.fromEntries(
-      Object.entries(plan.filters)
-        .filter(([key]) => !planningOnlyFilters.has(key)),
-    );
-    if (JSON.stringify(executablePlanFilters) !== JSON.stringify(operationFilters))
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['filters'],
-        message: 'filters must match METADATA_FILTER operations',
-      });
-    const scopeProducing = new Set<Operation['type']>([
-      'ENTITY_LOOKUP', 'CATALOG_SCAN', 'METADATA_FILTER',
-    ]);
-    let hasScope = false;
-    operations.forEach((operation, index) => {
-      if (scopeProducing.has(operation.type)) hasScope = true;
-      if (['SORT', 'LIMIT', 'COUNT', 'GROUP_BY'].includes(operation.type) && !hasScope)
-        context.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ['executionPlan', 'operations', index],
-          message: `${operation.type} requires a preceding scope-producing operation`,
-        });
-    });
   });
 
 export type QueryPlan = z.infer<typeof queryPlanSchema>;

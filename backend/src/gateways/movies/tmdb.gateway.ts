@@ -1,12 +1,35 @@
+import { redis } from '@/config';
 import { env } from '@/config/env.js';
-import { CACHE_KEYS } from '@/constants';
 import { BadRequestException, InternalServerException } from '@/exceptions';
 import { logger } from '@/logger';
-import { RedisCacheService } from '@/services/cache';
 
 type MediaType = 'movie' | 'tv';
 
 export class TmdbGateway {
+  private static async getCachedResponse<T>(key: string): Promise<T | null> {
+    try {
+      const value = await redis.get(key);
+
+      return value === null ? null : JSON.parse(value) as T;
+    } catch (error) {
+      logger.warn({ error }, 'TMDB cache read failed');
+
+      return null;
+    }
+  }
+
+  private static async setCachedResponse<T>(
+    key: string,
+    value: T,
+    ttlSeconds: number,
+  ): Promise<void> {
+    try {
+      await redis.set(key, JSON.stringify(value), 'EX', ttlSeconds);
+    } catch (error) {
+      logger.warn({ error }, 'TMDB cache write failed');
+    }
+  }
+
   private static async request(
     path: string,
     params: Record<string, string | number> = {},
@@ -22,10 +45,10 @@ export class TmdbGateway {
       ),
     ).toString();
     const resource = `${path}${query ? `?${query}` : ''}`;
-    const cacheKey = CACHE_KEYS.tmdb(resource);
-    const cached = await RedisCacheService.get<unknown>(cacheKey);
+    const cacheKey = `tmdb:${resource}`;
+    const cached = await TmdbGateway.getCachedResponse<unknown>(cacheKey);
 
-    if (cached) return cached;
+    if (cached !== null) return cached;
 
     const started = performance.now();
     const response = await fetch(`${env.TMDB_BASE_URL}${resource}`, {
@@ -54,7 +77,7 @@ export class TmdbGateway {
     }
 
     const data: unknown = await response.json();
-    await RedisCacheService.set(cacheKey, data, ttl);
+    await TmdbGateway.setCachedResponse(cacheKey, data, ttl);
 
     return data;
   }

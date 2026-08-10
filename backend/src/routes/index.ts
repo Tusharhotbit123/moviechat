@@ -4,7 +4,6 @@ import { authRoutes } from '@/routes/auth';
 import { conversationRoutes } from '@/routes/conversations';
 import { movieRoutes } from '@/routes/movies';
 import { searchRoutes } from '@/routes/search';
-import { userRoutes } from '@/routes/users';
 import { adminRoutes } from '@/routes/admin';
 import { configurePassport } from '@/services/auth';
 import { debugRoutes } from '@/routes/debug';
@@ -15,7 +14,6 @@ export const buildApiRouter = (): Router => {
   const api = Router();
   configurePassport();
   api.use('/auth', authRoutes());
-  api.use('/users', userRoutes());
   api.use('/movies', movieRoutes());
   api.use(conversationRoutes());
   api.use('/search', searchRoutes());

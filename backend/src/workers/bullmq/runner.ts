@@ -5,10 +5,10 @@ import { env } from '@/config/env.js';
 import { QUEUES } from '@/constants';
 import { BadRequestException } from '@/exceptions';
 import { logger } from '@/logger';
-import { LocalEmbeddingService } from '@/services/embeddings';
-import { EtlService } from '@/services/embeddings';
-import type { IngestionEvent } from '@/services/wikipedia';
-import { LLMFactory } from '@/services/llm';
+import { LocalEmbeddingService } from '@/services/knowledge/embeddings';
+import { EtlService } from '@/services/knowledge/embeddings';
+import type { IngestionEvent } from '@/services/knowledge/wikipedia';
+import { LLMFactory } from '@/gateways/llm';
 import { queues } from '@/queues';
 import {
   IngestionJobService,

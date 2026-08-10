@@ -1,15 +1,18 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { LLMFactory } from '@/services/llm';
+import { LLMFactory } from '@/gateways/llm';
 import { env } from '@/config';
+import { OPENROUTER_LLAMA_MODEL } from '@/interfaces/llm';
 
 const original = {
   answerProvider: env.ANSWER_PROVIDER,
   answerModel: env.ANSWER_MODEL,
+  openRouterApiKey: env.OPENROUTER_API_KEY,
 };
 
 afterEach(() => {
   env.ANSWER_PROVIDER = original.answerProvider;
   env.ANSWER_MODEL = original.answerModel;
+  env.OPENROUTER_API_KEY = original.openRouterApiKey;
   LLMFactory.reset();
 });
 
@@ -41,5 +44,28 @@ describe('LLMFactory', () => {
       name: 'ollama',
       model: 'local-answer',
     });
+  });
+
+  it('supports OpenRouter Llama 3.1 8B answers', () => {
+    env.ANSWER_PROVIDER = 'openrouter';
+    env.ANSWER_MODEL = OPENROUTER_LLAMA_MODEL;
+    env.OPENROUTER_API_KEY = 'test-openrouter-key';
+    LLMFactory.reset();
+
+    expect(LLMFactory.getAnswerGateway()).toMatchObject({
+      name: 'openrouter',
+      model: OPENROUTER_LLAMA_MODEL,
+    });
+  });
+
+  it('requires an OpenRouter key when constructing the selected gateway', () => {
+    env.ANSWER_PROVIDER = 'openrouter';
+    env.ANSWER_MODEL = OPENROUTER_LLAMA_MODEL;
+    env.OPENROUTER_API_KEY = undefined;
+    LLMFactory.reset();
+
+    expect(() => LLMFactory.getAnswerGateway()).toThrow(
+      'OPENROUTER_API_KEY is required for the configured LLM provider',
+    );
   });
 });

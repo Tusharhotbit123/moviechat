@@ -4,9 +4,9 @@ import { env } from '@/config/env.js';
 import { connectDatabase, disconnectDatabase } from '@/config';
 import { redis } from '@/config';
 import { logger } from '@/logger';
-import { LocalEmbeddingService } from '@/services/embeddings';
-import { LLMFactory } from '@/services/llm';
-import { ModelManager } from '@/services/query-understanding';
+import { LocalEmbeddingService } from '@/services/knowledge/embeddings';
+import { LLMFactory } from '@/gateways/llm';
+import { ModelManager } from '@/services/chat/query-understanding/model-manager.service.js';
 
 await Promise.all([
   ModelManager.validateConfiguration(),

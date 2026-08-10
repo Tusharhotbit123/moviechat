@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LocalEmbeddingService } from '@/services/embeddings';
+import { LocalEmbeddingService } from '@/services/knowledge/embeddings';
 
 describe('native embedding dimensions', () => {
   it('returns the model output directly at the configured database width', async () => {

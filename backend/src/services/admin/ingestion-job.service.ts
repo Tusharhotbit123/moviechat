@@ -12,7 +12,7 @@ import { env } from '@/config/env.js';
 import type { CsvMappingDto } from '@/dto/admin';
 import { BadRequestException, ConflictException, NotFoundException } from '@/exceptions';
 import { queues } from '@/queues';
-import { CsvIngestionService } from '@/services/wikipedia';
+import { WikipediaService } from '@/services/knowledge/wikipedia';
 
 const ACTIVE_STATUSES: IngestionJobStatus[] = ['PENDING', 'RUNNING', 'PAUSED'];
 const TERMINAL_STATUSES: IngestionJobStatus[] = ['COMPLETED', 'FAILED', 'CANCELLED'];
@@ -151,7 +151,7 @@ export class IngestionJobService {
         });
       throw error;
     }
-    const movies = CsvIngestionService.parse(csv, mapping);
+    const movies = WikipediaService.parseManifest(csv, mapping);
     await IngestionJobService.reconcileActiveJobs();
     const id = randomUUID();
     let record: IngestionJob;

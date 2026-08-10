@@ -5,14 +5,14 @@ import {
   type QueryAnalysisResult,
   type QueryTask,
 } from '@/interfaces/query-understanding';
-import { ConversationContextService } from '@/services/conversations/conversation-context.service.js';
-import { ConversationStateService } from '@/services/conversations/conversation-state.service.js';
-import { QueryPreprocessingService } from '@/services/preprocessing';
+import { ConversationContextService } from '@/services/chat/conversation/conversation-context.service.js';
+import { ConversationStateService } from '@/services/chat/conversation/conversation-state.service.js';
+import { QueryPreprocessingService } from '@/services/chat/preprocessing';
 import {
   QueryAnalysisEngine,
   TaskPlanner,
-  type QueryAnalysisDependencies,
-} from '@/services/query-understanding';
+} from '@/services/chat/query-understanding';
+import type { QueryAnalysisDependencies } from '@/services/chat/query-understanding/query-analysis.service.js';
 import type {
   BenchmarkTurn,
   EvaluationActual,

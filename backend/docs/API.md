@@ -39,7 +39,7 @@ Errors include a stable request ID:
 | `GET /api/v1/movies/:type/:id`                 | Movie or TV details     |
 | `GET /api/v1/movies/:type/:id/recommendations` | Related titles          |
 | `GET /api/v1/movies/person/:id`                | Person details          |
-| `GET /api/v1/search`                           | Search stored knowledge |
+| `GET /api/v1/search`                           | Search Wikipedia-backed stored knowledge |
 
 ## Authenticated routes
 
@@ -52,9 +52,6 @@ Authorization: Bearer <access-token>
 | Method and path                            | Purpose                         |
 | ------------------------------------------ | ------------------------------- |
 | `POST /api/v1/auth/logout`                 | End a session                   |
-| `GET /api/v1/users/me`                     | Current user                    |
-| `PATCH /api/v1/users/me`                   | Update current user             |
-| `GET /api/v1/users/me/sessions`            | Active sessions                 |
 | `POST /api/v1/conversations`               | Create a conversation           |
 | `GET /api/v1/conversations`                | List conversations              |
 | `GET /api/v1/conversations/:id`            | Conversation details            |

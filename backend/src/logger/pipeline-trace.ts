@@ -8,7 +8,7 @@ const MAX_PREVIEW_LENGTH = 500;
 const MAX_ARRAY_ITEMS = 8;
 const MAX_OBJECT_KEYS = 16;
 const SENSITIVE_KEY =
-  /(?:authorization|api.?key|secret|password|token|embedding|vector|prompt)/iu;
+  /(?:authorization|api.?key|secret|password|token|embedding|vector|system.?prompt|user.?prompt)/iu;
 const RESET = '\u001B[0m';
 const STAGE_COLORS: Readonly<Record<string, string>> = Object.freeze({
   'REQUEST START': '\u001B[1;36m',

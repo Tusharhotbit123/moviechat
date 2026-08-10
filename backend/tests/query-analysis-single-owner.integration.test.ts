@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ConversationResolutionResult } from '@/interfaces/conversations';
 import { Intent, type QueryAnalysisResult } from '@/interfaces/query-understanding';
-import { ConversationStateService } from '@/services/conversations/conversation-state.service.js';
-import { TurnOrchestrator } from '@/services/conversations/conversation-pipeline.service.js';
-import type { CanonicalQuery } from '@/services/preprocessing';
-import { TaskPlanner } from '@/services/query-understanding';
+import { ConversationStateService } from '@/services/chat/conversation/conversation-state.service.js';
+import { TurnOrchestrator } from '@/services/chat/conversation/conversation-pipeline.service.js';
+import type { CanonicalQuery } from '@/services/chat/preprocessing';
+import { TaskPlanner } from '@/services/chat/query-understanding';
 
 const cases: Array<{
   query: string;
@@ -105,13 +105,22 @@ describe('Query Analysis single-owner production pipeline', () => {
       });
       const retrieve = vi.fn(async (_canonical, received: QueryAnalysisResult) => {
         seen.push(received);
+        const count = received.task === 'MOVIE_RECOMMENDATION'
+          || received.task === 'MOVIE_COMPARISON' ? 2
+          : received.retrievalStrategy === 'NONE' ? 0 : 1;
 
         return {
           strategy: received.retrievalStrategy,
-          chunks: [],
+          chunks: Array.from({ length: count }, (_, index) => ({
+            id: `evidence-${index}`,
+            movieTitle: 'Grounded Evidence',
+            source: 'wikipedia:test',
+            score: 0.9,
+            text: 'Grounded Evidence is supported.',
+          })),
           retrievalTimeMs: 1,
-          totalChunks: 0,
-          confidence: 1,
+          totalChunks: count,
+          confidence: count ? 0.9 : 0,
         };
       });
       const assembleContext = vi.fn(async (_canonical, received: QueryAnalysisResult) => {
@@ -141,7 +150,7 @@ describe('Query Analysis single-owner production pipeline', () => {
         (_generation, _retrieval, received: QueryAnalysisResult) => {
           seen.push(received);
 
-          return { message: 'ok', citations: [], sources: [], metadata: {} };
+          return { message: 'Grounded Evidence is supported.', citations: [], sources: [], metadata: {} };
         },
       );
 
@@ -158,7 +167,7 @@ describe('Query Analysis single-owner production pipeline', () => {
           assembleContext,
           assemblePrompt,
           generatePrompt: async () => ({
-            response: 'ok',
+            response: 'Grounded Evidence is supported.',
             model: 'test',
             provider: 'test',
             inputTokens: 1,
@@ -240,10 +249,15 @@ describe('Query Analysis single-owner production pipeline', () => {
 
           return {
             strategy: received.retrievalStrategy,
-            chunks: [],
+            chunks: [{
+              id: 'budget-evidence',
+              source: 'wikipedia:test',
+              score: 0.9,
+              text: 'The budget was $165 million.',
+            }],
             retrievalTimeMs: 1,
-            totalChunks: 0,
-            confidence: 1,
+            totalChunks: 1,
+            confidence: 0.9,
           };
         },
         assembleContext: async (canonical) => {

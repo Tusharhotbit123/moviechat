@@ -1,7 +1,7 @@
 import { prisma } from '../src/config/database.js';
 import { logger } from '../src/logger/index.js';
 import { CatalogWriterRepository } from '../src/repositories/catalog/catalog-writer.repository.js';
-import { CanonicalMovieParser } from '../src/services/wikipedia/canonical-movie-parser.service.js';
+import { WikipediaService } from '../src/services/knowledge/wikipedia/index.js';
 
 const documents = await prisma.knowledgeDocument.findMany({
   where: { sourceType: 'wikipedia', status: 'READY' },
@@ -26,14 +26,14 @@ for (const document of documents) {
     logger.warn({ documentId: document.id }, 'Skipped catalog backfill document with incomplete metadata');
     continue;
   }
-  const canonical = CanonicalMovieParser.parse({
+  const wikipediaMovie = WikipediaService.mapMovie({
     input: { title: String(metadata.movieTitle ?? document.title), year, ...(typeof metadata.imdbId === 'string' ? { imdbId: metadata.imdbId } : {}), rowNumber: 0 },
-    page: { pageId, revisionId, title: String(metadata.canonicalTitle ?? document.title), sourceUrl: String(metadata.sourceUrl ?? document.sourceUri), wikitext: '', html: '', sections: [] },
+    page: { pageId, revisionId, title: String(metadata.canonicalTitle ?? document.title), sourceUrl: String(metadata.sourceUrl ?? document.sourceUri), wikitext: '', html: '' },
     infobox: metadata.infobox && typeof metadata.infobox === 'object' ? metadata.infobox as Record<string, string> : {},
     sections,
   });
   await prisma.$transaction(async (tx) => {
-    const movieId = await CatalogWriterRepository.upsert(canonical, tx);
+    const movieId = await CatalogWriterRepository.upsert(wikipediaMovie, tx);
     await tx.knowledgeDocument.update({ where: { id: document.id }, data: { movieId } });
   });
   mappedChunks += document.chunks.length;
