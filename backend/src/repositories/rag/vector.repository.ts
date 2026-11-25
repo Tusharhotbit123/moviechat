@@ -11,9 +11,7 @@ const strings = (value: unknown): string[] =>
     .map((item) => item.trim().toLocaleLowerCase());
 
 const range = (value: unknown): Range | null =>
-  value !== null && typeof value === 'object' && !Array.isArray(value)
-    ? value
-    : null;
+  value !== null && typeof value === 'object' && !Array.isArray(value) ? value : null;
 
 export const buildMovieConstraintFilter = (
   constraints: RetrievalFilter['constraints'] = {},
@@ -23,20 +21,29 @@ export const buildMovieConstraintFilter = (
   if (typeof year === 'number') conditions.push(Prisma.sql`m.release_year = ${year}`);
   else {
     const bounds = range(year);
-    if (typeof bounds?.gt === 'number') conditions.push(Prisma.sql`m.release_year > ${bounds.gt}`);
-    if (typeof bounds?.gte === 'number') conditions.push(Prisma.sql`m.release_year >= ${bounds.gte}`);
-    if (typeof bounds?.lt === 'number') conditions.push(Prisma.sql`m.release_year < ${bounds.lt}`);
-    if (typeof bounds?.lte === 'number') conditions.push(Prisma.sql`m.release_year <= ${bounds.lte}`);
+    if (typeof bounds?.gt === 'number')
+      conditions.push(Prisma.sql`m.release_year > ${bounds.gt}`);
+    if (typeof bounds?.gte === 'number')
+      conditions.push(Prisma.sql`m.release_year >= ${bounds.gte}`);
+    if (typeof bounds?.lt === 'number')
+      conditions.push(Prisma.sql`m.release_year < ${bounds.lt}`);
+    if (typeof bounds?.lte === 'number')
+      conditions.push(Prisma.sql`m.release_year <= ${bounds.lte}`);
   }
 
   const runtime = constraints.runtime;
-  if (typeof runtime === 'number') conditions.push(Prisma.sql`m.runtime_minutes = ${runtime}`);
+  if (typeof runtime === 'number')
+    conditions.push(Prisma.sql`m.runtime_minutes = ${runtime}`);
   else {
     const bounds = range(runtime);
-    if (typeof bounds?.gt === 'number') conditions.push(Prisma.sql`m.runtime_minutes > ${bounds.gt}`);
-    if (typeof bounds?.gte === 'number') conditions.push(Prisma.sql`m.runtime_minutes >= ${bounds.gte}`);
-    if (typeof bounds?.lt === 'number') conditions.push(Prisma.sql`m.runtime_minutes < ${bounds.lt}`);
-    if (typeof bounds?.lte === 'number') conditions.push(Prisma.sql`m.runtime_minutes <= ${bounds.lte}`);
+    if (typeof bounds?.gt === 'number')
+      conditions.push(Prisma.sql`m.runtime_minutes > ${bounds.gt}`);
+    if (typeof bounds?.gte === 'number')
+      conditions.push(Prisma.sql`m.runtime_minutes >= ${bounds.gte}`);
+    if (typeof bounds?.lt === 'number')
+      conditions.push(Prisma.sql`m.runtime_minutes < ${bounds.lt}`);
+    if (typeof bounds?.lte === 'number')
+      conditions.push(Prisma.sql`m.runtime_minutes <= ${bounds.lte}`);
   }
 
   const genre = strings(constraints.genre);
@@ -62,23 +69,6 @@ export const buildMovieConstraintFilter = (
       WHERE mp.movie_id = m.id AND mp.role = 'ACTOR'::"MoviePersonRole"
         AND lower(p.name) = ANY(${actor}::text[])
     )`);
-  const collection = strings(constraints.collection ?? constraints.franchise)
-    .map((item) => `%${item}%`);
-  if (collection.length)
-    conditions.push(
-      Prisma.sql`lower(COALESCE(m.collection, '')) LIKE ANY(${collection}::text[])`,
-    );
-
-  const rating = constraints.rating;
-  const ratingValue = Prisma.sql`COALESCE(NULLIF(d.metadata->>'voteAverage', '')::double precision, NULLIF(d.metadata->>'vote_average', '')::double precision)`;
-  if (typeof rating === 'number') conditions.push(Prisma.sql`${ratingValue} = ${rating}`);
-  else {
-    const bounds = range(rating);
-    if (typeof bounds?.gt === 'number') conditions.push(Prisma.sql`${ratingValue} > ${bounds.gt}`);
-    if (typeof bounds?.gte === 'number') conditions.push(Prisma.sql`${ratingValue} >= ${bounds.gte}`);
-    if (typeof bounds?.lt === 'number') conditions.push(Prisma.sql`${ratingValue} < ${bounds.lt}`);
-    if (typeof bounds?.lte === 'number') conditions.push(Prisma.sql`${ratingValue} <= ${bounds.lte}`);
-  }
 
   return conditions.length
     ? Prisma.sql`AND ${Prisma.join(conditions, ' AND ')}`

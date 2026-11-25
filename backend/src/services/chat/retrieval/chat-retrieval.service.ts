@@ -2,9 +2,10 @@ import { performance } from 'node:perf_hooks';
 import type {
   RetrievalEngineResult,
   RetrievalReranker,
+  RetrievalStrategy,
   Retriever,
 } from '@/interfaces/retrieval';
-import type { QueryAnalysisResult } from '@/interfaces/query-understanding';
+import { Intent, type QueryUnderstanding } from '@/interfaces/query-understanding';
 import type { RetrievalFilter } from '@/interfaces/rag';
 import type { CanonicalQuery } from '@/services/chat/preprocessing';
 import { processRetrievalResults, selectRetrievers } from './retrieval-components.js';
@@ -20,34 +21,39 @@ export type ChatRetrievalServiceDependencies = Readonly<{
 export class ChatRetrievalService {
   static async retrieve(
     query: CanonicalQuery,
-    analysis: QueryAnalysisResult,
+    understanding: QueryUnderstanding,
     dependencies: ChatRetrievalServiceDependencies = {},
   ): Promise<RetrievalEngineResult> {
     const startedAt = performance.now();
     const registry = dependencies.retrievers ?? defaultRetrievers;
     const filter = dependencies.filter ?? {
-      constraints: analysis.constraints,
+      constraints: understanding.filters,
       movieIds: [],
     };
-    const hasNonMovieEntity = analysis.entities.some(({ type }) => type !== 'MOVIE');
-    const selectionStrategy = analysis.retrievalStrategy === 'EXACT_ENTITY'
-      && hasNonMovieEntity
-      ? 'HYBRID'
-      : analysis.retrievalStrategy;
-    const selected = selectRetrievers(selectionStrategy, registry);
+    const strategy: RetrievalStrategy =
+      understanding.intent === Intent.GENERAL_CHAT ||
+      understanding.intent === Intent.CLARIFICATION
+        ? 'NONE'
+        : understanding.intent === Intent.DISCOVERY
+          ? 'KEYWORD'
+          : understanding.intent === Intent.ENTITY_INFO &&
+              understanding.entities.length > 0 &&
+              understanding.entities.every(({ type }) => type === 'MOVIE')
+            ? 'EXACT_ENTITY'
+            : 'HYBRID';
+    const selected = selectRetrievers(strategy, registry);
     const resultSets = await Promise.all(
-      selected.map((retriever) =>
-        retriever.retrieve(query, analysis, filter)),
+      selected.map((retriever) => retriever.retrieve(query, understanding, filter)),
     );
     const result = processRetrievalResults(
       query,
-      analysis,
+      understanding,
       resultSets,
       dependencies,
     );
 
     return {
-      strategy: analysis.retrievalStrategy,
+      strategy,
       chunks: result.chunks,
       retrievalTimeMs: performance.now() - startedAt,
       totalChunks: result.chunks.length,

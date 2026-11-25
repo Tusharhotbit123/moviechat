@@ -13,7 +13,7 @@ import {
 
 export const conversationRoutes = (): Router => {
   const r = Router();
-  r.use(authenticate());
+  r.use(authenticate({ allowLocalE2e: true }));
   r.post(
     '/conversations',
     validate({ body: createConversationSchema }),

@@ -1,43 +1,51 @@
 import { describe, expect, it } from 'vitest';
 import type { ContextAssemblyResult } from '@/interfaces/context';
 import { Intent } from '@/interfaces/query-understanding';
-import type { QueryAnalysisResult } from '@/interfaces/query-understanding';
+import type { QueryUnderstanding } from '@/interfaces/query-understanding';
 import { PromptAssemblyEngine } from '@/services/chat/prompt-assembly';
 import { QueryPreprocessingService } from '@/services/chat/preprocessing';
 
-const analysis = (
-  intent: Intent,
-  retrievalStrategy: QueryAnalysisResult['retrievalStrategy'] = 'HYBRID',
-): QueryAnalysisResult => ({
+const understanding = (intent: Intent): QueryUnderstanding => ({
   intent,
-  task: intent === Intent.GENERAL_CHAT
-    ? 'GREETING'
-    : intent === Intent.COMPARISON
-      ? 'MOVIE_COMPARISON'
-      : [Intent.RECOMMENDATION, Intent.LIST_RECOMMENDATION, Intent.SIMILAR_MOVIES]
-        .includes(intent)
-        ? 'MOVIE_RECOMMENDATION'
-        : intent === Intent.CLARIFICATION
-          ? 'FOLLOW_UP_CONVERSATION'
-          : 'RAG_QUESTION',
-  emotion: 'neutral',
-  sentiment: 'NEUTRAL',
+  task:
+    intent === Intent.GENERAL_CHAT
+      ? 'GREETING'
+      : intent === Intent.COMPARISON
+        ? 'MOVIE_COMPARISON'
+        : [
+              Intent.RECOMMENDATION,
+              Intent.LIST_RECOMMENDATION,
+              Intent.SIMILAR_MOVIES,
+            ].includes(intent)
+          ? 'MOVIE_RECOMMENDATION'
+          : intent === Intent.CLARIFICATION
+            ? 'FOLLOW_UP_CONVERSATION'
+            : 'RAG_QUESTION',
   entities: [],
-  constraints: {},
-  retrievalStrategy,
-  intentConfidence: 0.9,
-  emotionConfidence: 0.9,
-  deterministicConfidence: 0.9,
-  overallConfidence: 0.9,
-  confidence: 0.9,
+  filters: {},
 });
 
 const context: ContextAssemblyResult = {
   blocks: [
     { type: 'retrieval', source: 'wiki', priority: 90, content: 'Verified plot fact.' },
-    { type: 'statistics', source: 'database-statistics', priority: 95, content: '{"count":10}' },
-    { type: 'metadata', source: 'verified-metadata', priority: 90, content: '{"year":2016}' },
-    { type: 'conversation', source: 'conversation:user', priority: 70, content: 'Earlier preference.' },
+    {
+      type: 'statistics',
+      source: 'database-statistics',
+      priority: 95,
+      content: '{"count":10}',
+    },
+    {
+      type: 'metadata',
+      source: 'verified-metadata',
+      priority: 90,
+      content: '{"year":2016}',
+    },
+    {
+      type: 'conversation',
+      source: 'conversation:user',
+      priority: 70,
+      content: 'Earlier preference.',
+    },
   ],
   estimatedTokens: 30,
   totalBlocks: 4,
@@ -48,7 +56,7 @@ describe('Prompt Assembly Engine', () => {
   it('selects a greeting template and injects no context', () => {
     const result = PromptAssemblyEngine.assemble(
       QueryPreprocessingService.process('Hello!'),
-      analysis(Intent.GENERAL_CHAT, 'NONE'),
+      understanding(Intent.GENERAL_CHAT),
       context,
     );
 
@@ -60,7 +68,7 @@ describe('Prompt Assembly Engine', () => {
   it('selects RAG deterministically and includes only accepted attributed blocks', () => {
     const result = PromptAssemblyEngine.assemble(
       QueryPreprocessingService.process('Explain the plot of Arrival'),
-      analysis(Intent.SECTION_QUERY),
+      understanding(Intent.SECTION_QUERY),
       context,
     );
 
@@ -78,7 +86,7 @@ describe('Prompt Assembly Engine', () => {
   ] as const)('routes %s to %s', (intent, template) => {
     const result = PromptAssemblyEngine.assemble(
       QueryPreprocessingService.process('Movie request'),
-      analysis(intent),
+      understanding(intent),
       context,
     );
 
@@ -88,7 +96,7 @@ describe('Prompt Assembly Engine', () => {
   it('removes empty placeholders and reports compact diagnostics', () => {
     const diagnostics = PromptAssemblyEngine.debug(
       QueryPreprocessingService.process('Who is in Arrival?'),
-      analysis(Intent.MOVIE_FACT),
+      understanding(Intent.MOVIE_FACT),
       { ...context, blocks: [] },
     );
 
@@ -101,7 +109,7 @@ describe('Prompt Assembly Engine', () => {
   it('includes attributed retrieval evidence for metadata questions', () => {
     const result = PromptAssemblyEngine.assemble(
       QueryPreprocessingService.process('Who played Batman?'),
-      { ...analysis(Intent.ENTITY_INFO, 'EXACT_ENTITY'), task: 'METADATA_QUERY' },
+      { ...understanding(Intent.ENTITY_INFO), task: 'METADATA_QUERY' },
       context,
     );
 

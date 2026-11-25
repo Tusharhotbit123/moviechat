@@ -1,41 +1,43 @@
-import type { QueryEntityType, QueryTask } from '@/interfaces/query-understanding';
+import type { QueryEntityType } from '@/interfaces/query-understanding';
+import type {
+  ConversationContextCarryover,
+  PendingConversationClarification,
+} from './conversation-context.interface.js';
 
-export type ConversationEntitySource =
-  | 'current_query'
-  | 'conversation_memory'
-  | 'comparison_memory'
-  | 'recommendation_memory'
-  | 'franchise_memory';
+export type ConversationCardinality = 'SINGULAR' | 'PLURAL';
+
+export type ConversationDiscourseEntity = Readonly<{
+  type: QueryEntityType;
+  name: string;
+  role: string | null;
+  mentionIndex: number;
+}>;
 
 export type ResolvedConversationEntity = Readonly<{
   type: QueryEntityType;
   name: string;
   normalizedName: string;
-  source: ConversationEntitySource;
-  confidence: number;
+}>;
+
+export type ConversationReferenceCandidate = Readonly<{
+  type: QueryEntityType;
+  name: string;
 }>;
 
 export type ConversationReference = Readonly<{
   reference: string;
   resolvedTo: readonly string[];
-  source: ConversationEntitySource | 'unresolved';
   status: 'RESOLVED' | 'AMBIGUOUS' | 'UNRESOLVED';
+  candidates: readonly ConversationReferenceCandidate[];
 }>;
 
 export type ConversationResolutionResult = Readonly<{
+  status: 'RESOLVED' | 'AMBIGUOUS' | 'UNRESOLVED';
   rawQuery: string;
   resolvedQuery: string;
   resolvedEntities: readonly ResolvedConversationEntity[];
-  resolvedConstraints: Readonly<
-    Record<string, string | number | boolean | readonly string[]>
-  >;
+  currentTurnDiscourse: readonly ConversationDiscourseEntity[];
   conversationReferences: readonly ConversationReference[];
-  recommendationSeedMovie: string | null;
-  previousTask: QueryTask | null;
-  confidence: number;
-}>;
-
-export type ConversationMemoryEntity = Readonly<{
-  type: QueryEntityType;
-  name: string;
+  carryover: ConversationContextCarryover | null;
+  pendingClarification: PendingConversationClarification | null;
 }>;

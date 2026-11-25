@@ -1,2 +1,2 @@
-export * from './conversation-state.interface.js';
+export * from './conversation-context.interface.js';
 export * from './conversation-resolution.interface.js';

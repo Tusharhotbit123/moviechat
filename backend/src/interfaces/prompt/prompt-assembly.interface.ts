@@ -5,11 +5,8 @@ export type PromptTemplate =
   | 'RAG_QUESTION'
   | 'MOVIE_RECOMMENDATION'
   | 'MOVIE_COMPARISON'
-  | 'DATABASE_STATISTICS'
   | 'METADATA_QUERY'
-  | 'FOLLOW_UP_CONVERSATION'
-  | 'CASUAL_CONVERSATION'
-  | 'UNKNOWN_QUERY';
+  | 'FOLLOW_UP_CONVERSATION';
 
 export type PromptAssemblyResult = Readonly<{
   template: PromptTemplate;

@@ -3,7 +3,7 @@ import type {
   ContextBlock,
   ContextSource,
 } from '@/interfaces/context';
-import type { QueryAnalysisResult } from '@/interfaces/query-understanding';
+import type { QueryUnderstanding } from '@/interfaces/query-understanding';
 import type { CanonicalQuery } from '@/services/chat/preprocessing';
 
 const stableValue = (value: unknown): unknown => {
@@ -32,11 +32,9 @@ export const RetrievalContextSource: ContextSource = Object.freeze({
   name: 'retrieval',
   async getContext(
     _query: CanonicalQuery,
-    analysis: QueryAnalysisResult,
+    _understanding: QueryUnderstanding,
     input: ContextAssemblyInput,
   ) {
-    if (analysis.retrievalStrategy === 'NONE') return [];
-
     return input.retrieval.chunks.map((chunk) => ({
       type: 'retrieval' as const,
       source: chunk.source,
@@ -51,7 +49,7 @@ export const ConversationContextSource: ContextSource = Object.freeze({
   name: 'conversation',
   async getContext(
     _query: CanonicalQuery,
-    _analysis: QueryAnalysisResult,
+    _understanding: QueryUnderstanding,
     input: ContextAssemblyInput,
   ) {
     return (input.conversation ?? []).map((message, index, messages) => ({
@@ -67,7 +65,7 @@ export const StatisticsContextSource: ContextSource = Object.freeze({
   name: 'statistics',
   async getContext(
     _query: CanonicalQuery,
-    _analysis: QueryAnalysisResult,
+    _understanding: QueryUnderstanding,
     input: ContextAssemblyInput,
   ) {
     return structuredBlock('statistics', 'database-statistics', 95, input.statistics);
@@ -78,7 +76,7 @@ export const MetadataContextSource: ContextSource = Object.freeze({
   name: 'metadata',
   async getContext(
     _query: CanonicalQuery,
-    _analysis: QueryAnalysisResult,
+    _understanding: QueryUnderstanding,
     input: ContextAssemblyInput,
   ) {
     return structuredBlock('metadata', 'verified-metadata', 90, input.metadata);

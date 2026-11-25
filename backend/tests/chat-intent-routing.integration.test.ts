@@ -3,7 +3,7 @@ import { Intent } from '@/interfaces/query-understanding';
 import { ConversationRepository } from '@/repositories/conversations';
 import { ConversationService } from '@/services/chat/conversation';
 import { LLMGenerationEngine } from '@/services/chat/generation';
-import { QueryAnalysisEngine } from '@/services/chat/query-understanding';
+import { QueryUnderstandingService } from '@/services/chat/query-understanding';
 import { ChatRetrievalService } from '@/services/chat/retrieval';
 
 const collect = async (query: string) => {
@@ -24,10 +24,6 @@ const arrangeConversation = () => {
     summary: null,
     messages: [],
   } as never);
-  vi.spyOn(ConversationRepository, 'getStateSnapshot').mockResolvedValue({
-    data: null,
-    updatedAt: null,
-  });
 
   return vi
     .spyOn(ConversationRepository, 'commitTurn')
@@ -39,19 +35,11 @@ afterEach(() => vi.restoreAllMocks());
 describe('chat intent routing', () => {
   it('uses the single analysis result for greeting execution', async () => {
     const saveState = arrangeConversation();
-    const analyze = vi.spyOn(QueryAnalysisEngine, 'analyze').mockResolvedValue({
+    const analyze = vi.spyOn(QueryUnderstandingService, 'understand').mockResolvedValue({
       intent: Intent.GENERAL_CHAT,
       task: 'GREETING',
-      emotion: 'neutral',
-      sentiment: 'NEUTRAL',
       entities: [],
-      constraints: {},
-      retrievalStrategy: 'NONE',
-      intentConfidence: 0.99,
-      emotionConfidence: 0.99,
-      deterministicConfidence: 0.99,
-      overallConfidence: 0.99,
-      confidence: 0.99,
+      filters: {},
     });
     const retrieval = vi.spyOn(ChatRetrievalService, 'retrieve').mockResolvedValue({
       strategy: 'NONE',
@@ -83,8 +71,6 @@ describe('chat intent routing', () => {
     });
     expect(saveState).toHaveBeenCalledWith(
       'conversation-id',
-      null,
-      expect.any(Object),
       'Hi',
       'Hello!',
       expect.objectContaining({
@@ -99,21 +85,13 @@ describe('chat intent routing', () => {
 
   it('passes movie analysis directly to retrieval before generation', async () => {
     arrangeConversation();
-    const analysis = Object.freeze({
+    const understanding = Object.freeze({
       intent: Intent.MOVIE_FACT,
       task: 'RAG_QUESTION' as const,
-      emotion: 'neutral',
-      sentiment: 'NEUTRAL' as const,
       entities: Object.freeze([]),
-      constraints: Object.freeze({}),
-      retrievalStrategy: 'HYBRID' as const,
-      intentConfidence: 0.95,
-      emotionConfidence: 0.95,
-      deterministicConfidence: 0.95,
-      overallConfidence: 0.95,
-      confidence: 0.95,
+      filters: Object.freeze({}),
     });
-    vi.spyOn(QueryAnalysisEngine, 'analyze').mockResolvedValue(analysis);
+    vi.spyOn(QueryUnderstandingService, 'understand').mockResolvedValue(understanding);
     const retrieval = vi.spyOn(ChatRetrievalService, 'retrieve').mockResolvedValue({
       strategy: 'HYBRID',
       chunks: [],
@@ -134,7 +112,7 @@ describe('chat intent routing', () => {
     const events = await collect('Who directed Arrival?');
 
     expect(retrieval).toHaveBeenCalledOnce();
-    expect(retrieval.mock.calls[0]?.[1]).toBe(analysis);
+    expect(retrieval.mock.calls[0]?.[1]).toBe(understanding);
     expect(generation).not.toHaveBeenCalled();
     expect(events.find(({ event }) => event === 'token')?.data).toEqual({
       token: "I couldn't find enough information in the knowledge base.",
@@ -143,28 +121,22 @@ describe('chat intent routing', () => {
 
   it('does not generate from weak factual evidence', async () => {
     arrangeConversation();
-    vi.spyOn(QueryAnalysisEngine, 'analyze').mockResolvedValue({
+    vi.spyOn(QueryUnderstandingService, 'understand').mockResolvedValue({
       intent: Intent.MOVIE_FACT,
       task: 'RAG_QUESTION',
-      emotion: 'neutral',
-      sentiment: 'NEUTRAL',
       entities: [],
-      constraints: {},
-      retrievalStrategy: 'HYBRID',
-      intentConfidence: 0.9,
-      emotionConfidence: 0.9,
-      deterministicConfidence: 0.9,
-      overallConfidence: 0.9,
-      confidence: 0.9,
+      filters: {},
     });
     vi.spyOn(ChatRetrievalService, 'retrieve').mockResolvedValue({
       strategy: 'HYBRID',
-      chunks: [{
-        id: 'weak',
-        source: 'wikipedia:test',
-        score: 0.2,
-        text: 'A weak lexical coincidence.',
-      }],
+      chunks: [
+        {
+          id: 'weak',
+          source: 'wikipedia:test',
+          score: 0.2,
+          text: 'A weak lexical coincidence.',
+        },
+      ],
       retrievalTimeMs: 1,
       totalChunks: 1,
       confidence: 0.2,
@@ -184,24 +156,18 @@ describe('chat intent routing', () => {
     vi.spyOn(ConversationRepository, 'findOwned').mockResolvedValue({
       id: 'conversation-id',
       summary: null,
-      messages: [{
-        role: 'ASSISTANT',
-        content: 'Interstellar and Tenet were mentioned previously.',
-      }],
+      messages: [
+        {
+          role: 'ASSISTANT',
+          content: 'Interstellar and Tenet were mentioned previously.',
+        },
+      ],
     } as never);
-    vi.spyOn(QueryAnalysisEngine, 'analyze').mockResolvedValue({
+    vi.spyOn(QueryUnderstandingService, 'understand').mockResolvedValue({
       intent: Intent.RECOMMENDATION,
       task: 'MOVIE_RECOMMENDATION',
-      emotion: 'neutral',
-      sentiment: 'NEUTRAL',
       entities: [],
-      constraints: { director: 'Christopher Nolan', year: { gt: 2010 } },
-      retrievalStrategy: 'HYBRID',
-      intentConfidence: 0.9,
-      emotionConfidence: 0.9,
-      deterministicConfidence: 0.9,
-      overallConfidence: 0.9,
-      confidence: 0.9,
+      filters: { director: 'Christopher Nolan', year: { gt: 2010 } },
     });
     vi.spyOn(ChatRetrievalService, 'retrieve').mockResolvedValue({
       strategy: 'HYBRID',

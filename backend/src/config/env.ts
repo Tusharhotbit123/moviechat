@@ -30,10 +30,6 @@ export const environmentSchema = z
       .transform((value) => value === 'true'),
     MODEL_ROOT: z.string().min(1).default('./models'),
     INTENT_MODEL_PATH: z.string().min(1).default('intent'),
-    EMOTION_MODEL_PATH: z.string().min(1).default('emotion'),
-    INTENT_HIGH_CONFIDENCE: z.coerce.number().min(0).max(1).default(0.7),
-    INTENT_MEDIUM_CONFIDENCE: z.coerce.number().min(0).max(1).default(0.45),
-    INTENT_LOW_CONFIDENCE: z.coerce.number().min(0).max(1).default(0.25),
     CORS_ORIGINS: z
       .string()
       .default(
@@ -139,15 +135,6 @@ export const environmentSchema = z
     LOG_FILE_PATH: z.string().min(1).default('./logs/conversations.log'),
   })
   .superRefine((value, context) => {
-    if (!(
-      value.INTENT_LOW_CONFIDENCE < value.INTENT_MEDIUM_CONFIDENCE &&
-      value.INTENT_MEDIUM_CONFIDENCE < value.INTENT_HIGH_CONFIDENCE
-    ))
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['INTENT_MEDIUM_CONFIDENCE'],
-        message: 'Intent confidence thresholds must satisfy LOW < MEDIUM < HIGH',
-      });
     if (value.ANSWER_PROVIDER === 'groq' && !value.GROQ_API_KEY)
       context.addIssue({
         code: z.ZodIssueCode.custom,

@@ -1,31 +1,63 @@
 import { setTimeout as delay } from 'node:timers/promises';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Intent, type QueryUnderstanding } from '@/interfaces/query-understanding';
 import { PipelineTrace, getRequestLogContext, runWithRequestLogContext } from '@/logger';
-import { Intent, type QueryAnalysisResult } from '@/interfaces/query-understanding';
-import { ConversationStateService } from '@/services/chat/conversation/conversation-state.service.js';
-import { TurnOrchestrator } from '@/services/chat/conversation/conversation-pipeline.service.js';
-import { TaskPlanner } from '@/services/chat/query-understanding';
+import { ContextAssemblyEngine } from '@/services/chat/context-assembly';
+import { ConversationService } from '@/services/chat/conversation/conversation.service.js';
+import { LLMGenerationEngine } from '@/services/chat/generation';
+import { ResponsePostProcessingEngine } from '@/services/chat/postprocessing';
+import { PromptAssemblyEngine } from '@/services/chat/prompt-assembly';
+import { QueryUnderstandingService } from '@/services/chat/query-understanding';
+import { ChatRetrievalService } from '@/services/chat/retrieval';
 
-const analysis: QueryAnalysisResult = Object.freeze({
+const understanding: QueryUnderstanding = Object.freeze({
   intent: Intent.GENERAL_CHAT,
   task: 'GREETING',
-  emotion: 'neutral',
-  sentiment: 'NEUTRAL',
   entities: Object.freeze([]),
-  constraints: Object.freeze({}),
-  retrievalStrategy: 'NONE',
-  intentConfidence: 0.99,
-  emotionConfidence: 0.99,
-  deterministicConfidence: 0.99,
-  overallConfidence: 0.99,
-  confidence: 0.99,
+  filters: Object.freeze({}),
 });
 
-const input = {
-  query: 'Hi',
-  history: [],
-  state: ConversationStateService.empty(),
+const input = { query: 'Hi', history: [], context: [] };
+
+const successfulStages = () => {
+  vi.spyOn(QueryUnderstandingService, 'understand').mockResolvedValue(understanding);
+  vi.spyOn(ChatRetrievalService, 'retrieve').mockResolvedValue({
+    strategy: 'NONE',
+    chunks: [],
+    retrievalTimeMs: 1,
+    totalChunks: 0,
+    confidence: 1,
+  });
+  vi.spyOn(ContextAssemblyEngine, 'assemble').mockResolvedValue({
+    blocks: [],
+    estimatedTokens: 0,
+    totalBlocks: 0,
+    processingTimeMs: 1,
+  });
+  vi.spyOn(PromptAssemblyEngine, 'assemble').mockReturnValue({
+    template: 'GREETING',
+    systemPrompt: 'System',
+    userPrompt: 'Hi',
+    estimatedTokens: 2,
+  });
+  vi.spyOn(LLMGenerationEngine, 'generate').mockResolvedValue({
+    response: 'Hello!',
+    model: 'test',
+    provider: 'test',
+    inputTokens: 1,
+    outputTokens: 1,
+    generationTimeMs: 1,
+    finishReason: 'stop',
+  });
+  vi.spyOn(ResponsePostProcessingEngine, 'process').mockReturnValue({
+    message: 'Hello!',
+    citations: [],
+    sources: [],
+    metadata: {},
+  });
 };
+
+afterEach(() => vi.restoreAllMocks());
 
 describe('request-scoped pipeline tracing', () => {
   it('keeps concurrent request IDs isolated across asynchronous work', async () => {
@@ -46,53 +78,15 @@ describe('request-scoped pipeline tracing', () => {
   });
 
   it('records every successful pipeline stage at the existing engine boundaries', async () => {
+    successfulStages();
     const stage = vi.spyOn(PipelineTrace, 'stage');
-
-    const result = await TurnOrchestrator.run(input, {
-      analyze: async () => analysis,
-      plan: (canonical, result) => TaskPlanner.plan(canonical, result),
-      retrieve: async () => ({
-        strategy: 'NONE',
-        chunks: [],
-        retrievalTimeMs: 1,
-        totalChunks: 0,
-        confidence: 1,
-      }),
-      assembleContext: async () => ({
-        blocks: [],
-        estimatedTokens: 0,
-        totalBlocks: 0,
-        processingTimeMs: 1,
-      }),
-      assemblePrompt: () => ({
-        template: 'GREETING',
-        systemPrompt: 'System',
-        userPrompt: 'Hi',
-        estimatedTokens: 2,
-      }),
-      generatePrompt: async () => ({
-        response: 'Hello!',
-        model: 'test-model',
-        provider: 'test-provider',
-        inputTokens: 2,
-        outputTokens: 2,
-        generationTimeMs: 1,
-        finishReason: 'stop',
-      }),
-      postprocess: () => ({
-        message: 'Hello!',
-        citations: [],
-        sources: [],
-        metadata: {},
-      }),
-    });
+    const result = await ConversationService.runTurn(input);
 
     expect(result.status).toBe('SUCCESS');
     expect(stage.mock.calls.map(([name]) => name)).toEqual([
       'PREPROCESS',
       'CONVERSATION RESOLVER',
-      'QUERY ANALYSIS',
-      'TASK PLANNER',
+      'QUERY UNDERSTANDING',
       'RETRIEVAL',
       'CONTEXT',
       'PROMPT',
@@ -102,15 +96,12 @@ describe('request-scoped pipeline tracing', () => {
   });
 
   it('attributes a failure to the stage that stopped the pipeline', async () => {
+    vi.spyOn(QueryUnderstandingService, 'understand').mockResolvedValue(understanding);
+    vi.spyOn(ChatRetrievalService, 'retrieve').mockRejectedValue(
+      new Error('retrieval unavailable'),
+    );
     const failure = vi.spyOn(PipelineTrace, 'failure');
-
-    const result = await TurnOrchestrator.run(input, {
-      analyze: async () => analysis,
-      plan: (canonical, result) => TaskPlanner.plan(canonical, result),
-      retrieve: async () => {
-        throw new Error('retrieval unavailable');
-      },
-    });
+    const result = await ConversationService.runTurn(input);
 
     expect(result.status).toBe('RETRIEVAL_FAILURE');
     expect(failure).toHaveBeenCalledWith(

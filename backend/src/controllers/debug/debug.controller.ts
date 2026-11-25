@@ -8,15 +8,14 @@ import type {
   DebugRetrieveDto,
 } from '@/dto/debug';
 import { QueryPreprocessingService } from '@/services/chat/preprocessing';
-import { QueryAnalysisEngine } from '@/services/chat/query-understanding';
-import {
-  EmotionClassificationNetwork,
-  IntentClassificationNetwork,
-} from '@/services/chat/query-understanding/neural-classifiers.service.js';
+import { QueryUnderstandingService } from '@/services/chat/query-understanding';
 import { ChatRetrievalService } from '@/services/chat/retrieval';
 import { selectRetrievers } from '@/services/chat/retrieval/retrieval-components.js';
 import { defaultRetrievers } from '@/services/chat/retrieval/retrievers.js';
-import { ContextAssemblyEngine, defaultContextSources } from '@/services/chat/context-assembly';
+import {
+  ContextAssemblyEngine,
+  defaultContextSources,
+} from '@/services/chat/context-assembly';
 import { PromptAssemblyEngine } from '@/services/chat/prompt-assembly';
 import { LLMGenerationEngine } from '@/services/chat/generation';
 import { ResponsePostProcessingEngine } from '@/services/chat/postprocessing';
@@ -33,33 +32,28 @@ export class DebugController {
     const { query } = req.body as DebugQueryDto;
     const canonical = QueryPreprocessingService.process(query);
     const startedAt = performance.now();
-    const result = await QueryAnalysisEngine.analyze(canonical);
+    const result = await QueryUnderstandingService.understand(canonical);
 
     return success(res, {
       intent: result.intent,
-      emotion: result.emotion,
-      sentiment: result.sentiment,
+      task: result.task,
+      entities: result.entities,
+      filters: result.filters,
       processingTimeMs: performance.now() - startedAt,
-      modelsUsed: [IntentClassificationNetwork.model, EmotionClassificationNetwork.model],
-      intentConfidence: result.intentConfidence,
-      emotionConfidence: result.emotionConfidence,
-      deterministicConfidence: result.deterministicConfidence,
-      overallConfidence: result.overallConfidence,
-      confidence: result.confidence,
+      modelsUsed: ['intent'],
     });
   }
 
   static async retrieve(req: Request, res: Response) {
     const { query, topK } = req.body as DebugRetrieveDto;
     const canonical = QueryPreprocessingService.process(query);
-    const analysis = await QueryAnalysisEngine.analyze(canonical);
-    const result = await ChatRetrievalService.retrieve(canonical, analysis, {
+    const understanding = await QueryUnderstandingService.understand(canonical);
+    const result = await ChatRetrievalService.retrieve(canonical, understanding, {
       ...(topK === undefined ? {} : { topN: topK }),
     });
-    const retrieversUsed = result.diagnostics?.retrieversUsed ?? selectRetrievers(
-      result.strategy,
-      defaultRetrievers,
-    ).map(({ name }) => name);
+    const retrieversUsed =
+      result.diagnostics?.retrieversUsed ??
+      selectRetrievers(result.strategy, defaultRetrievers).map(({ name }) => name);
 
     return success(res, {
       strategy: result.strategy,
@@ -71,22 +65,16 @@ export class DebugController {
   }
 
   static async context(req: Request, res: Response) {
-    const {
-      query,
-      topK,
-      conversation,
-      statistics,
-      metadata,
-      maximumTokens,
-    } = req.body as DebugContextDto;
+    const { query, topK, conversation, statistics, metadata, maximumTokens } =
+      req.body as DebugContextDto;
     const canonical = QueryPreprocessingService.process(query);
-    const analysis = await QueryAnalysisEngine.analyze(canonical);
-    const retrieval = await ChatRetrievalService.retrieve(canonical, analysis, {
+    const understanding = await QueryUnderstandingService.understand(canonical);
+    const retrieval = await ChatRetrievalService.retrieve(canonical, understanding, {
       ...(topK === undefined ? {} : { topN: topK }),
     });
     const result = await ContextAssemblyEngine.assemble(
       canonical,
-      analysis,
+      understanding,
       {
         retrieval,
         ...(conversation === undefined ? {} : { conversation }),
@@ -105,22 +93,16 @@ export class DebugController {
   }
 
   static async prompt(req: Request, res: Response) {
-    const {
-      query,
-      topK,
-      conversation,
-      statistics,
-      metadata,
-      maximumTokens,
-    } = req.body as DebugPromptDto;
+    const { query, topK, conversation, statistics, metadata, maximumTokens } =
+      req.body as DebugPromptDto;
     const canonical = QueryPreprocessingService.process(query);
-    const analysis = await QueryAnalysisEngine.analyze(canonical);
-    const retrieval = await ChatRetrievalService.retrieve(canonical, analysis, {
+    const understanding = await QueryUnderstandingService.understand(canonical);
+    const retrieval = await ChatRetrievalService.retrieve(canonical, understanding, {
       ...(topK === undefined ? {} : { topN: topK }),
     });
     const context = await ContextAssemblyEngine.assemble(
       canonical,
-      analysis,
+      understanding,
       {
         retrieval,
         ...(conversation === undefined ? {} : { conversation }),
@@ -129,7 +111,7 @@ export class DebugController {
       },
       maximumTokens === undefined ? {} : { maximumTokens },
     );
-    const result = PromptAssemblyEngine.debug(canonical, analysis, context);
+    const result = PromptAssemblyEngine.debug(canonical, understanding, context);
 
     return success(res, {
       template: result.result.template,

@@ -1,35 +1,26 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CompactRetrievedChunk, Retriever } from '@/interfaces/retrieval';
-import { Intent, type QueryAnalysisResult } from '@/interfaces/query-understanding';
+import { Intent, type QueryUnderstanding } from '@/interfaces/query-understanding';
+import type { RetrievalStrategy } from '@/interfaces/retrieval';
 import { QueryPreprocessingService } from '@/services/chat/preprocessing';
 import { ChatRetrievalService } from '@/services/chat/retrieval';
 
 const canonical = QueryPreprocessingService.process('Tell me about the plot of Arrival');
-const analysis: QueryAnalysisResult = {
+const understanding: QueryUnderstanding = {
   intent: Intent.SECTION_QUERY,
   task: 'RAG_QUESTION',
-  emotion: 'curiosity',
-  sentiment: 'NEUTRAL',
   entities: [
     {
       type: 'MOVIE',
-      value: 'Arrival',
-      normalizedValue: 'Arrival',
-      confidence: 0.95,
+      name: 'Arrival',
     },
   ],
-  constraints: {},
-  retrievalStrategy: 'HYBRID',
-  intentConfidence: 0.9,
-  emotionConfidence: 0.9,
-  deterministicConfidence: 0.9,
-  overallConfidence: 0.9,
-  confidence: 0.9,
+  filters: {},
 };
 
 const retriever = (
   name: string,
-  strategies: QueryAnalysisResult['retrievalStrategy'][],
+  strategies: RetrievalStrategy[],
   chunks: readonly CompactRetrievedChunk[],
 ): Retriever => ({
   name,
@@ -54,14 +45,12 @@ describe('ChatRetrievalService', () => {
       ['HYBRID'],
       [{ id: 'a', score: 0.9, source: 'two', text: 'A' }],
     );
-    const result = await ChatRetrievalService.retrieve(canonical, analysis, {
+    const result = await ChatRetrievalService.retrieve(canonical, understanding, {
       retrievers: [first, second],
       reranker: { rerank: (_query, _analysis, chunks) => chunks },
     });
 
-    expect(result.chunks).toEqual([
-      { id: 'a', score: 0.9, source: 'two', text: 'A' },
-    ]);
+    expect(result.chunks).toEqual([{ id: 'a', score: 0.9, source: 'two', text: 'A' }]);
   });
 
   it('deduplicates identical normalized text and keeps the best chunk', async () => {
@@ -73,7 +62,7 @@ describe('ChatRetrievalService', () => {
         { id: 'b', score: 0.8, source: 'two', text: 'same text' },
       ],
     );
-    const result = await ChatRetrievalService.retrieve(canonical, analysis, {
+    const result = await ChatRetrievalService.retrieve(canonical, understanding, {
       retrievers: [source],
       reranker: { rerank: (_query, _analysis, chunks) => chunks },
     });
@@ -115,9 +104,9 @@ describe('ChatRetrievalService', () => {
         },
       ],
     );
-    const unused = retriever('memory', ['MEMORY'], []);
+    const unused = retriever('semantic-only', ['SEMANTIC'], []);
 
-    const result = await ChatRetrievalService.retrieve(canonical, analysis, {
+    const result = await ChatRetrievalService.retrieve(canonical, understanding, {
       retrievers: [vector, keyword, unused],
       topN: 1,
     });
@@ -141,7 +130,7 @@ describe('ChatRetrievalService', () => {
     const plugin = retriever('vector', ['HYBRID'], []);
     const result = await ChatRetrievalService.retrieve(
       canonical,
-      { ...analysis, retrievalStrategy: 'NONE' },
+      { ...understanding, intent: Intent.GENERAL_CHAT, task: 'GREETING' },
       { retrievers: [plugin] },
     );
 

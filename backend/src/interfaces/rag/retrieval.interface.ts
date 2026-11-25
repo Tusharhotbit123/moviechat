@@ -1,13 +1,10 @@
-import type {
-  QueryConstraints,
-  QueryPlan,
-} from '@/interfaces/query-understanding';
+import type { QueryFilters } from '@/interfaces/query-understanding';
 
 export interface RetrievalFilter {
   sourceTypes?: string[];
   movieIds?: string[];
   sections?: string[];
-  constraints?: QueryConstraints | QueryPlan['filters'];
+  constraints?: QueryFilters;
 }
 export interface RetrievedChunk {
   id: string;

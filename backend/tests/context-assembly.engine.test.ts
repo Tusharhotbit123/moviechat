@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Intent } from '@/interfaces/query-understanding';
-import type { QueryAnalysisResult } from '@/interfaces/query-understanding';
+import type { QueryUnderstanding } from '@/interfaces/query-understanding';
 import type { RetrievalEngineResult } from '@/interfaces/retrieval';
 import {
   ContextAssemblyEngine,
@@ -13,27 +13,37 @@ import { QueryPreprocessingService } from '@/services/chat/preprocessing';
 
 const query = QueryPreprocessingService.process('Tell me about Arrival');
 
-const analysis: QueryAnalysisResult = {
+const understanding: QueryUnderstanding = {
   intent: Intent.MOVIE_FACT,
   task: 'RAG_QUESTION',
-  emotion: 'neutral',
-  sentiment: 'NEUTRAL',
   entities: [],
-  constraints: {},
-  retrievalStrategy: 'HYBRID',
-  intentConfidence: 0.9,
-  emotionConfidence: 0.9,
-  deterministicConfidence: 0.9,
-  overallConfidence: 0.9,
-  confidence: 0.9,
+  filters: {},
 };
 
 const retrieval: RetrievalEngineResult = {
   strategy: 'HYBRID',
   chunks: [
-    { id: '1', score: 0.8, source: 'wikipedia', section: 'plot', text: 'Arrival is a science-fiction film.' },
-    { id: '2', score: 0.7, source: 'catalog', section: 'plot', text: 'Arrival is a science-fiction film.' },
-    { id: '3', score: 0.9, source: 'wikipedia', section: 'cast', text: 'Amy Adams stars in Arrival.' },
+    {
+      id: '1',
+      score: 0.8,
+      source: 'wikipedia',
+      section: 'plot',
+      text: 'Arrival is a science-fiction film.',
+    },
+    {
+      id: '2',
+      score: 0.7,
+      source: 'catalog',
+      section: 'plot',
+      text: 'Arrival is a science-fiction film.',
+    },
+    {
+      id: '3',
+      score: 0.9,
+      source: 'wikipedia',
+      section: 'cast',
+      text: 'Amy Adams stars in Arrival.',
+    },
   ],
   retrievalTimeMs: 2,
   totalChunks: 3,
@@ -42,7 +52,7 @@ const retrieval: RetrievalEngineResult = {
 
 describe('Context Assembly Engine', () => {
   it('merges providers, deduplicates content, ranks blocks, and preserves attribution', async () => {
-    const result = await ContextAssemblyEngine.assemble(query, analysis, {
+    const result = await ContextAssemblyEngine.assemble(query, understanding, {
       retrieval,
       conversation: [{ role: 'user', content: 'I prefer thoughtful science fiction.' }],
       statistics: { movieCount: 10 },
@@ -61,27 +71,35 @@ describe('Context Assembly Engine', () => {
 
   it('supports injected context sources without changing the engine', async () => {
     const getContext = vi.fn().mockResolvedValue([
-      { type: 'external', source: 'future-provider', priority: 50, content: 'Verified external fact.' },
+      {
+        type: 'external',
+        source: 'future-provider',
+        priority: 50,
+        content: 'Verified external fact.',
+      },
     ]);
     const result = await ContextAssemblyEngine.assemble(
       query,
-      analysis,
+      understanding,
       { retrieval },
       { sources: [{ name: 'future', getContext }] },
     );
 
     expect(getContext).toHaveBeenCalledOnce();
     expect(result.blocks).toEqual([
-      { type: 'external', source: 'future-provider', priority: 50, content: 'Verified external fact.' },
+      {
+        type: 'external',
+        source: 'future-provider',
+        priority: 50,
+        content: 'Verified external fact.',
+      },
     ]);
   });
 
-  it('omits retrieval blocks when analysis selected no retrieval', async () => {
-    const result = await ContextAssemblyEngine.assemble(
-      query,
-      { ...analysis, retrievalStrategy: 'NONE' },
-      { retrieval: { ...retrieval, strategy: 'NONE' } },
-    );
+  it('omits retrieval blocks when retrieval produced no chunks', async () => {
+    const result = await ContextAssemblyEngine.assemble(query, understanding, {
+      retrieval: { ...retrieval, strategy: 'NONE', chunks: [], totalChunks: 0 },
+    });
 
     expect(result.blocks).toEqual([]);
   });

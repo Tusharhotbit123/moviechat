@@ -34,12 +34,11 @@ CORS_ORIGINS=http://localhost:3000,http://localhost:3001,https://admin.moviechat
 
 ## Local Transformers.js models
 
-Intent, emotion, and retrieval embedding models are stored under `MODEL_ROOT`:
+Intent and retrieval embedding models are stored under `MODEL_ROOT`:
 
 ```dotenv
 MODEL_ROOT=./models
 INTENT_MODEL_PATH=intent
-EMOTION_MODEL_PATH=emotion
 LOCAL_EMBEDDING_MODEL=Xenova/all-MiniLM-L6-v2
 ```
 
@@ -58,12 +57,13 @@ automatically.
 Answer generation supports `groq`, `ollama`, `gemini`, and `openrouter`.
 Query analysis and task planning do not use the answer provider.
 
-Groq is the recommended setup:
+OpenRouter with Meta Llama 3.3 70B Instruct is the configured setup:
 
 ```dotenv
-ANSWER_PROVIDER=groq
-ANSWER_MODEL=llama-3.3-70b-versatile
-GROQ_API_KEY=your-key
+ANSWER_PROVIDER=openrouter
+ANSWER_MODEL=meta-llama/llama-3.3-70b-instruct
+OPENROUTER_API_KEY=your-key
+OPENROUTER_BASE_URL=https://openrouter.ai/api/v1
 ```
 
 For fully local generation with Ollama:
@@ -76,11 +76,11 @@ OLLAMA_BASE_URL=http://localhost:11434
 
 Install the Ollama model with `ollama pull qwen2.5:3b`.
 
-For OpenRouter generation with Meta Llama 3.1 8B Instruct:
+For OpenRouter generation with Meta Llama 3.3 70B Instruct:
 
 ```dotenv
 ANSWER_PROVIDER=openrouter
-ANSWER_MODEL=meta-llama/llama-3.1-8b-instruct
+ANSWER_MODEL=meta-llama/llama-3.3-70b-instruct
 OPENROUTER_API_KEY=your-key
 OPENROUTER_BASE_URL=https://openrouter.ai/api/v1
 ```

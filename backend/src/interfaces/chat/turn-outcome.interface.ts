@@ -1,13 +1,16 @@
-import type { ConversationState } from '@/interfaces/conversations';
+import type {
+  ConversationContextEntry,
+  ConversationResolutionResult,
+  PendingConversationClarification,
+} from '@/interfaces/conversations';
 import type { ExecutionResult } from '@/interfaces/execution';
 import type { GenerationResult } from '@/interfaces/generation';
 import type { RetrievedChunk } from '@/interfaces/rag';
-import type { QueryPlan } from '@/interfaces/query-understanding';
+import type { QueryUnderstanding } from '@/interfaces/query-understanding';
 
 export type TurnOutcomeStatus =
   | 'SUCCESS'
   | 'NEEDS_CLARIFICATION'
-  | 'NO_ENTITY_MATCH'
   | 'INSUFFICIENT_EVIDENCE'
   | 'PLANNING_FAILURE'
   | 'RETRIEVAL_FAILURE'
@@ -16,12 +19,13 @@ export type TurnOutcomeStatus =
 export interface TurnOutcome {
   status: TurnOutcomeStatus;
   query: string;
-  plan: QueryPlan | null;
+  understanding: QueryUnderstanding | null;
   answer: string;
   sources: RetrievedChunk[];
   execution: ExecutionResult | null;
-  stateBefore: ConversationState;
-  stateAfter: ConversationState;
+  resolution: ConversationResolutionResult;
+  contextEntry: ConversationContextEntry | null;
+  pendingClarification: PendingConversationClarification | null;
   generation?: GenerationResult;
   error?: string;
 }

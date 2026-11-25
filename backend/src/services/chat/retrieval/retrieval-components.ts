@@ -4,19 +4,15 @@ import type {
   Retriever,
 } from '@/interfaces/retrieval';
 import { MIN_USABLE_RETRIEVAL_SCORE } from '@/interfaces/retrieval';
-import type {
-  AnalysisRetrievalStrategy,
-  QueryAnalysisResult,
-} from '@/interfaces/query-understanding';
+import type { QueryUnderstanding } from '@/interfaces/query-understanding';
+import type { RetrievalStrategy } from '@/interfaces/retrieval';
 import type { CanonicalQuery } from '@/services/chat/preprocessing';
 
 export const selectRetrievers = (
-  strategy: AnalysisRetrievalStrategy,
+  strategy: RetrievalStrategy,
   registry: readonly Retriever[],
 ): readonly Retriever[] =>
-  strategy === 'NONE'
-    ? []
-    : registry.filter((retriever) => retriever.supports(strategy));
+  strategy === 'NONE' ? [] : registry.filter((retriever) => retriever.supports(strategy));
 
 const fuse = (
   resultSets: readonly (readonly CompactRetrievedChunk[])[],
@@ -26,8 +22,7 @@ const fuse = (
     for (const chunk of chunks) {
       const score = Math.max(0, Math.min(1, chunk.score));
       const existing = fused.get(chunk.id);
-      if (!existing || score > existing.score)
-        fused.set(chunk.id, { ...chunk, score });
+      if (!existing || score > existing.score) fused.set(chunk.id, { ...chunk, score });
     }
   }
 
@@ -51,45 +46,105 @@ const tokens = (value: string): Set<string> =>
   new Set(value.toLocaleLowerCase().match(/[\p{L}\p{N}]{2,}/gu) ?? []);
 
 const STOP_WORDS = new Set([
-  'about', 'after', 'and', 'are', 'before', 'by', 'did', 'does', 'for', 'from',
-  'give', 'has', 'have', 'into', 'movie', 'movies', 'other', 'please', 'recommend',
-  'tell', 'that', 'the', 'their', 'them', 'there', 'these', 'this', 'those', 'was',
-  'were', 'what', 'when', 'where', 'which', 'who', 'with', 'would',
+  'about',
+  'after',
+  'and',
+  'are',
+  'before',
+  'by',
+  'did',
+  'does',
+  'for',
+  'from',
+  'give',
+  'has',
+  'have',
+  'into',
+  'movie',
+  'movies',
+  'other',
+  'please',
+  'recommend',
+  'tell',
+  'that',
+  'the',
+  'their',
+  'them',
+  'there',
+  'these',
+  'this',
+  'those',
+  'was',
+  'were',
+  'what',
+  'when',
+  'where',
+  'which',
+  'who',
+  'with',
+  'would',
 ]);
 
 const meaningfulTokens = (values: readonly string[]): Set<string> =>
-  new Set(values.flatMap((value) => [...tokens(value)])
-    .filter((token) => !STOP_WORDS.has(token)));
+  new Set(
+    values
+      .flatMap((value) => [...tokens(value)])
+      .filter((token) => !STOP_WORDS.has(token)),
+  );
 
-const constraintPhrases = (analysis: QueryAnalysisResult): string[] =>
-  Object.values(analysis.constraints).flatMap((value) =>
+const filterPhrases = (understanding: QueryUnderstanding): string[] =>
+  Object.values(understanding.filters).flatMap((value) =>
     Array.isArray(value)
       ? value.filter((item): item is string => typeof item === 'string')
-      : typeof value === 'string' ? [value] : [],
+      : typeof value === 'string'
+        ? [value]
+        : [],
   );
 
 const sectionRelevance = (queryTerms: Set<string>, section: string): number => {
   const normalized = section.toLocaleLowerCase();
-  const asksCast = ['actor', 'actors', 'cast', 'character', 'played', 'starring']
-    .some((term) => queryTerms.has(term));
-  const asksDirector = ['direct', 'directed', 'director']
-    .some((term) => queryTerms.has(term));
-  const asksRelease = ['release', 'released', 'year']
-    .some((term) => queryTerms.has(term));
+  const asksCast = ['actor', 'actors', 'cast', 'character', 'played', 'starring'].some(
+    (term) => queryTerms.has(term),
+  );
+  const asksDirector = ['direct', 'directed', 'director'].some((term) =>
+    queryTerms.has(term),
+  );
+  const asksRelease = ['release', 'released', 'year'].some((term) =>
+    queryTerms.has(term),
+  );
   const scores: number[] = [];
   if (asksCast)
-    scores.push(normalized === 'cast' ? 1
-      : normalized === 'infobox' ? 0.85
-        : normalized === 'lead' ? 0.7
-          : normalized === 'casting' ? 0.65 : 0);
+    scores.push(
+      normalized === 'cast'
+        ? 1
+        : normalized === 'infobox'
+          ? 0.85
+          : normalized === 'lead'
+            ? 0.7
+            : normalized === 'casting'
+              ? 0.65
+              : 0,
+    );
   if (asksDirector)
-    scores.push(normalized === 'infobox' ? 1
-      : normalized === 'lead' ? 0.8
-        : normalized.includes('director') ? 0.7 : 0);
+    scores.push(
+      normalized === 'infobox'
+        ? 1
+        : normalized === 'lead'
+          ? 0.8
+          : normalized.includes('director')
+            ? 0.7
+            : 0,
+    );
   if (asksRelease)
-    scores.push(normalized === 'infobox' ? 1
-      : normalized.includes('release') ? 0.9
-        : normalized === 'lead' ? 0.6 : 0);
+    scores.push(
+      normalized === 'infobox'
+        ? 1
+        : normalized.includes('release')
+          ? 0.9
+          : normalized === 'lead'
+            ? 0.6
+            : 0,
+    );
   if (!scores.length) {
     const sectionTerms = tokens(normalized);
 
@@ -100,9 +155,10 @@ const sectionRelevance = (queryTerms: Set<string>, section: string): number => {
 };
 
 const chunkIndex = (chunk: CompactRetrievedChunk): number => {
-  const metadata = chunk.metadata && typeof chunk.metadata === 'object'
-    ? chunk.metadata as Record<string, unknown>
-    : {};
+  const metadata =
+    chunk.metadata && typeof chunk.metadata === 'object'
+      ? (chunk.metadata as Record<string, unknown>)
+      : {};
 
   return typeof metadata.chunkIndex === 'number'
     ? metadata.chunkIndex
@@ -110,11 +166,11 @@ const chunkIndex = (chunk: CompactRetrievedChunk): number => {
 };
 
 const deterministicReranker: RetrievalReranker = {
-  rerank: (query, analysis, chunks) => {
+  rerank: (query, understanding, chunks) => {
     const queryTerms = meaningfulTokens(query.semanticTokens);
     const phrases = [
-      ...analysis.entities.map(({ normalizedValue }) => normalizedValue),
-      ...constraintPhrases(analysis),
+      ...understanding.entities.map(({ name }) => name),
+      ...filterPhrases(understanding),
     ].map((value) => value.toLocaleLowerCase());
 
     return chunks
@@ -138,10 +194,12 @@ const deterministicReranker: RetrievalReranker = {
 
         return { ...chunk, score };
       })
-      .sort((left, right) =>
-        right.score - left.score
-        || chunkIndex(left) - chunkIndex(right)
-        || left.id.localeCompare(right.id));
+      .sort(
+        (left, right) =>
+          right.score - left.score ||
+          chunkIndex(left) - chunkIndex(right) ||
+          left.id.localeCompare(right.id),
+      );
   },
 };
 
@@ -154,7 +212,7 @@ const confidence = (chunks: readonly CompactRetrievedChunk[]): number => {
 
 export const processRetrievalResults = (
   query: CanonicalQuery,
-  analysis: QueryAnalysisResult,
+  understanding: QueryUnderstanding,
   resultSets: readonly (readonly CompactRetrievedChunk[])[],
   options: Readonly<{ reranker?: RetrievalReranker; topN?: number }>,
 ) => {
@@ -162,7 +220,7 @@ export const processRetrievalResults = (
   const unique = deduplicate(fused);
   const reranked = (options.reranker ?? deterministicReranker).rerank(
     query,
-    analysis,
+    understanding,
     unique,
   );
   const usable = reranked.filter(({ score }) => score >= MIN_USABLE_RETRIEVAL_SCORE);

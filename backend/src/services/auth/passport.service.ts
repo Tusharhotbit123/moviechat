@@ -14,6 +14,7 @@ export const configurePassport = (): typeof passport => {
         algorithms: ['HS256'],
         passReqToCallback: false,
       },
+
       async (claims: AccessClaims, done) => {
         try {
           const user = await AuthRepository.findUserById(claims.sub);

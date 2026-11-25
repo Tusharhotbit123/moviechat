@@ -121,10 +121,7 @@ export class AuthService {
     )
       throw new UnauthorizedException('Refresh token expired or revoked');
     if (stored.usedAt) {
-      await AuthRepository.revokeFamilyAndSession(
-        stored.familyId,
-        stored.sessionId,
-      );
+      await AuthRepository.revokeFamilyAndSession(stored.familyId, stored.sessionId);
       logger.warn(
         { userId: stored.userId, familyId: stored.familyId },
         'Refresh token reuse detected',
@@ -155,17 +152,12 @@ export class AuthService {
       });
     } catch (error) {
       if (!isRefreshTokenAlreadyUsedError(error)) throw error;
-      await AuthRepository.revokeFamilyAndSession(
-        stored.familyId,
-        stored.sessionId,
-      );
+      await AuthRepository.revokeFamilyAndSession(stored.familyId, stored.sessionId);
       logger.warn(
         { userId: stored.userId, familyId: stored.familyId },
         'Concurrent refresh token reuse detected',
       );
-      throw new UnauthorizedException(
-        'Refresh token reuse detected; session revoked',
-      );
+      throw new UnauthorizedException('Refresh token reuse detected; session revoked');
     }
     await AuthRepository.touchSession(stored.sessionId);
 

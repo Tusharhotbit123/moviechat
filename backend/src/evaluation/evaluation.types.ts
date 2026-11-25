@@ -53,14 +53,38 @@ export type EvaluationKnowledgeDomain =
   | 'RELEASE_INFORMATION';
 
 export type EvaluationCategory =
-  | 'RECOMMENDATION' | 'FOLLOW_UP' | 'PLOT' | 'ENDING' | 'AWARDS'
-  | 'BUDGET' | 'RUNTIME' | 'BOX_OFFICE' | 'SEQUEL' | 'PREQUEL'
-  | 'FRANCHISE' | 'ACTOR' | 'DIRECTOR' | 'COMPARISON' | 'TRIVIA'
-  | 'TIMELINE' | 'AMBIGUOUS' | 'PRONOUN_FOLLOW_UP' | 'MULTI_TURN'
-  | 'CONSTRAINT_RECOMMENDATION' | 'GREETING' | 'SMALL_TALK'
-  | 'ALIAS_VARIATION' | 'MISSPELLING' | 'FRANCHISE_WORDING'
-  | 'ABBREVIATION' | 'SHORT_QUERY' | 'INCOMPLETE_QUERY'
-  | 'LIST_QUERY' | 'COUNT_QUERY' | 'RANKING_QUERY' | 'SORTING_QUERY';
+  | 'RECOMMENDATION'
+  | 'FOLLOW_UP'
+  | 'PLOT'
+  | 'ENDING'
+  | 'AWARDS'
+  | 'BUDGET'
+  | 'RUNTIME'
+  | 'BOX_OFFICE'
+  | 'SEQUEL'
+  | 'PREQUEL'
+  | 'FRANCHISE'
+  | 'ACTOR'
+  | 'DIRECTOR'
+  | 'COMPARISON'
+  | 'TRIVIA'
+  | 'TIMELINE'
+  | 'AMBIGUOUS'
+  | 'PRONOUN_FOLLOW_UP'
+  | 'MULTI_TURN'
+  | 'CONSTRAINT_RECOMMENDATION'
+  | 'GREETING'
+  | 'SMALL_TALK'
+  | 'ALIAS_VARIATION'
+  | 'MISSPELLING'
+  | 'FRANCHISE_WORDING'
+  | 'ABBREVIATION'
+  | 'SHORT_QUERY'
+  | 'INCOMPLETE_QUERY'
+  | 'LIST_QUERY'
+  | 'COUNT_QUERY'
+  | 'RANKING_QUERY'
+  | 'SORTING_QUERY';
 
 export interface EvaluationRules {
   requireGrounding: boolean;
@@ -123,7 +147,6 @@ export interface EvaluationActual {
   factualClaims: number;
   memoryEntities: string[];
   resolvedPronouns: string[];
-  preferencesPreserved: boolean;
   cacheHit: boolean;
   latencyMs: number;
   plannerMs: number;
@@ -152,7 +175,6 @@ export interface MetricScores {
   pronounResolution: number;
   contextPreservation: number;
   followUpResolution: number;
-  preferencePersistence: number;
   precisionAtK: number;
   recallAtK: number;
   diversity: number;
@@ -188,8 +210,12 @@ export interface EvaluationCaseResult {
   cacheHit: boolean;
   telemetry: Pick<
     EvaluationActual,
-    | 'plannerBypassed' | 'plannerRetries' | 'plannerFallback'
-    | 'promptSize' | 'evidenceCount' | 'promptReductionPercent'
+    | 'plannerBypassed'
+    | 'plannerRetries'
+    | 'plannerFallback'
+    | 'promptSize'
+    | 'evidenceCount'
+    | 'promptReductionPercent'
   >;
 }
 

@@ -1,8 +1,6 @@
 import type { ContextBlock, ContextSource } from '@/interfaces/context';
 
 export class ContextSourceRegistry {
-
-  
   static list(sources: readonly ContextSource[]): readonly ContextSource[] {
     const names = new Set<string>();
 
@@ -54,10 +52,10 @@ export class TokenEstimator {
   static estimateBlocks(blocks: readonly ContextBlock[]): number {
     return blocks.reduce(
       (total, block) =>
-        total
-        + TokenEstimator.estimateText(block.content)
-        + TokenEstimator.estimateText(block.source)
-        + 4,
+        total +
+        TokenEstimator.estimateText(block.content) +
+        TokenEstimator.estimateText(block.source) +
+        4,
       0,
     );
   }

@@ -1,6 +1,6 @@
 import type { CompactRetrievedChunk, Retriever } from '@/interfaces/retrieval';
 import type { RetrievedChunk, RetrievalFilter } from '@/interfaces/rag';
-import type { QueryAnalysisResult } from '@/interfaces/query-understanding';
+import type { QueryFilters, QueryUnderstanding } from '@/interfaces/query-understanding';
 import { VectorRepository } from '@/repositories/rag';
 import { LocalEmbeddingService } from '@/services/knowledge/embeddings';
 
@@ -36,10 +36,43 @@ export const PgVectorRetriever: Retriever = {
 };
 
 const STOP_WORDS = new Set([
-  'a', 'about', 'after', 'an', 'and', 'are', 'be', 'before', 'by', 'did', 'do',
-  'does', 'for', 'from', 'give', 'in', 'is', 'me', 'movie', 'movies', 'of',
-  'other', 'please', 'recommend', 'tell', 'that', 'the', 'to', 'was', 'were',
-  'what', 'when', 'where', 'which', 'who', 'why', 'with',
+  'a',
+  'about',
+  'after',
+  'an',
+  'and',
+  'are',
+  'be',
+  'before',
+  'by',
+  'did',
+  'do',
+  'does',
+  'for',
+  'from',
+  'give',
+  'in',
+  'is',
+  'me',
+  'movie',
+  'movies',
+  'of',
+  'other',
+  'please',
+  'recommend',
+  'tell',
+  'that',
+  'the',
+  'to',
+  'was',
+  'were',
+  'what',
+  'when',
+  'where',
+  'which',
+  'who',
+  'why',
+  'with',
 ]);
 
 const terms = (value: string): string[] =>
@@ -66,12 +99,10 @@ const bm25Score = (query: readonly string[], text: string): number => {
   return Math.min(1, score / Math.max(1, new Set(query).size));
 };
 
-const constraintTerms = (
-  constraints: QueryAnalysisResult['constraints'],
-): string[] => {
+const constraintTerms = (filters: QueryFilters): string[] => {
   const result: string[] = [];
   for (const key of ['director', 'actor'] as const) {
-    const value = constraints[key];
+    const value = filters[key];
     const values = Array.isArray(value) ? value : [value];
     for (const item of values)
       if (typeof item === 'string') result.push(item, key === 'actor' ? 'starring' : key);
@@ -82,34 +113,42 @@ const constraintTerms = (
 
 export const keywordRetrievalQuery = (
   query: Parameters<Retriever['retrieve']>[0],
-  analysis: QueryAnalysisResult,
+  understanding: QueryUnderstanding,
 ): string => {
-  const structured = constraintTerms(analysis.constraints);
-  const entities = analysis.entities.map(({ normalizedValue }) => normalizedValue);
+  const structured = constraintTerms(understanding.filters);
+  const entities = understanding.entities.map(({ name }) => name);
   if (structured.length || entities.length)
     return [...new Set([...structured, ...entities])].join(' ');
 
-  return [...new Set(query.semanticTokens
-    .filter((token) => token.length >= 2 && !STOP_WORDS.has(token.toLocaleLowerCase())))]
-    .join(' ');
+  return [
+    ...new Set(
+      query.semanticTokens.filter(
+        (token) => token.length >= 2 && !STOP_WORDS.has(token.toLocaleLowerCase()),
+      ),
+    ),
+  ].join(' ');
 };
 
 export const Bm25Retriever: Retriever = {
   name: 'bm25',
   supports: (strategy) => strategy === 'KEYWORD' || strategy === 'HYBRID',
-  retrieve: async (query, analysis, filter) => {
-    const lexicalQuery = keywordRetrievalQuery(query, analysis);
+  retrieve: async (query, understanding, filter) => {
+    const lexicalQuery = keywordRetrievalQuery(query, understanding);
     if (!lexicalQuery) return [];
     const rows = await VectorRepository.keywordSearch(lexicalQuery, 24, filter);
     const lexicalTerms = terms(lexicalQuery);
 
     return rows.map((row) => ({
       ...compact(row),
-      score: Math.min(1,
+      score: Math.min(
+        1,
         bm25Score(
           lexicalTerms,
           `${row.title} ${String(record(row.metadata).section ?? '')} ${row.content}`,
-        ) * 0.75 + Math.max(0, row.score) * 0.25),
+        ) *
+          0.75 +
+          Math.max(0, row.score) * 0.25,
+      ),
     }));
   },
 };
@@ -117,12 +156,12 @@ export const Bm25Retriever: Retriever = {
 export const ExactEntityRetriever: Retriever = {
   name: 'exact-entity',
   supports: (strategy) => strategy === 'EXACT_ENTITY' || strategy === 'HYBRID',
-  retrieve: async (_query, analysis, filter?: RetrievalFilter) =>
+  retrieve: async (_query, understanding, filter?: RetrievalFilter) =>
     (
       await VectorRepository.exactEntitySearch(
-        analysis.entities
+        understanding.entities
           .filter(({ type }) => type === 'MOVIE')
-          .map(({ normalizedValue }) => normalizedValue),
+          .map(({ name }) => name),
         24,
         filter,
       )

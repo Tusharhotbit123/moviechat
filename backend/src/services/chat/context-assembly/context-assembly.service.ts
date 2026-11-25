@@ -3,7 +3,7 @@ import type {
   ContextAssemblyResult,
   ContextSource,
 } from '@/interfaces/context';
-import type { QueryAnalysisResult } from '@/interfaces/query-understanding';
+import type { QueryUnderstanding } from '@/interfaces/query-understanding';
 import type { CanonicalQuery } from '@/services/chat/preprocessing';
 import {
   ContextCompressor,
@@ -24,16 +24,17 @@ export type ContextAssemblyDependencies = Readonly<{
 export class ContextAssemblyEngine {
   static async assemble(
     query: CanonicalQuery,
-    analysis: QueryAnalysisResult,
+    understanding: QueryUnderstanding,
     input: ContextAssemblyInput,
     dependencies: ContextAssemblyDependencies = {},
   ): Promise<ContextAssemblyResult> {
     const startedAt = performance.now();
+
     const sources = ContextSourceRegistry.list(
       dependencies.sources ?? defaultContextSources,
     );
     const sourceBlocks = await Promise.all(
-      sources.map((source) => source.getContext(query, analysis, input)),
+      sources.map((source) => source.getContext(query, understanding, input)),
     );
     const deduplicated = ContextDeduplicator.deduplicate(sourceBlocks.flat());
     const ranked = ContextRanker.rank(deduplicated);

@@ -2,15 +2,15 @@ import { randomUUID } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import { redis } from '@/config';
 import { ConflictException, NotFoundException } from '@/exceptions';
+import type { TurnOutcome } from '@/interfaces/chat';
+import type { ConversationContextEntry } from '@/interfaces/conversations';
 import { logger } from '@/logger';
 import { ConversationRepository } from '@/repositories/conversations';
-import { ConversationStateService } from './conversation-state.service.js';
-import { TurnOrchestrator } from './conversation-pipeline.service.js';
+import { ChatPipeline, type ChatPipelineInput } from '../chat-pipeline.service.js';
 
 const LOCK_TTL_MS = 120_000;
 const WAIT_TIMEOUT_MS = 125_000;
 const POLL_MS = 50;
-
 const releaseScript = `
 if redis.call("get", KEYS[1]) == ARGV[1] then
   return redis.call("del", KEYS[1])
@@ -22,9 +22,9 @@ if redis.call("get", KEYS[1]) == ARGV[1] then
 end
 return 0`;
 
+export type ConversationTurnInput = ChatPipelineInput;
+
 export class ConversationService {
-
-
   static create(userId: string, title: string) {
     return ConversationRepository.create(userId, title);
   }
@@ -54,6 +54,10 @@ export class ConversationService {
       throw new NotFoundException('Conversation not found');
   }
 
+  static runTurn(input: ConversationTurnInput): Promise<TurnOutcome> {
+    return ChatPipeline.run(input);
+  }
+
   static async *respond(
     userId: string,
     conversationId: string,
@@ -63,27 +67,44 @@ export class ConversationService {
     try {
       const startedAt = performance.now();
       const conversation = await ConversationRepository.findOwned(conversationId, userId);
-
       if (!conversation) throw new NotFoundException('Conversation not found');
       if (conversation.status && conversation.status !== 'ACTIVE')
         throw new ConflictException('Conversation is not active');
-      const stateSnapshot = await ConversationRepository.getStateSnapshot(conversationId);
-      const conversationState = ConversationStateService.hydrate(stateSnapshot.data);
+      const messages = conversation.messages;
+      const context = messages
+        .flatMap(({ role, metadata }) => {
+          if (
+            role !== 'ASSISTANT' ||
+            !metadata ||
+            typeof metadata !== 'object' ||
+            Array.isArray(metadata)
+          )
+            return [];
+          const { outcome, contextEntry } = metadata as Record<string, unknown>;
+
+          return outcome === 'SUCCESS' &&
+            contextEntry &&
+            typeof contextEntry === 'object' &&
+            Array.isArray((contextEntry as ConversationContextEntry).entities) &&
+            Array.isArray((contextEntry as ConversationContextEntry).groups)
+            ? [contextEntry as ConversationContextEntry]
+            : [];
+        })
+        .slice(0, 6);
 
       yield { event: 'status', data: { stage: 'classifying' } };
-
-      const result = await TurnOrchestrator.run({
+      const result = await ConversationService.runTurn({
         query,
-        state: conversationState,
-        history: [...conversation.messages]
+        context,
+        history: [...messages]
           .reverse()
           .slice(-12)
           .map(({ role, content }) => ({
-            role: role.toLowerCase(),
+            role: role.toLocaleLowerCase(),
             content,
           })),
       });
-      if (result.plan) yield { event: 'intent', data: result.plan };
+      if (result.understanding) yield { event: 'intent', data: result.understanding };
       if (result.execution) yield { event: 'status', data: { stage: 'retrieving' } };
       yield {
         event: 'sources',
@@ -91,10 +112,9 @@ export class ConversationService {
       };
 
       const latencyMs = Math.round(performance.now() - startedAt);
+
       const stored = await ConversationRepository.commitTurn(
         conversationId,
-        stateSnapshot.updatedAt,
-        result.stateAfter as unknown as Prisma.InputJsonValue,
         query,
         result.answer,
         {
@@ -106,10 +126,14 @@ export class ConversationService {
             title: source.title,
             uri: source.sourceUri,
             score: source.score,
-          })),
+          })) as Prisma.InputJsonValue,
           metadata: {
             outcome: result.status,
             latencyMs,
+            ...(result.contextEntry ? { contextEntry: result.contextEntry } : {}),
+            ...(result.pendingClarification
+              ? { pendingClarification: result.pendingClarification }
+              : {}),
             ...(result.error ? { generationError: result.error } : {}),
             ...(result.generation
               ? {
@@ -120,7 +144,7 @@ export class ConversationService {
                   generationTimeMs: result.generation.generationTimeMs,
                 }
               : {}),
-            ...(result.plan ? { queryPlan: result.plan } : {}),
+            ...(result.understanding ? { queryUnderstanding: result.understanding } : {}),
             ...(result.execution ? result.execution.metadata : {}),
           } as Prisma.InputJsonValue,
         },
@@ -137,7 +161,6 @@ export class ConversationService {
         },
         'Chat conversation completed',
       );
-
       yield { event: 'token', data: { token: result.answer } };
       yield { event: 'done', data: { messageId: stored.id, latencyMs } };
     } finally {
@@ -151,6 +174,7 @@ export class ConversationService {
     const key = `conversation-turn:${conversationId}`;
     const token = randomUUID();
     const deadline = Date.now() + WAIT_TIMEOUT_MS;
+
     while (Date.now() < deadline) {
       const acquired = await redis.set(key, token, 'PX', LOCK_TTL_MS, 'NX');
       if (acquired === 'OK') {
@@ -168,6 +192,7 @@ export class ConversationService {
               );
             });
         }, LOCK_TTL_MS / 3);
+
         heartbeat.unref();
 
         return async () => {
@@ -186,6 +211,4 @@ export class ConversationService {
     }
     throw new Error('Conversation already has an active turn');
   }
-
-  
 }

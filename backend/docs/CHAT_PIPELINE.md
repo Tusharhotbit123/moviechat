@@ -56,51 +56,42 @@ For example, `What is the budget of it?` becomes
 reported as unresolved and are never guessed. The original query remains
 unchanged.
 
-## 3. Query Analysis
+## 3. Query Understanding
 
-This is the only stage that decides:
+This stage produces one small object containing:
 
-- intent and task
-- emotion and sentiment
-- entities and constraints
-- retrieval strategy
-- confidence
+- intent
+- task
+- entities
+- supported metadata filters
 
-Intent and emotion use separate local Transformers.js models. `ModelManager`
-loads them lazily, caches them, and never permits a runtime model download.
-Deterministic analyzers supply the remaining structured fields.
+Intent uses a local Transformers.js model. `ModelManager` loads it lazily,
+caches it, and never permits a runtime model download. A small deterministic
+extractor supplies entities and retrieval-supported filters.
 
-Query Analysis consumes the resolved query and merges `ConversationContextService`'s typed
-entities and constraints into its immutable result. That same result is passed
-unchanged to downstream stages.
+Query Understanding consumes the resolved query and merges
+`ConversationContextService`'s typed entities into its immutable result.
 
-## 4. Task Planning
+## 4. Retrieval
 
-`TaskPlanner` converts the analysis into executable operations such as entity
-lookup, vector search, catalog scan, filtering, sorting, limiting, or counting.
-It selects workflow steps but does not reinterpret query meaning.
-
-## 5. Retrieval
-
-The selected strategy controls which retrievers execute:
+Retrieval selects the appropriate route and controls which retrievers execute:
 
 - semantic search through PGVector
 - keyword search
 - exact entity lookup
-- conversation memory
 - no retrieval
 
 Results are fused, deduplicated, deterministically reranked, and limited. A
 returned chunk contains only its ID, score, source, section, and text.
 
-## 6. Context Assembly
+## 5. Context Assembly
 
 Context providers contribute structured blocks from retrieval, conversation
 memory, verified statistics, or metadata. The engine removes exact duplicates,
 orders blocks by priority, and keeps whole blocks within the token budget. It
 does not summarize or rewrite evidence.
 
-## 7. Prompt Assembly
+## 6. Prompt Assembly
 
 A deterministic router chooses a predefined template for greetings, grounded
 questions, recommendations, comparisons, statistics, metadata, follow-ups, or

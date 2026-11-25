@@ -1,7 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { prisma } from '@/config';
-import type { QueryAnalysisResult, QueryConstraints } from '@/interfaces/query-understanding';
+import type { QueryFilters, QueryUnderstanding } from '@/interfaces/query-understanding';
 import { Intent } from '@/interfaces/query-understanding';
 import { VectorRepository, buildMovieConstraintFilter } from '@/repositories/rag';
 import { LocalEmbeddingService } from '@/services/knowledge/embeddings';
@@ -16,53 +16,39 @@ import { ChatRetrievalService } from '@/services/chat/retrieval';
 
 const sqlText = (query: Prisma.Sql): string => query.strings.join('?');
 const isSql = (value: unknown): value is Prisma.Sql =>
-  typeof value === 'object'
-  && value !== null
-  && 'strings' in value
-  && Array.isArray(value.strings);
+  typeof value === 'object' &&
+  value !== null &&
+  'strings' in value &&
+  Array.isArray(value.strings);
 const rawQueryText = (call: unknown[]): string => {
   const [strings, ...values] = call;
   if (!Array.isArray(strings)) return '';
 
   return strings.reduce(
     (text, part, index) =>
-      `${text}${String(part)}${
-        isSql(values[index])
-          ? sqlText(values[index])
-          : '?'
-      }`,
+      `${text}${String(part)}${isSql(values[index]) ? sqlText(values[index]) : '?'}`,
     '',
   );
 };
 const canonical = QueryPreprocessingService.process('Find filtered movies like Arrival');
-const constraints: QueryConstraints = {
+const filters: QueryFilters = {
   year: { gte: 1990, lte: 1999 },
   genre: ['Science Fiction'],
   runtime: { lt: 120 },
   language: 'English',
   director: 'Christopher Nolan',
   actor: 'Leonardo DiCaprio',
-  collection: 'Batman',
-  rating: { gte: 8 },
 };
-const analysis: QueryAnalysisResult = {
+const understanding: QueryUnderstanding = {
   intent: Intent.RECOMMENDATION,
   task: 'MOVIE_RECOMMENDATION',
-  emotion: 'neutral',
-  sentiment: 'NEUTRAL',
-  entities: [{
-    type: 'MOVIE',
-    value: 'Arrival',
-    normalizedValue: 'Arrival',
-    confidence: 1,
-  }],
-  constraints,
-  retrievalStrategy: 'HYBRID',
-  intentConfidence: 1,
-  emotionConfidence: 1,
-  deterministicConfidence: 1,
-  overallConfidence: 1,
-  confidence: 1,
+  entities: [
+    {
+      type: 'MOVIE',
+      name: 'Arrival',
+    },
+  ],
+  filters,
 };
 
 afterEach(() => vi.restoreAllMocks());
@@ -75,17 +61,12 @@ describe('PostgreSQL movie constraint filter', () => {
     [{ language: ['French', 'English'] }, 'lower(m.language)', ['french', 'english']],
     [{ director: 'Denis Villeneuve' }, "mp.role = 'DIRECTOR'", ['denis villeneuve']],
     [{ actor: 'Amy Adams' }, "mp.role = 'ACTOR'", ['amy adams']],
-    [{ franchise: 'Alien' }, "lower(COALESCE(m.collection, '')) LIKE", ['%alien%']],
-    [{ rating: { gt: 7.5 } }, "d.metadata->>'voteAverage'", 7.5],
-  ] as const)(
-    'builds a SQL predicate for %#',
-    (filter, expectedSql, expectedValue) => {
-      const query = buildMovieConstraintFilter(filter);
+  ] as const)('builds a SQL predicate for %#', (filter, expectedSql, expectedValue) => {
+    const query = buildMovieConstraintFilter(filter);
 
-      expect(sqlText(query)).toContain(expectedSql);
-      expect(query.values).toContainEqual(expectedValue);
-    },
-  );
+    expect(sqlText(query)).toContain(expectedSql);
+    expect(query.values).toContainEqual(expectedValue);
+  });
 
   it('supports inclusive and exclusive release-year ranges', () => {
     const query = buildMovieConstraintFilter({
@@ -101,7 +82,7 @@ describe('PostgreSQL movie constraint filter', () => {
 
   it('pushes the same predicates into vector, BM25, and exact SQL', async () => {
     const raw = vi.spyOn(prisma, '$queryRaw').mockResolvedValue([]);
-    const filter = { constraints };
+    const filter = { constraints: filters };
 
     await VectorRepository.semanticSearch([0, 0], 8, filter);
     await VectorRepository.keywordSearch('space', 8, filter);
@@ -116,8 +97,6 @@ describe('PostgreSQL movie constraint filter', () => {
       expect(text).toContain('lower(m.language)');
       expect(text).toContain("mp.role = 'DIRECTOR'");
       expect(text).toContain("mp.role = 'ACTOR'");
-      expect(text).toContain("lower(COALESCE(m.collection, '')) LIKE");
-      expect(text).toContain("d.metadata->>'vote_average'");
     }
   });
 });
@@ -129,17 +108,17 @@ describe('constraint-aware retrieval integration', () => {
     const keyword = vi.spyOn(VectorRepository, 'keywordSearch').mockResolvedValue([]);
     const exact = vi.spyOn(VectorRepository, 'exactEntitySearch').mockResolvedValue([]);
 
-    const result = await ChatRetrievalService.retrieve(canonical, analysis, {
+    const result = await ChatRetrievalService.retrieve(canonical, understanding, {
       retrievers: [PgVectorRetriever, Bm25Retriever, ExactEntityRetriever],
     });
 
     const filter = {
-      constraints,
+      constraints: filters,
       movieIds: [],
     };
     expect(vector).toHaveBeenCalledWith([0, 0], 24, filter);
     expect(keyword).toHaveBeenCalledWith(
-      keywordRetrievalQuery(canonical, analysis),
+      keywordRetrievalQuery(canonical, understanding),
       24,
       filter,
     );

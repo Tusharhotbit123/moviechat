@@ -5,7 +5,6 @@
     "turns": ["Tell me about Interstellar."],
     "expect": {
       "entities": ["Interstellar"],
-      "operationTypes": ["ENTITY_LOOKUP", "VECTOR_SEARCH"],
       "minimumChunks": 1,
       "activeMovie": "Interstellar",
       "answerMustNotFallback": true
@@ -17,10 +16,8 @@
     "turns": ["Tell me about Interstellar.", "Who directed it?"],
     "expect": {
       "entities": ["Interstellar"],
-      "operationTypes": ["ENTITY_LOOKUP", "VECTOR_SEARCH"],
       "minimumChunks": 1,
       "activeMovie": "Interstellar",
-      "activeTopic": "DIRECTOR",
       "answerContainsAny": ["Christopher Nolan", "Nolan"]
     }
   },
@@ -30,10 +27,8 @@
     "turns": ["Give me an overview of The Matrix.", "What themes does it explore?"],
     "expect": {
       "entities": ["The Matrix"],
-      "operationTypes": ["ENTITY_LOOKUP", "VECTOR_SEARCH"],
       "minimumChunks": 1,
       "activeMovie": "The Matrix",
-      "activeTopic": "THEMES",
       "answerMustNotFallback": true
     }
   },
@@ -56,7 +51,6 @@
       "Why did you choose that?"
     ],
     "expect": {
-      "operationTypes": ["ENTITY_LOOKUP", "VECTOR_SEARCH"],
       "minimumChunks": 1,
       "minimumRecommendations": 1,
       "usesRecommendationContext": true,
@@ -70,7 +64,6 @@
     "expect": {
       "intent": "COMPARISON",
       "entities": ["Interstellar", "Arrival"],
-      "operationTypes": ["ENTITY_LOOKUP", "ENTITY_LOOKUP", "VECTOR_SEARCH"],
       "minimumChunks": 2,
       "comparedMovies": ["Interstellar", "Arrival"],
       "answerMustNotFallback": true
@@ -87,7 +80,6 @@
       "entities": ["Interstellar"],
       "minimumChunks": 1,
       "activeMovie": "Interstellar",
-      "activeTopic": "DIRECTOR",
       "answerContainsAny": ["Christopher Nolan", "Nolan"]
     }
   },
@@ -99,7 +91,6 @@
       "entities": ["Arrival"],
       "minimumChunks": 1,
       "activeMovie": "Arrival",
-      "activeTopic": "RECEPTION",
       "answerMustNotFallback": true
     }
   },

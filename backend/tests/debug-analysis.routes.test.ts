@@ -8,22 +8,19 @@ import { PromptAssemblyEngine } from '@/services/chat/prompt-assembly';
 import { LLMGenerationEngine } from '@/services/chat/generation';
 import { ResponsePostProcessingEngine } from '@/services/chat/postprocessing';
 import {
-  EmotionClassificationNetwork,
+  EntityTypeClassificationNetwork,
   IntentClassificationNetwork,
 } from '@/services/chat/query-understanding/neural-classifiers.service.js';
 import { Intent } from '@/interfaces/query-understanding';
 
 describe('query analysis debug route', () => {
   beforeEach(() => {
-    vi.spyOn(IntentClassificationNetwork, 'classify').mockResolvedValue({
-      label: Intent.MOVIE_FACT,
-      confidence: 0.95,
-      rankings: [],
-    });
-    vi.spyOn(EmotionClassificationNetwork, 'classify').mockResolvedValue({
-      label: 'neutral',
-      confidence: 0.95,
-    });
+    vi.spyOn(IntentClassificationNetwork, 'classify').mockResolvedValue(
+      Intent.MOVIE_FACT,
+    );
+    vi.spyOn(EntityTypeClassificationNetwork, 'classify').mockImplementation(
+      async (entities) => entities,
+    );
   });
   it('returns only compact analysis diagnostics', async () => {
     const app = express();
@@ -37,21 +34,9 @@ describe('query analysis debug route', () => {
     const data = response.body.data as Record<string, unknown>;
 
     expect(Object.keys(data).sort()).toEqual(
-      [
-        'intent',
-        'emotion',
-        'sentiment',
-        'processingTimeMs',
-        'modelsUsed',
-        'intentConfidence',
-        'emotionConfidence',
-        'deterministicConfidence',
-        'overallConfidence',
-        'confidence',
-      ].sort(),
+      ['intent', 'task', 'entities', 'filters', 'processingTimeMs', 'modelsUsed'].sort(),
     );
-    expect(data.modelsUsed).toHaveLength(2);
-    expect(data).not.toHaveProperty('entities');
+    expect(data.modelsUsed).toEqual(['intent']);
     expect(data).not.toHaveProperty('logits');
   });
 
@@ -209,14 +194,12 @@ describe('query analysis debug route', () => {
   });
 
   it('returns compact postprocessing diagnostics', async () => {
-    const postprocess = vi
-      .spyOn(ResponsePostProcessingEngine, 'debug')
-      .mockReturnValue({
-        result: { message: 'hidden', citations: [], sources: [], metadata: {} },
-        responseLength: 6,
-        citationsAdded: 0,
-        processingTimeMs: 1,
-      });
+    const postprocess = vi.spyOn(ResponsePostProcessingEngine, 'debug').mockReturnValue({
+      result: { message: 'hidden', citations: [], sources: [], metadata: {} },
+      responseLength: 6,
+      citationsAdded: 0,
+      processingTimeMs: 1,
+    });
     const app = express();
     app.use(express.json());
     app.use('/api/debug', debugRoutes());

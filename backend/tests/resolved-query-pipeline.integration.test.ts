@@ -1,159 +1,146 @@
-import { describe, expect, it, vi } from 'vitest';
-import type { ConversationState } from '@/interfaces/conversations';
-import type { LLMGateway, LlmChatRequest } from '@/interfaces/llm';
-import { Intent, type QueryAnalysisResult } from '@/interfaces/query-understanding';
-import { ContextAssemblyEngine } from '@/services/context-assembly';
-import { ConversationStateService } from '@/services/conversations/conversation-state.service.js';
-import { TurnOrchestrator } from '@/services/conversations/conversation-pipeline.service.js';
-import { LLMGenerationEngine } from '@/services/generation';
-import type { CanonicalQuery } from '@/services/preprocessing';
-import { PromptAssemblyEngine } from '@/services/prompt-assembly';
-import { TaskPlanner } from '@/services/query-understanding';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ConversationContextEntry } from '@/interfaces/conversations';
+import { Intent, type QueryUnderstanding } from '@/interfaces/query-understanding';
+import { ContextAssemblyEngine } from '@/services/chat/context-assembly';
+import { ConversationService } from '@/services/chat/conversation';
+import { LLMGenerationEngine } from '@/services/chat/generation';
+import { ResponsePostProcessingEngine } from '@/services/chat/postprocessing';
+import { PromptAssemblyEngine } from '@/services/chat/prompt-assembly';
+import { QueryUnderstandingService } from '@/services/chat/query-understanding';
+import { ChatRetrievalService } from '@/services/chat/retrieval';
 
-const analysis: QueryAnalysisResult = Object.freeze({
+const understanding: QueryUnderstanding = Object.freeze({
   intent: Intent.MOVIE_FACT,
   task: 'RAG_QUESTION',
-  emotion: 'neutral',
-  sentiment: 'NEUTRAL',
   entities: Object.freeze([]),
-  constraints: Object.freeze({}),
-  retrievalStrategy: 'HYBRID',
-  intentConfidence: 0.99,
-  emotionConfidence: 0.99,
-  deterministicConfidence: 0.99,
-  overallConfidence: 0.99,
-  confidence: 0.99,
+  filters: Object.freeze({}),
+});
+
+const entry = (values: Partial<ConversationContextEntry>): ConversationContextEntry => ({
+  entities: [],
+  groups: [],
+  carryover: null,
+  ...values,
 });
 
 const cases: ReadonlyArray<{
   rawQuery: string;
   resolvedQuery: string;
-  state: Partial<ConversationState>;
+  context: readonly ConversationContextEntry[];
 }> = [
   {
     rawQuery: 'Who directed it?',
     resolvedQuery: 'Who directed Interstellar?',
-    state: { activeMovie: 'Interstellar', activeMovies: ['Interstellar'] },
+    context: [
+      entry({ entities: [{ type: 'MOVIE', name: 'Interstellar', role: 'subject' }] }),
+    ],
   },
   {
     rawQuery: 'Who played the main character in that movie?',
     resolvedQuery: 'Who played the main character in Interstellar?',
-    state: { activeMovie: 'Interstellar', activeMovies: ['Interstellar'] },
+    context: [
+      entry({ entities: [{ type: 'MOVIE', name: 'Interstellar', role: 'subject' }] }),
+    ],
   },
   {
     rawQuery: 'Tell me more about the second one.',
     resolvedQuery: 'Tell me more about Contact.',
-    state: {
-      activeMovie: 'Contact',
-      activeMovies: ['Arrival', 'Contact'],
-      comparisonEntities: ['Arrival', 'Contact'],
-      lastComparedMovies: ['Arrival', 'Contact'],
-    },
-  },
-  {
-    rawQuery: 'Make it darker.',
-    resolvedQuery: 'Make it darker.',
-    state: {
-      activeMovie: 'Alien',
-      activeMovies: ['Alien'],
-      previousTask: 'MOVIE_RECOMMENDATION',
-      previousConstraints: { genre: ['Horror'] },
-    },
-  },
-  {
-    rawQuery: 'How does it compare to the first one?',
-    resolvedQuery: 'How does Contact compare to Arrival?',
-    state: {
-      activeMovie: 'Contact',
-      activeMovies: ['Arrival', 'Contact'],
-      comparisonEntities: ['Arrival', 'Contact'],
-      lastComparedMovies: ['Arrival', 'Contact'],
-    },
+    context: [
+      entry({
+        groups: [{ type: 'MOVIE', kind: 'comparison', members: ['Arrival', 'Contact'] }],
+      }),
+    ],
   },
 ];
 
+afterEach(() => vi.restoreAllMocks());
+
 describe('resolved canonical query production pipeline', () => {
   it.each(cases)(
-    'sends "$resolvedQuery" to the provider for "$rawQuery"',
-    async ({ rawQuery, resolvedQuery, state }) => {
-      const providerRequests: LlmChatRequest[] = [];
-      const chat = vi.fn(async (request: LlmChatRequest) => {
-        providerRequests.push(request);
-        console.info(
-          '[resolved-query-regression] final provider request',
-          JSON.stringify(request),
-        );
+    'sends "$resolvedQuery" through every downstream stage for "$rawQuery"',
+    async ({ rawQuery, resolvedQuery, context }) => {
+      const seen: string[] = [];
+      vi.spyOn(QueryUnderstandingService, 'understand').mockImplementation(
+        async (canonical) => {
+          seen.push(canonical.originalQuery);
 
-        return 'Grounded response.';
-      });
-      const provider: LLMGateway = {
-        name: 'groq',
-        model: 'resolved-query-test',
-        initialize: async () => undefined,
-        chat,
-        stream: async function* () {
-          yield 'Grounded response.';
-        },
-      };
-      const downstreamQueries: CanonicalQuery[] = [];
-      const remember = (canonical: CanonicalQuery) => {
-        downstreamQueries.push(canonical);
-
-        return canonical;
-      };
-
-      const result = await TurnOrchestrator.run(
-        {
-          query: rawQuery,
-          history: [],
-          state: { ...ConversationStateService.empty(), ...state },
-        },
-        {
-          analyze: async (canonical) => {
-            remember(canonical);
-
-            return analysis;
-          },
-          plan: (canonical, received) =>
-            TaskPlanner.plan(remember(canonical), received),
-          retrieve: async (canonical, received) => {
-            remember(canonical);
-
-            return {
-              strategy: received.retrievalStrategy,
-              chunks: [],
-              retrievalTimeMs: 1,
-              totalChunks: 0,
-              confidence: 1,
-            };
-          },
-          assembleContext: async (canonical, received, retrieval) =>
-            ContextAssemblyEngine.assemble(remember(canonical), received, { retrieval }),
-          assemblePrompt: (canonical, received, context) =>
-            PromptAssemblyEngine.assemble(remember(canonical), received, context),
-          generatePrompt: (prompt) =>
-            LLMGenerationEngine.generate(prompt, { providers: [provider] }),
-          postprocess: (generation) => ({
-            message: generation.response,
-            citations: [],
-            sources: [],
-            metadata: {},
-          }),
+          return understanding;
         },
       );
+      vi.spyOn(ChatRetrievalService, 'retrieve').mockImplementation(async (canonical) => {
+        seen.push(canonical.originalQuery);
+
+        return {
+          strategy: 'HYBRID',
+          chunks: [
+            {
+              id: 'evidence',
+              source: 'wikipedia:test',
+              score: 0.9,
+              text: 'The supplied evidence supports this answer.',
+            },
+          ],
+          retrievalTimeMs: 1,
+          totalChunks: 1,
+          confidence: 0.9,
+        };
+      });
+      vi.spyOn(ContextAssemblyEngine, 'assemble').mockImplementation(
+        async (canonical) => {
+          seen.push(canonical.originalQuery);
+
+          return {
+            blocks: [
+              {
+                type: 'retrieval',
+                source: 'wikipedia:test',
+                priority: 90,
+                content: 'The supplied evidence supports this answer.',
+                evidenceId: 'evidence',
+              },
+            ],
+            estimatedTokens: 10,
+            totalBlocks: 1,
+            processingTimeMs: 1,
+          };
+        },
+      );
+      vi.spyOn(PromptAssemblyEngine, 'assemble').mockImplementation((canonical) => {
+        seen.push(canonical.originalQuery);
+
+        return {
+          template: 'RAG_QUESTION',
+          systemPrompt: 'System',
+          userPrompt: canonical.originalQuery,
+          estimatedTokens: 2,
+          evidenceIds: ['evidence'],
+        };
+      });
+      const generate = vi.spyOn(LLMGenerationEngine, 'generate').mockResolvedValue({
+        response: 'The supplied evidence supports this answer.',
+        model: 'test',
+        provider: 'test',
+        inputTokens: 1,
+        outputTokens: 5,
+        generationTimeMs: 1,
+        finishReason: 'stop',
+      });
+      vi.spyOn(ResponsePostProcessingEngine, 'process').mockReturnValue({
+        message: 'The supplied evidence supports this answer.',
+        citations: [],
+        sources: [],
+        metadata: {},
+      });
+
+      const result = await ConversationService.runTurn({
+        query: rawQuery,
+        history: [],
+        context,
+      });
 
       expect(result.status).toBe('SUCCESS');
-      expect(result.query).toBe(rawQuery);
-      expect(downstreamQueries).toHaveLength(5);
-      expect(downstreamQueries.every((query) => query === downstreamQueries[0])).toBe(true);
-      expect(downstreamQueries[0]).toMatchObject({ originalQuery: resolvedQuery });
-      expect(chat).toHaveBeenCalledOnce();
-      expect(providerRequests[0]?.messages.at(-1)).toEqual({
-        role: 'user',
-        content: resolvedQuery,
-      });
-      if (rawQuery !== resolvedQuery)
-        expect(providerRequests[0]?.messages.at(-1)?.content).not.toBe(rawQuery);
+      expect(seen).toEqual([resolvedQuery, resolvedQuery, resolvedQuery, resolvedQuery]);
+      expect(generate.mock.calls[0]?.[0].userPrompt).toBe(resolvedQuery);
     },
   );
 });

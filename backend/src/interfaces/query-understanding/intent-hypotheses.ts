@@ -1,4 +1,4 @@
-import { Intent } from './query-plan.interface.js';
+import { Intent } from './query-understanding.interface.js';
 
 export interface IntentHypothesis {
   readonly intent: Intent;
@@ -9,7 +9,7 @@ export const INTENT_HYPOTHESES: readonly IntentHypothesis[] = Object.freeze([
   {
     intent: Intent.GENERAL_CHAT,
     hypothesis:
-      'The user is greeting the assistant, making small talk, or having a casual conversation.',
+      'The user is greeting the assistant, saying hello, or asking how the assistant is doing.',
   },
   {
     intent: Intent.MOVIE_FACT,
