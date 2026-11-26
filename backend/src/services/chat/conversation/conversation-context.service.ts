@@ -13,7 +13,12 @@ import {
   type QueryUnderstanding,
 } from '@/interfaces/query-understanding';
 import type { CanonicalQuery } from '@/services/chat/preprocessing';
+import { contentTokens } from '@/services/chat/query-understanding/entity-linker.service.js';
 import type { QueryExtraction } from '@/services/chat/query-understanding/nlp-query-analyzer.service.js';
+import type { QuerySpan } from '@/interfaces/query-understanding';
+
+/** Below this many content words, an unresolved pronoun leaves the question unanswerable. */
+const SELF_CONTAINED_CONTENT_TOKENS = 4;
 
 const PEOPLE: readonly QueryEntityType[] = [
   'PERSON',
@@ -38,10 +43,17 @@ type Candidate = {
 export class ConversationContextService {
   static resolve(
     query: CanonicalQuery,
-    extraction: QueryExtraction,
+    extraction: QueryExtraction & Readonly<{ titleSpans?: readonly QuerySpan[] }>,
     stack: readonly ConversationContextEntry[],
   ): ConversationResolutionResult {
     const rawQuery = query.originalQuery;
+    const titleSpans = extraction.titleSpans ?? [];
+    // A question that names its own subject ("a linguist ... how she perceives
+    // time") does not depend on an earlier turn, so a dangling pronoun in it is
+    // left alone instead of triggering clarification.
+    const selfContained =
+      extraction.entities.length > 0 ||
+      contentTokens(rawQuery).length >= SELF_CONTAINED_CONTENT_TOKENS;
     const lowerQuery = rawQuery.toLocaleLowerCase();
     const discourse: ConversationDiscourseEntity[] = extraction.entities.map(
       ({ type, name }) => {
@@ -131,6 +143,17 @@ export class ConversationContextService {
     for (const match of rawQuery.matchAll(REFERENCES)) {
       const text = match[0];
       const start = match.index;
+      const end = start + text.length;
+      // "It", "Her" or "Up" inside a linked title is part of the title.
+      if (titleSpans.some((span) => start < span.end && end > span.start)) continue;
+      // "the movie Her" introduces a title rather than referring back.
+      if (
+        /^(?:this|that|the)\s+(?:movie|film)$/iu.test(text) &&
+        titleSpans.some(
+          (span) => span.start >= end && !rawQuery.slice(end, span.start).trim(),
+        )
+      )
+        continue;
       const first = /\b(?:first|former)\b/iu.test(text)
         ? 0
         : /\b(?:second|other|latter)\b/iu.test(text)
@@ -189,6 +212,7 @@ export class ConversationContextService {
         }
       }
 
+      if (!candidates.length && selfContained) continue;
       const selected = candidates.length === 1 ? candidates[0] : null;
       const status = !candidates.length
         ? 'UNRESOLVED'

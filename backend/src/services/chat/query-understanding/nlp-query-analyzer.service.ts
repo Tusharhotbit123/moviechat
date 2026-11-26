@@ -26,6 +26,11 @@ const GENRES: Readonly<Record<string, string>> = {
   western: 'Western',
 };
 
+const LANGUAGES = 'English|Hindi|Spanish|French|German|Japanese|Korean|Tamil|Telugu';
+const GENRE_PATTERN = Object.keys(GENRES)
+  .map((alias) => alias.replace(/[ -]/gu, '[- ]?'))
+  .join('|');
+
 const value = (match: RegExpMatchArray | null): string | undefined => match?.[1]?.trim();
 
 export class NlpQueryAnalyzer {
@@ -58,12 +63,20 @@ export class NlpQueryAnalyzer {
       filters.runtime = /hour|hr/iu.test(runtime[2] ?? '')
         ? Number(runtime[1]) * 60
         : Number(runtime[1]);
+    // Only explicit cues set a language: "in Hindi", "Hindi movies", "Korean thriller".
+    // A bare mention ("The English Patient") is not a language constraint.
     const language = value(
-      query.match(
-        /\b(?:in|language\s+)?(English|Hindi|Spanish|French|German|Japanese|Korean|Tamil|Telugu)\b/iu,
-      ),
+      query.match(new RegExp(`\\b(?:in|language)\\s+(${LANGUAGES})\\b`, 'iu')) ??
+        query.match(
+          new RegExp(
+            `\\b(${LANGUAGES})\\s+(?:language|movies?|films?|cinema|${GENRE_PATTERN})\\b`,
+            'iu',
+          ),
+        ),
     );
-    if (language) filters.language = language;
+    if (language)
+      filters.language =
+        language.charAt(0).toLocaleUpperCase() + language.slice(1).toLocaleLowerCase();
     const director =
       value(
         query.match(

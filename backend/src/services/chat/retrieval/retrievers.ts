@@ -75,30 +75,6 @@ const STOP_WORDS = new Set([
   'with',
 ]);
 
-const terms = (value: string): string[] =>
-  value.toLocaleLowerCase().match(/[\p{L}\p{N}]{2,}/gu) ?? [];
-
-const bm25Score = (query: readonly string[], text: string): number => {
-  const document = terms(text);
-  if (!query.length || !document.length) return 0;
-  const frequencies = new Map<string, number>();
-  for (const term of document) frequencies.set(term, (frequencies.get(term) ?? 0) + 1);
-  const averageLength = 120;
-  const k1 = 1.2;
-  const b = 0.75;
-  const score = [...new Set(query)].reduce((sum, term) => {
-    const frequency = frequencies.get(term) ?? 0;
-
-    return (
-      sum +
-      (frequency * (k1 + 1)) /
-        (frequency + k1 * (1 - b + b * (document.length / averageLength)))
-    );
-  }, 0);
-
-  return Math.min(1, score / Math.max(1, new Set(query).size));
-};
-
 const constraintTerms = (filters: QueryFilters): string[] => {
   const result: string[] = [];
   for (const key of ['director', 'actor'] as const) {
@@ -135,21 +111,19 @@ export const Bm25Retriever: Retriever = {
   retrieve: async (query, understanding, filter) => {
     const lexicalQuery = keywordRetrievalQuery(query, understanding);
     if (!lexicalQuery) return [];
-    const rows = await VectorRepository.keywordSearch(lexicalQuery, 24, filter);
-    const lexicalTerms = terms(lexicalQuery);
+    // Names and constraints must all match; descriptive queries match any
+    // term and rely on ts_rank_cd to favour chunks that match more of them.
+    const structured =
+      understanding.entities.length > 0 ||
+      constraintTerms(understanding.filters).length > 0;
+    const rows = await VectorRepository.keywordSearch(
+      lexicalQuery,
+      24,
+      filter,
+      structured ? 'all' : 'any',
+    );
 
-    return rows.map((row) => ({
-      ...compact(row),
-      score: Math.min(
-        1,
-        bm25Score(
-          lexicalTerms,
-          `${row.title} ${String(record(row.metadata).section ?? '')} ${row.content}`,
-        ) *
-          0.75 +
-          Math.max(0, row.score) * 0.25,
-      ),
-    }));
+    return rows.map(compact);
   },
 };
 

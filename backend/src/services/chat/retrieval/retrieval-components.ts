@@ -6,7 +6,10 @@ import type {
 import { MIN_USABLE_RETRIEVAL_SCORE } from '@/interfaces/retrieval';
 import type { QueryUnderstanding } from '@/interfaces/query-understanding';
 import type { RetrievalStrategy } from '@/interfaces/retrieval';
+import { logger } from '@/logger';
 import type { CanonicalQuery } from '@/services/chat/preprocessing';
+import { LocalRerankerService } from '@/services/knowledge/embeddings/local-reranker.service.js';
+import { embeddingText } from '@/services/knowledge/wikipedia/chunk-generator.service.js';
 
 export const selectRetrievers = (
   strategy: RetrievalStrategy,
@@ -14,19 +17,54 @@ export const selectRetrievers = (
 ): readonly Retriever[] =>
   strategy === 'NONE' ? [] : registry.filter((retriever) => retriever.supports(strategy));
 
-const fuse = (
-  resultSets: readonly (readonly CompactRetrievedChunk[])[],
-): readonly CompactRetrievedChunk[] => {
-  const fused = new Map<string, CompactRetrievedChunk>();
-  for (const chunks of resultSets) {
-    for (const chunk of chunks) {
-      const score = Math.max(0, Math.min(1, chunk.score));
-      const existing = fused.get(chunk.id);
-      if (!existing || score > existing.score) fused.set(chunk.id, { ...chunk, score });
-    }
-  }
+/** Standard RRF damping constant; dampens the gap between neighbouring ranks. */
+const RRF_K = 60;
 
-  return [...fused.values()];
+const record = (value: unknown): Record<string, unknown> =>
+  value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
+
+/**
+ * Reciprocal rank fusion. Retriever scores (cosine similarity, ts_rank, exact
+ * match) are on different scales, so fusion uses only each list's ranks:
+ * score = Σ 1 / (k + rank). It is normalized by the best possible score over
+ * the lists that returned anything, so a chunk ranked first everywhere scores 1.
+ * Each retriever's raw score is kept in `metadata.retrievalScores`.
+ */
+export const fuse = (
+  resultSets: readonly (readonly CompactRetrievedChunk[])[],
+  names: readonly string[] = [],
+): readonly CompactRetrievedChunk[] => {
+  const fused = new Map<
+    string,
+    { chunk: CompactRetrievedChunk; rrf: number; raw: Record<string, number> }
+  >();
+  const lists = resultSets.filter((chunks) => chunks.length > 0);
+  resultSets.forEach((chunks, listIndex) => {
+    const seen = new Set<string>();
+    let rank = 0;
+    for (const chunk of [...chunks].sort((left, right) => right.score - left.score)) {
+      if (seen.has(chunk.id)) continue;
+      seen.add(chunk.id);
+      rank++;
+      const entry = fused.get(chunk.id) ?? { chunk, rrf: 0, raw: {} };
+      entry.rrf += 1 / (RRF_K + rank);
+      const name = names[listIndex] ?? `list${listIndex}`;
+      entry.raw[name] = Math.max(
+        entry.raw[name] ?? Number.NEGATIVE_INFINITY,
+        chunk.score,
+      );
+      fused.set(chunk.id, entry);
+    }
+  });
+  const best = lists.length / (RRF_K + 1);
+
+  return [...fused.values()]
+    .map(({ chunk, rrf, raw }) => ({
+      ...chunk,
+      score: best ? Math.min(1, rrf / best) : 0,
+      metadata: { ...record(chunk.metadata), retrievalScores: raw },
+    }))
+    .sort((left, right) => right.score - left.score);
 };
 
 const deduplicate = (
@@ -155,17 +193,14 @@ const sectionRelevance = (queryTerms: Set<string>, section: string): number => {
 };
 
 const chunkIndex = (chunk: CompactRetrievedChunk): number => {
-  const metadata =
-    chunk.metadata && typeof chunk.metadata === 'object'
-      ? (chunk.metadata as Record<string, unknown>)
-      : {};
+  const metadata = record(chunk.metadata);
 
   return typeof metadata.chunkIndex === 'number'
     ? metadata.chunkIndex
     : Number.MAX_SAFE_INTEGER;
 };
 
-const deterministicReranker: RetrievalReranker = {
+export const deterministicReranker: RetrievalReranker = {
   rerank: (query, understanding, chunks) => {
     const queryTerms = meaningfulTokens(query.semanticTokens);
     const phrases = [
@@ -210,15 +245,86 @@ const confidence = (chunks: readonly CompactRetrievedChunk[]): number => {
   return sample.reduce((sum, { score }) => sum + score, 0) / sample.length;
 };
 
-export const processRetrievalResults = (
+/** How many fused chunks the cross-encoder reads; the rest are dropped. */
+const CROSS_ENCODER_CANDIDATES = 20;
+/**
+ * Weight of the cross-encoder in the final score; the rest is the fused rank.
+ * The cross-encoder is strong at picking the right section of a movie but can
+ * miss loose paraphrases (it scores Parasite ~0 for "a poor family schemes to
+ * become employed by a wealthy household"), so neither signal decides alone.
+ */
+const CROSS_ENCODER_WEIGHT = 0.5;
+
+const contextHeader = (chunk: CompactRetrievedChunk): string | undefined => {
+  const header = record(chunk.metadata).contextHeader;
+
+  return typeof header === 'string' ? header : undefined;
+};
+
+/**
+ * Reorders chunks with the local cross-encoder, which reads the query and
+ * each passage together, blended with the fused rank score (both 0–1).
+ * Falls back to the deterministic reranker if the model is unavailable.
+ */
+export const crossEncoderReranker: RetrievalReranker = {
+  rerank: async (query, understanding, chunks) => {
+    if (!(await LocalRerankerService.available()))
+      return deterministicReranker.rerank(query, understanding, chunks);
+    const candidates = chunks.slice(0, CROSS_ENCODER_CANDIDATES);
+    try {
+      const scores = await LocalRerankerService.score(
+        query.originalQuery,
+        candidates.map((chunk) =>
+          embeddingText(
+            contextHeader(chunk) ??
+              [chunk.movieTitle, chunk.section].filter(Boolean).join(' — '),
+            chunk.text,
+          ),
+        ),
+      );
+
+      return candidates
+        .map((chunk, index) => ({
+          ...chunk,
+          score:
+            CROSS_ENCODER_WEIGHT * (scores[index] ?? 0) +
+            (1 - CROSS_ENCODER_WEIGHT) * chunk.score,
+          metadata: {
+            ...record(chunk.metadata),
+            fusedScore: chunk.score,
+            crossEncoderScore: scores[index] ?? 0,
+          },
+        }))
+        .sort(
+          (left, right) =>
+            right.score - left.score ||
+            chunkIndex(left) - chunkIndex(right) ||
+            left.id.localeCompare(right.id),
+        );
+    } catch (error) {
+      logger.warn(
+        { err: error },
+        'Cross-encoder reranking failed; using deterministic reranker',
+      );
+
+      return deterministicReranker.rerank(query, understanding, chunks);
+    }
+  },
+};
+
+export const processRetrievalResults = async (
   query: CanonicalQuery,
   understanding: QueryUnderstanding,
   resultSets: readonly (readonly CompactRetrievedChunk[])[],
-  options: Readonly<{ reranker?: RetrievalReranker; topN?: number }>,
+  options: Readonly<{
+    reranker?: RetrievalReranker;
+    topN?: number;
+    names?: readonly string[];
+  }>,
 ) => {
-  const fused = fuse(resultSets);
+  const fused = fuse(resultSets, options.names);
   const unique = deduplicate(fused);
-  const reranked = (options.reranker ?? deterministicReranker).rerank(
+  const reranked = await (options.reranker ?? crossEncoderReranker).rerank(
     query,
     understanding,
     unique,

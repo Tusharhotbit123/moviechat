@@ -27,6 +27,9 @@ export type RetrievalEngineResult = Readonly<{
   diagnostics?: Readonly<{
     retrieversUsed: readonly string[];
     retrieverResultCounts: Readonly<Record<string, number>>;
+    /** True when filters left too little evidence and the search was repeated without them. */
+    filtersRelaxed?: boolean;
+    movieIds?: readonly string[];
     preRerankCount: number;
     postRerankCount: number;
     usableEvidenceCount: number;
@@ -48,5 +51,5 @@ export interface RetrievalReranker {
     query: CanonicalQuery,
     understanding: QueryUnderstanding,
     chunks: readonly CompactRetrievedChunk[],
-  ) => readonly CompactRetrievedChunk[];
+  ) => readonly CompactRetrievedChunk[] | Promise<readonly CompactRetrievedChunk[]>;
 }

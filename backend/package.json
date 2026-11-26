@@ -27,6 +27,8 @@
     "test:coverage": "vitest run --coverage",
     "evaluate": "MOVIECHAT_OFFLINE_EVALUATION=1 node --import tsx src/evaluation/cli.ts",
     "evaluate:ci": "MOVIECHAT_OFFLINE_EVALUATION=1 node --import tsx src/evaluation/cli.ts --thresholds=evaluation.thresholds.json --output=evaluation-output",
+    "eval:retrieval": "tsx scripts/retrieval-eval/run.ts",
+    "rechunk": "tsx scripts/rechunk.ts",
     "smoke": "tsx src/smoke/cli.ts",
     "tmdb:health": "node scripts/tmdb-health.mjs",
     "download-models": "tsx scripts/download-models.ts",

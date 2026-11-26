@@ -32,11 +32,18 @@ const applyOfflineEnvironment = (): void => {
   transformersEnvironment.localModelPath = `${modelRoot}${path.sep}`;
 };
 
-export class LocalEmbeddingService {
+/** ctx1: ~700-character chunks embedded with a "Title (Year) — Section" header. */
+export const CHUNK_FORMAT = 'ctx1';
 
+export class LocalEmbeddingService {
   static readonly model = modelPath;
   static readonly dimensions = env.EMBEDDING_DIMENSIONS;
-  static readonly fingerprint = `${LocalEmbeddingService.model}@${LocalEmbeddingService.dimensions}`;
+  /**
+   * Identifies how stored vectors were produced. Bump CHUNK_FORMAT when the
+   * embedded text changes, so retrieval never mixes old and new vectors and
+   * ingestion re-embeds unchanged pages.
+   */
+  static readonly fingerprint = `${LocalEmbeddingService.model}@${LocalEmbeddingService.dimensions}+${CHUNK_FORMAT}`;
   private static extractor: Promise<FeatureExtractionPipeline> | undefined;
 
   static async validateConfiguration(): Promise<void> {

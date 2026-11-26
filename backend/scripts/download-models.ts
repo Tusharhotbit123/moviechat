@@ -9,7 +9,7 @@ import {
 import { validateLocalModelDirectory } from '../src/utils/local-model-files.js';
 
 type ModelSetup = Readonly<{
-  name: 'intent' | 'embedding';
+  name: 'intent' | 'embedding' | 'reranker';
   repository: string;
   destination: string;
   task: PipelineType;
@@ -27,6 +27,12 @@ const MODELS: readonly ModelSetup[] = Object.freeze([
     repository: 'Xenova/all-MiniLM-L6-v2',
     destination: path.join('Xenova', 'all-MiniLM-L6-v2'),
     task: 'feature-extraction',
+  },
+  {
+    name: 'reranker',
+    repository: 'Xenova/ms-marco-MiniLM-L-6-v2',
+    destination: path.join('Xenova', 'ms-marco-MiniLM-L-6-v2'),
+    task: 'text-classification',
   },
 ]);
 
@@ -85,7 +91,7 @@ const main = async (): Promise<void> => {
             validation.missingFiles.join(', '),
         );
     }
-    console.log('[models] Local intent and embedding models are ready.');
+    console.log('[models] Local intent, embedding and reranker models are ready.');
   } finally {
     transformersEnvironment.allowRemoteModels = false;
     await rm(temporaryRoot, { recursive: true, force: true });

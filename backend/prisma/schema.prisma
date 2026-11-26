@@ -368,7 +368,7 @@ model MovieEmbedding {
   mediaType MovieMediaType              @map("media_type")
   content   String
   metadata  Json                        @default("{}")
-  embedding Unsupported("vector(1536)")
+  embedding Unsupported("vector(384)")
   createdAt DateTime                    @default(now()) @map("created_at")
   updatedAt DateTime                    @updatedAt @map("updated_at")
 
@@ -405,7 +405,7 @@ model KnowledgeChunk {
   content      String
   tokenCount   Int                         @map("token_count")
   metadata     Json                        @default("{}")
-  embedding    Unsupported("vector(1536)")
+  embedding    Unsupported("vector(384)")
   searchVector Unsupported("tsvector")?    @map("search_vector")
   createdAt    DateTime                    @default(now()) @map("created_at")
   document     KnowledgeDocument           @relation(fields: [documentId], references: [id], onDelete: Cascade)

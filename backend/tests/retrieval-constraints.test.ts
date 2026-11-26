@@ -82,6 +82,10 @@ describe('PostgreSQL movie constraint filter', () => {
 
   it('pushes the same predicates into vector, BM25, and exact SQL', async () => {
     const raw = vi.spyOn(prisma, '$queryRaw').mockResolvedValue([]);
+    // Vector queries run in a transaction that sets planner options first.
+    const settings = vi.spyOn(prisma, '$executeRaw').mockResolvedValue(0);
+    vi.spyOn(prisma, '$transaction').mockImplementation(((operations: unknown[]) =>
+      Promise.all(operations)) as never);
     const filter = { constraints: filters };
 
     await VectorRepository.semanticSearch([0, 0], 8, filter);
@@ -89,6 +93,7 @@ describe('PostgreSQL movie constraint filter', () => {
     await VectorRepository.exactEntitySearch(['Arrival'], 8, filter);
 
     expect(raw).toHaveBeenCalledTimes(3);
+    expect(rawQueryText(settings.mock.calls[0]!)).toContain('plan_cache_mode');
     for (const call of raw.mock.calls) {
       const text = rawQueryText(call);
       expect(text).toContain('m.release_year >=');
@@ -121,6 +126,7 @@ describe('constraint-aware retrieval integration', () => {
       keywordRetrievalQuery(canonical, understanding),
       24,
       filter,
+      'all',
     );
     expect(exact).toHaveBeenCalledWith(['Arrival'], 24, filter);
     expect(result).toMatchObject({ chunks: [], totalChunks: 0, confidence: 0 });

@@ -46,7 +46,16 @@ export type QueryEntityType =
 export type QueryEntity = Readonly<{
   type: QueryEntityType;
   name: string;
+  /** Catalog movie id when the entity was linked to a known movie. */
+  movieId?: string;
+  /** 'catalog' entities are confirmed against the database; others are pattern guesses. */
+  source?: 'catalog' | 'pattern';
+  /** Weak catalog matches are single lowercase words that may be ordinary vocabulary. */
+  confidence?: 'strong' | 'weak';
 }>;
+
+/** Character span [start, end) in the original query. */
+export type QuerySpan = Readonly<{ start: number; end: number }>;
 
 export type QueryRange = Readonly<{
   gt?: number;

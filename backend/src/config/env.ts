@@ -59,6 +59,13 @@ export const environmentSchema = z
     OPENROUTER_API_KEY: optionalSecret,
     OPENROUTER_BASE_URL: z.string().url().default('https://openrouter.ai/api/v1'),
     LOCAL_EMBEDDING_MODEL: z.string().default('Xenova/all-MiniLM-L6-v2'),
+    LOCAL_RERANKER_MODEL: z.string().default('Xenova/ms-marco-MiniLM-L-6-v2'),
+    // Off by default: on the retrieval benchmark the cross-encoder gave no
+    // gain over rank fusion and added ~650 ms per query on CPU.
+    RERANKER_ENABLED: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((value) => value === 'true'),
     EMBEDDING_DIMENSIONS: z.coerce.number().int().positive().default(384),
     TMDB_API_TOKEN: z.string().optional(),
     TMDB_BASE_URL: z.string().url().default('https://api.themoviedb.org/3'),

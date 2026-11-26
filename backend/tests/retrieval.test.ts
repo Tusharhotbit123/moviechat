@@ -31,26 +31,32 @@ const retriever = (
 afterEach(() => vi.restoreAllMocks());
 
 describe('ChatRetrievalService', () => {
-  it('preserves absolute scores, fuses duplicate IDs, and removes weak evidence', async () => {
+  it('fuses lists by rank so chunks found by several retrievers rank first', async () => {
     const first = retriever(
       'first',
       ['HYBRID'],
       [
+        { id: 'b', score: 0.95, source: 'one', text: 'B' },
         { id: 'a', score: 0.4, source: 'one', text: 'A' },
-        { id: 'b', score: 0.2, source: 'one', text: 'B' },
       ],
     );
     const second = retriever(
       'second',
       ['HYBRID'],
-      [{ id: 'a', score: 0.9, source: 'two', text: 'A' }],
+      [{ id: 'a', score: 0.02, source: 'two', text: 'A' }],
     );
     const result = await ChatRetrievalService.retrieve(canonical, understanding, {
       retrievers: [first, second],
       reranker: { rerank: (_query, _analysis, chunks) => chunks },
     });
 
-    expect(result.chunks).toEqual([{ id: 'a', score: 0.9, source: 'two', text: 'A' }]);
+    // Raw scores are on different scales; 'a' wins because both lists found it.
+    expect(result.chunks.map(({ id }) => id)).toEqual(['a', 'b']);
+    expect(result.chunks[0]?.metadata).toEqual({
+      retrievalScores: { first: 0.4, second: 0.02 },
+    });
+    expect(result.chunks[0]!.score).toBeGreaterThan(result.chunks[1]!.score);
+    expect(result.chunks[0]!.score).toBeLessThanOrEqual(1);
   });
 
   it('deduplicates identical normalized text and keeps the best chunk', async () => {
@@ -68,7 +74,13 @@ describe('ChatRetrievalService', () => {
     });
 
     expect(result.chunks).toEqual([
-      { id: 'b', score: 0.8, source: 'two', text: 'same text' },
+      {
+        id: 'b',
+        score: 1,
+        source: 'two',
+        text: 'same text',
+        metadata: { retrievalScores: { source: 0.8 } },
+      },
     ]);
   });
 
@@ -122,7 +134,7 @@ describe('ChatRetrievalService', () => {
     expect(result.confidence).toBeGreaterThan(0);
     expect(result.retrievalTimeMs).toBeGreaterThanOrEqual(0);
     expect(Object.keys(result.chunks[0] ?? {}).sort()).toEqual(
-      ['id', 'score', 'source', 'section', 'text'].sort(),
+      ['id', 'metadata', 'score', 'source', 'section', 'text'].sort(),
     );
   });
 

@@ -15,7 +15,7 @@ import { ResponsePostProcessingEngine } from './postprocessing/index.js';
 import { QueryPreprocessingService } from './preprocessing/index.js';
 import { PromptAssemblyEngine } from './prompt-assembly/index.js';
 import { QueryUnderstandingService } from './query-understanding/index.js';
-import { NlpQueryAnalyzer } from './query-understanding/nlp-query-analyzer.service.js';
+import { EntityLinker } from './query-understanding/entity-linker.service.js';
 import { ChatRetrievalService } from './retrieval/index.js';
 
 const INSUFFICIENT = "I couldn't find enough information in the knowledge base.";
@@ -39,7 +39,7 @@ export class ChatPipeline {
       { canonicalQuery: raw.originalQuery },
       stageStartedAt,
     );
-    const currentNlp = NlpQueryAnalyzer.analyze(raw.originalQuery);
+    const currentNlp = await EntityLinker.analyze(raw.originalQuery);
     stageStartedAt = performance.now();
     const resolution = ConversationContextService.resolve(raw, currentNlp, input.context);
     const canonical =
@@ -132,7 +132,7 @@ export class ChatPipeline {
       const nlp =
         canonical.originalQuery === raw.originalQuery
           ? currentNlp
-          : NlpQueryAnalyzer.analyze(canonical.originalQuery);
+          : await EntityLinker.analyze(canonical.originalQuery);
       understanding = await QueryUnderstandingService.understand(
         canonical,
         undefined,
