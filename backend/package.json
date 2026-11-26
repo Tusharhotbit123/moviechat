@@ -39,7 +39,7 @@
     "catalog:backfill": "tsx prisma/backfill-catalog.ts",
     "seed:admin": "tsx prisma/seed-admin.ts",
     "worker": "tsx src/workers/bullmq/runner.ts",
-    "prepare": "husky 2>/dev/null || true"
+    "prepare": "cd .. && husky backend/.husky || true"
   },
   "dependencies": {
     "@huggingface/transformers": "^4.2.0",
