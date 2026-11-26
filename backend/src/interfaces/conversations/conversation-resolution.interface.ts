@@ -1,8 +1,5 @@
 import type { QueryEntityType } from '@/interfaces/query-understanding';
-import type {
-  ConversationContextCarryover,
-  PendingConversationClarification,
-} from './conversation-context.interface.js';
+import type { PendingConversationClarification } from './conversation-context.interface.js';
 
 export type ConversationCardinality = 'SINGULAR' | 'PLURAL';
 
@@ -36,8 +33,6 @@ export type ConversationResolutionResult = Readonly<{
   rawQuery: string;
   resolvedQuery: string;
   resolvedEntities: readonly ResolvedConversationEntity[];
-  currentTurnDiscourse: readonly ConversationDiscourseEntity[];
   conversationReferences: readonly ConversationReference[];
-  carryover: ConversationContextCarryover | null;
   pendingClarification: PendingConversationClarification | null;
 }>;

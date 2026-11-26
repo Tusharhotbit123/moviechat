@@ -100,25 +100,6 @@ export class ModelManager {
     });
   }
 
-  static async healthCheck() {
-    let exists = true;
-    try {
-      await assertModel();
-    } catch {
-      exists = false;
-    }
-
-    return Object.freeze({
-      offline: true,
-      modelRoot: configuration.modelRoot,
-      intent: Object.freeze({
-        path: modelPath(),
-        exists,
-        loaded: intentModel !== undefined,
-      }),
-    });
-  }
-
   static async dispose(): Promise<void> {
     const model = intentModel ? await intentModel.catch(() => undefined) : undefined;
     await model?.dispose();

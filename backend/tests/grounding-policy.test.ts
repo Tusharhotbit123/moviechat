@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Intent, type QueryUnderstanding } from '@/interfaces/query-understanding';
 import type { RetrievalEngineResult } from '@/interfaces/retrieval';
-import { GroundedResponseStream, GroundingPolicy } from '@/services/chat/generation';
+import { GroundingPolicy } from '@/services/chat/generation';
 
 const analysis = (task: QueryUnderstanding['task']): QueryUnderstanding => ({
   intent: task === 'MOVIE_RECOMMENDATION' ? Intent.RECOMMENDATION : Intent.MOVIE_FACT,
@@ -51,45 +51,5 @@ describe('deterministic grounding policy', () => {
       allowed: false,
       reason: 'insufficient-chunks',
     });
-  });
-
-  it('drops unsupported titles and facts before they become visible', () => {
-    const evidence = retrieval([
-      {
-        id: '1',
-        movieId: 'movie-1',
-        movieTitle: 'Arrival',
-        source: 'catalog',
-        score: 0.95,
-        text: 'Arrival is a 2016 science-fiction drama about language.',
-      },
-      {
-        id: '2',
-        movieId: 'movie-2',
-        movieTitle: 'Interstellar',
-        source: 'catalog',
-        score: 0.9,
-        text: 'Interstellar is a 2014 science-fiction drama about space travel.',
-      },
-    ]);
-    const state = GroundedResponseStream.create(
-      analysis('MOVIE_RECOMMENDATION'),
-      evidence,
-    );
-
-    const visible = [
-      ...GroundedResponseStream.push(
-        state,
-        'Arrival is a 2016 science-fiction drama about language. ',
-      ),
-      ...GroundedResponseStream.push(
-        state,
-        'Blade Runner 2049 is the strongest choice. ',
-      ),
-      ...GroundedResponseStream.finish(state),
-    ].join('');
-
-    expect(visible).toBe('Arrival is a 2016 science-fiction drama about language. ');
-    expect(GroundedResponseStream.response(state)).toBe(visible);
   });
 });

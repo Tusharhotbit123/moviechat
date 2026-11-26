@@ -1,8 +1,4 @@
-import type {
-  QueryEntityType,
-  QueryFilters,
-  QueryTask,
-} from '@/interfaces/query-understanding';
+import type { QueryEntityType } from '@/interfaces/query-understanding';
 
 export type ConversationContextEntity = Readonly<{
   type: QueryEntityType;
@@ -16,15 +12,9 @@ export type ConversationContextGroup = Readonly<{
   members: readonly string[];
 }>;
 
-export type ConversationContextCarryover = Readonly<{
-  task: QueryTask;
-  filters: QueryFilters;
-}>;
-
 export type ConversationContextEntry = Readonly<{
   entities: readonly ConversationContextEntity[];
   groups: readonly ConversationContextGroup[];
-  carryover: ConversationContextCarryover | null;
 }>;
 
 export type PendingConversationReference = Readonly<{

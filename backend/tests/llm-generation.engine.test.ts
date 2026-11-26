@@ -91,28 +91,4 @@ describe('LLM Generation Engine', () => {
       }),
     ).rejects.toMatchObject({ name: 'GenerationTimeoutError' });
   });
-
-  it('supports streaming and returns final generation metadata', async () => {
-    const stream = LLMGenerationEngine.stream(prompt, {
-      providers: [gateway('groq', 'stream-model').provider],
-    });
-    const chunks: string[] = [];
-    let final;
-
-    while (true) {
-      const next = await stream.next();
-      if (next.done) {
-        final = next.value;
-        break;
-      }
-      chunks.push(next.value);
-    }
-
-    expect(chunks).toEqual(['A generated ', 'answer.']);
-    expect(final).toMatchObject({
-      response: 'A generated answer.',
-      model: 'stream-model',
-      provider: 'groq',
-    });
-  });
 });

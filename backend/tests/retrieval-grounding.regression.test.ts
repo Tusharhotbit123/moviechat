@@ -256,8 +256,6 @@ describe('retrieval evidence lineage regressions', () => {
     });
     vi.spyOn(ResponsePostProcessingEngine, 'process').mockReturnValue({
       message: used.text,
-      citations: [],
-      sources: [],
       metadata: {},
     });
     const outcome = await ConversationService.runTurn({

@@ -3,12 +3,10 @@ import type { RetrievedChunk, RetrievalFilter } from '@/interfaces/rag';
 import type { QueryFilters, QueryUnderstanding } from '@/interfaces/query-understanding';
 import { VectorRepository } from '@/repositories/rag';
 import { LocalEmbeddingService } from '@/services/knowledge/embeddings';
-
-const record = (value: unknown): Record<string, unknown> =>
-  value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
+import { asRecord, STOP_WORDS } from '@/utils/text.js';
 
 const compact = (chunk: RetrievedChunk): CompactRetrievedChunk => {
-  const metadata = record(chunk.metadata);
+  const metadata = asRecord(chunk.metadata);
   const section = typeof metadata.section === 'string' ? metadata.section : undefined;
 
   return {
@@ -34,46 +32,6 @@ export const PgVectorRetriever: Retriever = {
     return (await VectorRepository.semanticSearch(embedding, 24, filter)).map(compact);
   },
 };
-
-const STOP_WORDS = new Set([
-  'a',
-  'about',
-  'after',
-  'an',
-  'and',
-  'are',
-  'be',
-  'before',
-  'by',
-  'did',
-  'do',
-  'does',
-  'for',
-  'from',
-  'give',
-  'in',
-  'is',
-  'me',
-  'movie',
-  'movies',
-  'of',
-  'other',
-  'please',
-  'recommend',
-  'tell',
-  'that',
-  'the',
-  'to',
-  'was',
-  'were',
-  'what',
-  'when',
-  'where',
-  'which',
-  'who',
-  'why',
-  'with',
-]);
 
 const constraintTerms = (filters: QueryFilters): string[] => {
   const result: string[] = [];

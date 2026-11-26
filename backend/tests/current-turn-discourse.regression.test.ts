@@ -29,12 +29,6 @@ describe('current-turn discourse regressions', () => {
     expect(result.resolvedQuery).toBe(
       "Tell me about Wolverine and Wolverine's relationship with the X-Men.",
     );
-    expect(result.currentTurnDiscourse).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ type: 'CHARACTER', name: 'Wolverine' }),
-        expect.objectContaining({ type: 'FRANCHISE', name: 'X-Men' }),
-      ]),
-    );
   });
 
   it('preserves a two-movie current-turn comparison operation', () => {

@@ -6,10 +6,7 @@ import {
 } from '@/interfaces/query-understanding';
 import type { ConversationResolutionResult } from '@/interfaces/conversations';
 import type { CanonicalQuery } from '@/services/chat/preprocessing';
-import {
-  EntityTypeClassificationNetwork,
-  IntentClassificationNetwork,
-} from './neural-classifiers.service.js';
+import { IntentClassificationNetwork } from './neural-classifiers.service.js';
 import { contentTokens } from './entity-linker.service.js';
 import { NlpQueryAnalyzer, type QueryExtraction } from './nlp-query-analyzer.service.js';
 
@@ -48,14 +45,10 @@ const taskFor = (intent: Intent): QueryTask => {
 
 export type QueryUnderstandingDependencies = Readonly<{
   classifyIntent: (query: string) => Promise<Intent>;
-  classifyEntities?: (
-    entities: readonly QueryEntity[],
-  ) => Promise<readonly QueryEntity[]>;
 }>;
 
 const defaults: QueryUnderstandingDependencies = {
   classifyIntent: (query) => IntentClassificationNetwork.classify(query),
-  classifyEntities: (entities) => EntityTypeClassificationNetwork.classify(entities),
 };
 
 export class QueryUnderstandingService {
@@ -66,16 +59,7 @@ export class QueryUnderstandingService {
     extraction: QueryExtraction = NlpQueryAnalyzer.analyze(query.originalQuery),
   ): Promise<QueryUnderstanding> {
     const classified = await dependencies.classifyIntent(query.normalizedQuery);
-    // Catalog-linked entities already have a confirmed type.
-    const unconfirmed = extraction.entities.filter(({ source }) => source !== 'catalog');
-    const classifiedEntities =
-      dependencies.classifyEntities && unconfirmed.length
-        ? await dependencies.classifyEntities(unconfirmed)
-        : unconfirmed;
-    const extractedEntities = [
-      ...extraction.entities.filter(({ source }) => source === 'catalog'),
-      ...classifiedEntities,
-    ];
+    const extractedEntities = extraction.entities;
     const intent = resolution?.conversationReferences.some(
       ({ status }) => status !== 'RESOLVED',
     )

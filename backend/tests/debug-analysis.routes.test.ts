@@ -7,19 +7,13 @@ import { ContextAssemblyEngine } from '@/services/chat/context-assembly';
 import { PromptAssemblyEngine } from '@/services/chat/prompt-assembly';
 import { LLMGenerationEngine } from '@/services/chat/generation';
 import { ResponsePostProcessingEngine } from '@/services/chat/postprocessing';
-import {
-  EntityTypeClassificationNetwork,
-  IntentClassificationNetwork,
-} from '@/services/chat/query-understanding/neural-classifiers.service.js';
+import { IntentClassificationNetwork } from '@/services/chat/query-understanding/neural-classifiers.service.js';
 import { Intent } from '@/interfaces/query-understanding';
 
 describe('query analysis debug route', () => {
   beforeEach(() => {
     vi.spyOn(IntentClassificationNetwork, 'classify').mockResolvedValue(
       Intent.MOVIE_FACT,
-    );
-    vi.spyOn(EntityTypeClassificationNetwork, 'classify').mockImplementation(
-      async (entities) => entities,
     );
   });
   it('returns only compact analysis diagnostics', async () => {
@@ -195,9 +189,8 @@ describe('query analysis debug route', () => {
 
   it('returns compact postprocessing diagnostics', async () => {
     const postprocess = vi.spyOn(ResponsePostProcessingEngine, 'debug').mockReturnValue({
-      result: { message: 'hidden', citations: [], sources: [], metadata: {} },
+      result: { message: 'hidden', metadata: {} },
       responseLength: 6,
-      citationsAdded: 0,
       processingTimeMs: 1,
     });
     const app = express();
@@ -221,7 +214,7 @@ describe('query analysis debug route', () => {
     const data = response.body.data as Record<string, unknown>;
 
     expect(Object.keys(data).sort()).toEqual(
-      ['responseLength', 'citationsAdded', 'processingTimeMs'].sort(),
+      ['responseLength', 'processingTimeMs'].sort(),
     );
     expect(data).not.toHaveProperty('message');
     postprocess.mockRestore();

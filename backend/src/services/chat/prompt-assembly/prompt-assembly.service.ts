@@ -2,31 +2,11 @@ import type { ContextAssemblyResult, ContextBlockType } from '@/interfaces/conte
 import type {
   PromptAssemblyDiagnostics,
   PromptAssemblyResult,
-  PromptTemplate,
 } from '@/interfaces/prompt';
 import type { QueryUnderstanding } from '@/interfaces/query-understanding';
 import type { CanonicalQuery } from '@/services/chat/preprocessing';
 import { TokenEstimator } from '@/services/chat/context-assembly';
 import { PromptTemplateRegistry } from './prompt-templates.js';
-
-export class PromptTemplateRouter {
-  static select(
-    _query: CanonicalQuery,
-    understanding: QueryUnderstanding,
-    _context: ContextAssemblyResult,
-  ): PromptTemplate {
-    const templates: Readonly<Record<QueryUnderstanding['task'], PromptTemplate>> = {
-      GREETING: 'GREETING',
-      MOVIE_RECOMMENDATION: 'MOVIE_RECOMMENDATION',
-      MOVIE_COMPARISON: 'MOVIE_COMPARISON',
-      METADATA_QUERY: 'METADATA_QUERY',
-      FOLLOW_UP_CONVERSATION: 'FOLLOW_UP_CONVERSATION',
-      RAG_QUESTION: 'RAG_QUESTION',
-    };
-
-    return templates[understanding.task];
-  }
-}
 
 const renderBlocks = (
   context: ContextAssemblyResult,
@@ -70,7 +50,7 @@ export class PromptAssemblyEngine {
     context: ContextAssemblyResult,
   ): PromptAssemblyDiagnostics {
     const startedAt = performance.now();
-    const selected = PromptTemplateRouter.select(query, understanding, context);
+    const selected = understanding.task;
     const template = PromptTemplateRegistry.get(selected);
     const filteredContext = renderBlocks(context, template.acceptedContextTypes);
     const placeholders = {

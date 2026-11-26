@@ -9,7 +9,6 @@ import {
   ContextCompressor,
   ContextDeduplicator,
   ContextRanker,
-  ContextSourceRegistry,
   TokenEstimator,
 } from './context-components.js';
 import { defaultContextSources } from './context-sources.js';
@@ -30,9 +29,7 @@ export class ContextAssemblyEngine {
   ): Promise<ContextAssemblyResult> {
     const startedAt = performance.now();
 
-    const sources = ContextSourceRegistry.list(
-      dependencies.sources ?? defaultContextSources,
-    );
+    const sources = dependencies.sources ?? defaultContextSources;
     const sourceBlocks = await Promise.all(
       sources.map((source) => source.getContext(query, understanding, input)),
     );

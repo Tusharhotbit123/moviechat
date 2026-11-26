@@ -57,8 +57,6 @@ const arrangeSuccessfulPipeline = () => {
   });
   vi.spyOn(ResponsePostProcessingEngine, 'process').mockReturnValue({
     message: 'Christopher Nolan directed Inception.',
-    citations: [],
-    sources: [],
     metadata: {},
   });
 

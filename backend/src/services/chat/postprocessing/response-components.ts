@@ -1,7 +1,4 @@
-import type {
-  ResponseSafetyFilter,
-  ResponseSource,
-} from '@/interfaces/postprocessing';
+import type { ResponseSafetyFilter } from '@/interfaces/postprocessing';
 
 const normalizeLine = (line: string): string => line.replace(/[ \t]+$/u, '');
 const removeControlCharacters = (value: string): string =>
@@ -9,7 +6,7 @@ const removeControlCharacters = (value: string): string =>
     .filter((character) => {
       const code = character.codePointAt(0) ?? 0;
 
-      return code === 9 || code === 10 || code >= 32 && code !== 127;
+      return code === 9 || code === 10 || (code >= 32 && code !== 127);
     })
     .join('');
 
@@ -27,9 +24,8 @@ export class ResponseCleaner {
     return paragraphs
       .filter(
         (paragraph, index) =>
-          index === 0
-          || paragraph.toLocaleLowerCase()
-            !== paragraphs[index - 1]?.toLocaleLowerCase(),
+          index === 0 ||
+          paragraph.toLocaleLowerCase() !== paragraphs[index - 1]?.toLocaleLowerCase(),
       )
       .join('\n\n');
   }
@@ -51,39 +47,3 @@ export const UnsafeMarkupFilter: ResponseSafetyFilter = Object.freeze({
       .replace(/<style\b[^>]*>[\s\S]*?<\/style>/giu, '')
       .replace(/\]\(\s*javascript:[^)]+\)/giu, '](about:blank)'),
 });
-
-export class CitationFormatter {
-  static format(
-    response: string,
-    sources: readonly ResponseSource[],
-    requestedIds: readonly string[],
-  ): Readonly<{
-    message: string;
-    citations: readonly string[];
-    sources: readonly ResponseSource[];
-  }> {
-    const sourceMap = new Map(sources.map((source) => [source.id, source]));
-    const inlineIds: string[] = [];
-    const replaced = response.replace(
-      /\[\[?source:([A-Za-z0-9._:-]+)\]?\]/gu,
-      (marker, id: string) => {
-        if (!sourceMap.has(id)) return marker;
-        if (!inlineIds.includes(id)) inlineIds.push(id);
-
-        return `[^${inlineIds.indexOf(id) + 1}]`;
-      },
-    );
-    const citations = [...new Set([...inlineIds, ...requestedIds])]
-      .filter((id) => sourceMap.has(id));
-
-    return Object.freeze({
-      message: replaced,
-      citations: Object.freeze(citations),
-      sources: Object.freeze(
-        citations.map((id) => sourceMap.get(id)).filter(
-          (source): source is ResponseSource => source !== undefined,
-        ),
-      ),
-    });
-  }
-}

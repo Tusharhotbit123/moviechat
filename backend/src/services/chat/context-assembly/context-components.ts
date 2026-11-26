@@ -1,17 +1,4 @@
-import type { ContextBlock, ContextSource } from '@/interfaces/context';
-
-export class ContextSourceRegistry {
-  static list(sources: readonly ContextSource[]): readonly ContextSource[] {
-    const names = new Set<string>();
-
-    return sources.filter((source) => {
-      if (names.has(source.name)) return false;
-      names.add(source.name);
-
-      return true;
-    });
-  }
-}
+import type { ContextBlock } from '@/interfaces/context';
 
 const fingerprint = (content: string): string =>
   content.normalize('NFKC').toLocaleLowerCase().replace(/\s+/gu, ' ').trim();

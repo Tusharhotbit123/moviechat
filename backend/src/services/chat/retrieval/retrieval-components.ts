@@ -10,6 +10,7 @@ import { logger } from '@/logger';
 import type { CanonicalQuery } from '@/services/chat/preprocessing';
 import { LocalRerankerService } from '@/services/knowledge/embeddings/local-reranker.service.js';
 import { embeddingText } from '@/services/knowledge/wikipedia/chunk-generator.service.js';
+import { asRecord, STOP_WORDS } from '@/utils/text.js';
 
 export const selectRetrievers = (
   strategy: RetrievalStrategy,
@@ -19,9 +20,6 @@ export const selectRetrievers = (
 
 /** Standard RRF damping constant; dampens the gap between neighbouring ranks. */
 const RRF_K = 60;
-
-const record = (value: unknown): Record<string, unknown> =>
-  value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
 
 /**
  * Reciprocal rank fusion. Retriever scores (cosine similarity, ts_rank, exact
@@ -62,7 +60,7 @@ export const fuse = (
     .map(({ chunk, rrf, raw }) => ({
       ...chunk,
       score: best ? Math.min(1, rrf / best) : 0,
-      metadata: { ...record(chunk.metadata), retrievalScores: raw },
+      metadata: { ...asRecord(chunk.metadata), retrievalScores: raw },
     }))
     .sort((left, right) => right.score - left.score);
 };
@@ -82,46 +80,6 @@ const deduplicate = (
 
 const tokens = (value: string): Set<string> =>
   new Set(value.toLocaleLowerCase().match(/[\p{L}\p{N}]{2,}/gu) ?? []);
-
-const STOP_WORDS = new Set([
-  'about',
-  'after',
-  'and',
-  'are',
-  'before',
-  'by',
-  'did',
-  'does',
-  'for',
-  'from',
-  'give',
-  'has',
-  'have',
-  'into',
-  'movie',
-  'movies',
-  'other',
-  'please',
-  'recommend',
-  'tell',
-  'that',
-  'the',
-  'their',
-  'them',
-  'there',
-  'these',
-  'this',
-  'those',
-  'was',
-  'were',
-  'what',
-  'when',
-  'where',
-  'which',
-  'who',
-  'with',
-  'would',
-]);
 
 const meaningfulTokens = (values: readonly string[]): Set<string> =>
   new Set(
@@ -193,7 +151,7 @@ const sectionRelevance = (queryTerms: Set<string>, section: string): number => {
 };
 
 const chunkIndex = (chunk: CompactRetrievedChunk): number => {
-  const metadata = record(chunk.metadata);
+  const metadata = asRecord(chunk.metadata);
 
   return typeof metadata.chunkIndex === 'number'
     ? metadata.chunkIndex
@@ -256,7 +214,7 @@ const CROSS_ENCODER_CANDIDATES = 20;
 const CROSS_ENCODER_WEIGHT = 0.5;
 
 const contextHeader = (chunk: CompactRetrievedChunk): string | undefined => {
-  const header = record(chunk.metadata).contextHeader;
+  const header = asRecord(chunk.metadata).contextHeader;
 
   return typeof header === 'string' ? header : undefined;
 };
@@ -290,7 +248,7 @@ export const crossEncoderReranker: RetrievalReranker = {
             CROSS_ENCODER_WEIGHT * (scores[index] ?? 0) +
             (1 - CROSS_ENCODER_WEIGHT) * chunk.score,
           metadata: {
-            ...record(chunk.metadata),
+            ...asRecord(chunk.metadata),
             fusedScore: chunk.score,
             crossEncoderScore: scores[index] ?? 0,
           },

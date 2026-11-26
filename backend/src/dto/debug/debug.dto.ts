@@ -46,17 +46,6 @@ export const debugPostprocessSchema = z.object({
     generationTimeMs: z.number().nonnegative(),
     finishReason: z.enum(['stop', 'length']),
   }),
-  sources: z
-    .array(
-      z.object({
-        id: z.string().min(1),
-        source: z.string().min(1),
-        section: z.string().min(1).optional(),
-      }),
-    )
-    .max(100)
-    .optional(),
-  citationIds: z.array(z.string().min(1)).max(100).optional(),
   metadata: z.record(z.unknown()).optional(),
 });
 

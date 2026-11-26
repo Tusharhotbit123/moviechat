@@ -4,7 +4,6 @@ export {
   ContextCompressor,
   ContextDeduplicator,
   ContextRanker,
-  ContextSourceRegistry,
   TokenEstimator,
 } from './context-components.js';
 export { defaultContextSources } from './context-sources.js';

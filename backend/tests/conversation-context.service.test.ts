@@ -8,7 +8,7 @@ import { NlpQueryAnalyzer } from '@/services/chat/query-understanding/nlp-query-
 const entry = (
   entities: ConversationContextEntry['entities'] = [],
   groups: ConversationContextEntry['groups'] = [],
-): ConversationContextEntry => ({ entities, groups, carryover: null });
+): ConversationContextEntry => ({ entities, groups });
 
 const resolve = (query: string, stack: readonly ConversationContextEntry[] = []) =>
   ConversationContextService.resolve(

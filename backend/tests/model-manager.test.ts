@@ -8,12 +8,8 @@ import {
   INTENT_HYPOTHESES,
   Intent,
 } from '@/interfaces/query-understanding';
-import * as CatalogRepository from '@/repositories/catalog';
 import { ModelManager } from '@/services/chat/query-understanding/model-manager.service.js';
-import {
-  EntityTypeClassificationNetwork,
-  IntentClassificationNetwork,
-} from '@/services/chat/query-understanding/neural-classifiers.service.js';
+import { IntentClassificationNetwork } from '@/services/chat/query-understanding/neural-classifiers.service.js';
 
 const createModelFixture = async (directory: string): Promise<void> => {
   await mkdir(path.join(directory, 'onnx'), { recursive: true });
@@ -76,7 +72,7 @@ describe('ModelManager', () => {
     expect(transformersEnvironment.localModelPath).toBe(`${root}${path.sep}`);
   });
 
-  it('warms the intent model and exposes immutable health information', async () => {
+  it('warms the intent model', async () => {
     const intent = classifier({
       labels: [INTENT_HYPOTHESES[1]?.hypothesis],
       scores: [0.9],
@@ -87,18 +83,11 @@ describe('ModelManager', () => {
     });
 
     await ModelManager.warmup();
-    const health = await ModelManager.healthCheck();
 
     expect(intent).toHaveBeenCalledOnce();
     expect(intent).toHaveBeenCalledWith('warmup', [...INTENT_CANDIDATE_HYPOTHESES], {
       hypothesis_template: 'This user request is about {}.',
     });
-    expect(health).toMatchObject({
-      offline: true,
-      modelRoot: root,
-      intent: { exists: true, loaded: true },
-    });
-    expect(Object.isFrozen(health)).toBe(true);
   });
 
   it('fails meaningfully when a configured model is missing', async () => {
@@ -145,50 +134,5 @@ describe('ModelManager', () => {
     } finally {
       getIntentModel.mockRestore();
     }
-  });
-
-  it('uses catalog entity types before model classification', async () => {
-    vi.spyOn(CatalogRepository, 'listCatalogAliasRecords').mockResolvedValue([
-      { id: 'movie', type: 'MOVIE', title: 'The Dark Knight', aliases: [], metadata: {} },
-      {
-        id: 'person',
-        type: 'DIRECTOR',
-        title: 'Christopher Nolan',
-        aliases: [],
-        metadata: {},
-      },
-    ]);
-    const model = vi.spyOn(ModelManager, 'getIntentModel');
-
-    await expect(
-      EntityTypeClassificationNetwork.classify([
-        { type: 'MOVIE', name: 'The Dark Knight' },
-        { type: 'MOVIE', name: 'Christopher Nolan' },
-      ]),
-    ).resolves.toEqual([
-      { type: 'MOVIE', name: 'The Dark Knight' },
-      { type: 'DIRECTOR', name: 'Christopher Nolan' },
-    ]);
-    expect(model).not.toHaveBeenCalled();
-  });
-
-  it('uses the local classifier when the catalog cannot type an entity', async () => {
-    vi.spyOn(CatalogRepository, 'listCatalogAliasRecords').mockResolvedValue([]);
-    const entityModel = classifier({
-      labels: ['a fictional character', 'a film', 'a person'],
-      scores: [0.8, 0.15, 0.05],
-    });
-    vi.spyOn(ModelManager, 'getIntentModel').mockResolvedValue(
-      entityModel as Awaited<ReturnType<typeof ModelManager.getIntentModel>>,
-    );
-
-    await expect(
-      EntityTypeClassificationNetwork.classify([{ type: 'MOVIE', name: 'Wolverine' }]),
-    ).resolves.toEqual([{ type: 'CHARACTER', name: 'Wolverine' }]);
-    expect(entityModel).toHaveBeenCalledWith(
-      'Wolverine',
-      ['a film', 'a person', 'a fictional character'],
-      { hypothesis_template: '{}' },
-    );
   });
 });

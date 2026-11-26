@@ -4,13 +4,10 @@ import type { ExecutionResult } from '@/interfaces/execution';
 import type { QueryUnderstanding } from '@/interfaces/query-understanding';
 import type { RetrievalEngineResult } from '@/interfaces/retrieval';
 import { logger, PipelineTrace } from '@/logger';
+import { asRecord } from '@/utils/text.js';
 import { ContextAssemblyEngine } from './context-assembly/index.js';
 import { ConversationContextService } from './conversation/conversation-context.service.js';
-import {
-  GroundedResponseStream,
-  GroundingPolicy,
-  LLMGenerationEngine,
-} from './generation/index.js';
+import { GroundingPolicy, LLMGenerationEngine } from './generation/index.js';
 import { ResponsePostProcessingEngine } from './postprocessing/index.js';
 import { QueryPreprocessingService } from './preprocessing/index.js';
 import { PromptAssemblyEngine } from './prompt-assembly/index.js';
@@ -28,30 +25,41 @@ export interface ChatPipelineInput {
   context: readonly ConversationContextEntry[];
 }
 
+/** Runs one stage and writes its trace line (title, icon and the fields picked from its result). */
+const traced = async <T>(
+  title: string,
+  icon: string,
+  run: () => T | Promise<T>,
+  fields: (result: T) => Record<string, unknown>,
+): Promise<T> => {
+  const startedAt = performance.now();
+  const result = await run();
+  PipelineTrace.stage(title, icon, fields(result), startedAt);
+
+  return result;
+};
+
 export class ChatPipeline {
   static async run(input: ChatPipelineInput): Promise<TurnOutcome> {
     const startedAt = performance.now();
-    let stageStartedAt = performance.now();
-    const raw = QueryPreprocessingService.process(input.query);
-    PipelineTrace.stage(
+    const raw = await traced(
       'PREPROCESS',
       '🧹',
-      { canonicalQuery: raw.originalQuery },
-      stageStartedAt,
+      () => QueryPreprocessingService.process(input.query),
+      ({ originalQuery }) => ({ canonicalQuery: originalQuery }),
     );
     const currentNlp = await EntityLinker.analyze(raw.originalQuery);
-    stageStartedAt = performance.now();
-    const resolution = ConversationContextService.resolve(raw, currentNlp, input.context);
+    const resolution = await traced(
+      'CONVERSATION RESOLVER',
+      '🧩',
+      () => ConversationContextService.resolve(raw, currentNlp, input.context),
+      ({ resolvedQuery }) => ({ resolvedQuery }),
+    );
     const canonical =
       resolution.resolvedQuery === raw.originalQuery
         ? raw
         : QueryPreprocessingService.process(resolution.resolvedQuery);
-    PipelineTrace.stage(
-      'CONVERSATION RESOLVER',
-      '🧩',
-      { resolvedQuery: resolution.resolvedQuery },
-      stageStartedAt,
-    );
+
     const finish = (
       status: TurnOutcomeStatus,
       options: Readonly<{
@@ -97,107 +105,79 @@ export class ChatPipeline {
       };
     };
 
-    if (resolution.status !== 'RESOLVED') {
-      const reference = resolution.conversationReferences.find(
-        ({ status }) => status !== 'RESOLVED',
-      );
-      const names = [...new Set(reference?.candidates.map(({ name }) => name) ?? [])];
-      const movie =
-        reference &&
-        (/\b(?:movie|film|one|it|its)\b/iu.test(reference.reference) ||
-          reference.candidates.some(({ type }) => type === 'MOVIE'));
-      const person =
-        reference &&
-        (/\b(?:he|him|his|she|her|director|actor|person)\b/iu.test(reference.reference) ||
-          reference.candidates.some(({ type }) =>
-            ['PERSON', 'ACTOR', 'DIRECTOR', 'WRITER', 'COMPOSER', 'PRODUCER'].includes(
-              type,
-            ),
-          ));
-      const answer =
-        reference?.status === 'AMBIGUOUS' && names.length > 1
-          ? `Do you mean ${names.slice(0, 3).join(' or ')}?`
-          : movie
-            ? 'Which movie are you referring to?'
-            : person
-              ? 'Which person are you referring to?'
-              : 'Which person or movie are you referring to?';
-
-      return finish('NEEDS_CLARIFICATION', { answer });
-    }
+    if (resolution.status !== 'RESOLVED')
+      return finish('NEEDS_CLARIFICATION', {
+        answer: ConversationContextService.clarificationQuestion(resolution),
+      });
 
     let understanding: QueryUnderstanding;
     try {
-      stageStartedAt = performance.now();
-      const nlp =
-        canonical.originalQuery === raw.originalQuery
-          ? currentNlp
-          : await EntityLinker.analyze(canonical.originalQuery);
-      understanding = await QueryUnderstandingService.understand(
-        canonical,
-        undefined,
-        resolution,
-        nlp,
-      );
-      PipelineTrace.stage(
+      understanding = await traced(
         'QUERY UNDERSTANDING',
         '🧠',
-        { intent: understanding.intent, task: understanding.task },
-        stageStartedAt,
+        async () =>
+          QueryUnderstandingService.understand(
+            canonical,
+            undefined,
+            resolution,
+            canonical === raw
+              ? currentNlp
+              : await EntityLinker.analyze(canonical.originalQuery),
+          ),
+        ({ intent, task }) => ({ intent, task }),
       );
     } catch (error) {
       PipelineTrace.failure('QUERY_UNDERSTANDING', error, startedAt);
 
       return finish('PLANNING_FAILURE', { error });
     }
+
     let retrieval: RetrievalEngineResult;
     try {
-      stageStartedAt = performance.now();
-      retrieval = await ChatRetrievalService.retrieve(canonical, understanding);
-      PipelineTrace.stage(
+      retrieval = await traced(
         'RETRIEVAL',
         '🔍',
-        { retrievalStrategy: retrieval.strategy, retrievalChunks: retrieval.totalChunks },
-        stageStartedAt,
+        () => ChatRetrievalService.retrieve(canonical, understanding),
+        ({ strategy, totalChunks }) => ({
+          retrievalStrategy: strategy,
+          retrievalChunks: totalChunks,
+        }),
       );
     } catch (error) {
       PipelineTrace.failure('RETRIEVAL', error, startedAt);
 
       return finish('RETRIEVAL_FAILURE', { understanding, error });
     }
-    if (!GroundingPolicy.evaluate(understanding, retrieval).allowed)
-      return finish('INSUFFICIENT_EVIDENCE', { understanding });
 
     let execution: ExecutionResult | null = null;
     try {
-      stageStartedAt = performance.now();
-      const context = await ContextAssemblyEngine.assemble(canonical, understanding, {
-        retrieval,
-        conversation: input.history.flatMap(({ role, content }) =>
-          role === 'user' || role === 'assistant' ? [{ role, content }] : [],
-        ),
-      });
-      PipelineTrace.stage(
+      const context = await traced(
         'CONTEXT',
         '📚',
-        { totalContextBlocks: context.totalBlocks },
-        stageStartedAt,
+        () =>
+          ContextAssemblyEngine.assemble(canonical, understanding, {
+            retrieval,
+            conversation: input.history.flatMap(({ role, content }) =>
+              role === 'user' || role === 'assistant' ? [{ role, content }] : [],
+            ),
+          }),
+        ({ totalBlocks }) => ({ totalContextBlocks: totalBlocks }),
       );
-      stageStartedAt = performance.now();
-      const prompt = PromptAssemblyEngine.assemble(canonical, understanding, context);
+      const prompt = await traced(
+        'PROMPT',
+        '🤖',
+        () => PromptAssemblyEngine.assemble(canonical, understanding, context),
+        ({ template }) => ({ promptTemplate: template }),
+      );
+      // Only chunks that made it into the prompt count as evidence.
       const evidenceIds = new Set(
         prompt.evidenceIds ?? retrieval.chunks.map(({ id }) => id),
       );
       const chunks = retrieval.chunks.filter(({ id }) => evidenceIds.has(id));
       const evidence = { ...retrieval, chunks, totalChunks: chunks.length };
-      PipelineTrace.stage(
-        'PROMPT',
-        '🤖',
-        { promptTemplate: prompt.template },
-        stageStartedAt,
-      );
       if (!GroundingPolicy.evaluate(understanding, evidence).allowed)
         return finish('INSUFFICIENT_EVIDENCE', { understanding });
+
       execution = {
         structuredData: {},
         documents: chunks.map((chunk) => ({
@@ -208,9 +188,7 @@ export class ChatPipeline {
           sourceUri: chunk.source,
           score: chunk.score,
           metadata: {
-            ...(chunk.metadata && typeof chunk.metadata === 'object'
-              ? (chunk.metadata as Record<string, unknown>)
-              : {}),
+            ...asRecord(chunk.metadata),
             ...(chunk.section ? { section: chunk.section } : {}),
             ...(chunk.movieId ? { movieId: chunk.movieId } : {}),
             ...(chunk.movieTitle ? { movieTitle: chunk.movieTitle } : {}),
@@ -223,41 +201,27 @@ export class ChatPipeline {
           retrievedChunks: evidence.totalChunks,
         },
       };
-      stageStartedAt = performance.now();
-      let generation = await LLMGenerationEngine.generate(prompt);
-      const grounded = GroundedResponseStream.create(understanding, evidence);
-      if (grounded.grounded) {
-        GroundedResponseStream.push(grounded, generation.response);
-        GroundedResponseStream.finish(grounded);
-        const response = GroundedResponseStream.response(grounded).trim();
-        if (!response) return finish('INSUFFICIENT_EVIDENCE', { understanding });
-        generation = Object.freeze({ ...generation, response });
-      }
-      PipelineTrace.stage(
+      const generation = await traced(
         'GENERATION',
         '💡',
-        { llmProvider: generation.provider, model: generation.model },
-        stageStartedAt,
+        () => LLMGenerationEngine.generate(prompt),
+        ({ provider, model }) => ({ llmProvider: provider, model }),
       );
-      stageStartedAt = performance.now();
-      const response = ResponsePostProcessingEngine.process({
-        generation,
-        sources: chunks.map(({ id, source, section }) => ({
-          id,
-          source,
-          ...(section ? { section } : {}),
-        })),
-        metadata: {
-          intent: understanding.intent,
-          task: understanding.task,
-          retrievalStrategy: evidence.strategy,
-        },
-      });
-      PipelineTrace.stage(
+      const response = await traced(
         'RESPONSE',
         '📤',
-        { totalRequestTimeMs: Math.round((performance.now() - startedAt) * 100) / 100 },
-        stageStartedAt,
+        () =>
+          ResponsePostProcessingEngine.process({
+            generation,
+            metadata: {
+              intent: understanding.intent,
+              task: understanding.task,
+              retrievalStrategy: evidence.strategy,
+            },
+          }),
+        () => ({
+          totalRequestTimeMs: Math.round((performance.now() - startedAt) * 100) / 100,
+        }),
       );
 
       return finish('SUCCESS', {

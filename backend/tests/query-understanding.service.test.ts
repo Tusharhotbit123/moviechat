@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { INTENT_HYPOTHESES, Intent } from '@/interfaces/query-understanding';
 import { QueryPreprocessingService } from '@/services/chat/preprocessing';
-import { PromptTemplateRouter } from '@/services/chat/prompt-assembly/prompt-assembly.service.js';
+import { PromptTemplateRegistry } from '@/services/chat/prompt-assembly';
 import { QueryUnderstandingService } from '@/services/chat/query-understanding';
 import { ChatRetrievalService } from '@/services/chat/retrieval';
 
@@ -46,9 +46,7 @@ describe('QueryUnderstandingService', () => {
         resolvedEntities: [
           { type: 'MOVIE', name: 'The Dark Knight', normalizedName: 'The Dark Knight' },
         ],
-        currentTurnDiscourse: [],
         conversationReferences: [],
-        carryover: null,
         pendingClarification: null,
       },
     );
@@ -57,26 +55,6 @@ describe('QueryUnderstandingService', () => {
     expect(result).not.toHaveProperty('retrievalStrategy');
     expect(result).not.toHaveProperty('confidence');
     expect(result).not.toHaveProperty('executionPlan');
-  });
-
-  it.each([
-    ['Tell me about The Dark Knight.', 'MOVIE', 'The Dark Knight'],
-    ['Tell me about Christopher Nolan.', 'PERSON', 'Christopher Nolan'],
-    ['Tell me about Wolverine.', 'CHARACTER', 'Wolverine'],
-  ] as const)('uses authoritative entity typing for %s', async (query, type, name) => {
-    const result = await QueryUnderstandingService.understand(
-      QueryPreprocessingService.process(query),
-      {
-        classifyIntent: async () => Intent.ENTITY_INFO,
-        classifyEntities: async (entities) =>
-          entities.map((entity) => ({
-            ...entity,
-            type: entity.name === name ? type : entity.type,
-          })),
-      },
-    );
-
-    expect(result.entities).toContainEqual({ type, name });
   });
 
   it.each([
@@ -122,17 +100,11 @@ describe('QueryUnderstandingService', () => {
       const canonical = QueryPreprocessingService.process(query);
       const understanding = await QueryUnderstandingService.understand(canonical, {
         classifyIntent: async () => intent,
-        classifyEntities: async (entities) => entities,
       });
       const retrieval = await ChatRetrievalService.retrieve(canonical, understanding, {
         retrievers: [],
       });
-      const selected = PromptTemplateRouter.select(canonical, understanding, {
-        blocks: [],
-        estimatedTokens: 0,
-        totalBlocks: 0,
-        processingTimeMs: 0,
-      });
+      const selected = PromptTemplateRegistry.get(understanding.task).name;
 
       expect(understanding.task).toBe(task);
       expect(retrieval.strategy).toBe(strategy);

@@ -19,7 +19,6 @@ const understanding: QueryUnderstanding = Object.freeze({
 const entry = (values: Partial<ConversationContextEntry>): ConversationContextEntry => ({
   entities: [],
   groups: [],
-  carryover: null,
   ...values,
 });
 
@@ -127,8 +126,6 @@ describe('resolved canonical query production pipeline', () => {
       });
       vi.spyOn(ResponsePostProcessingEngine, 'process').mockReturnValue({
         message: 'The supplied evidence supports this answer.',
-        citations: [],
-        sources: [],
         metadata: {},
       });
 

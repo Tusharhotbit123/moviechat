@@ -139,22 +139,11 @@ export class DebugController {
     const input = req.body as DebugPostprocessDto;
     const result = ResponsePostProcessingEngine.debug({
       generation: input.generation,
-      ...(input.sources === undefined
-        ? {}
-        : {
-            sources: input.sources.map(({ id, source, section }) => ({
-              id,
-              source,
-              ...(section === undefined ? {} : { section }),
-            })),
-          }),
-      ...(input.citationIds === undefined ? {} : { citationIds: input.citationIds }),
       ...(input.metadata === undefined ? {} : { metadata: input.metadata }),
     });
 
     return success(res, {
       responseLength: result.responseLength,
-      citationsAdded: result.citationsAdded,
       processingTimeMs: result.processingTimeMs,
     });
   }

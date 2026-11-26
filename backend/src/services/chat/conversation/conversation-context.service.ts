@@ -273,13 +273,36 @@ export class ConversationContextService {
           ]),
         ).values(),
       ],
-      currentTurnDiscourse: discourse,
       conversationReferences: references,
-      carryover: null,
       pendingClarification: pending.length
         ? { originalQuery: rawQuery, references: pending }
         : null,
     };
+  }
+
+  /** The question to ask back when a reference in the query could not be resolved. */
+  static clarificationQuestion(resolution: ConversationResolutionResult): string {
+    const reference = resolution.conversationReferences.find(
+      ({ status }) => status !== 'RESOLVED',
+    );
+    const names = [...new Set(reference?.candidates.map(({ name }) => name) ?? [])];
+    if (reference?.status === 'AMBIGUOUS' && names.length > 1)
+      return `Do you mean ${names.slice(0, 3).join(' or ')}?`;
+    const types = reference?.candidates.map(({ type }) => type) ?? [];
+    if (
+      reference &&
+      (/\b(?:movie|film|one|it|its)\b/iu.test(reference.reference) ||
+        types.includes('MOVIE'))
+    )
+      return 'Which movie are you referring to?';
+    if (
+      reference &&
+      (/\b(?:he|him|his|she|her|director|actor|person)\b/iu.test(reference.reference) ||
+        types.some((type) => PEOPLE.includes(type) && type !== 'CHARACTER'))
+    )
+      return 'Which person are you referring to?';
+
+    return 'Which person or movie are you referring to?';
   }
 
   static createEntry(understanding: QueryUnderstanding): ConversationContextEntry | null {
@@ -322,8 +345,6 @@ export class ConversationContextService {
       )
       .map(({ type, name }) => ({ type, name, role: type.toLocaleLowerCase() }));
 
-    return entities.length || groups.length
-      ? { entities, groups, carryover: null }
-      : null;
+    return entities.length || groups.length ? { entities, groups } : null;
   }
 }

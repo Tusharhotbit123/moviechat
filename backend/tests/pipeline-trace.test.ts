@@ -51,8 +51,6 @@ const successfulStages = () => {
   });
   vi.spyOn(ResponsePostProcessingEngine, 'process').mockReturnValue({
     message: 'Hello!',
-    citations: [],
-    sources: [],
     metadata: {},
   });
 };
