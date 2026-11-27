@@ -1,16 +1,16 @@
-import type {
-  LLMGateway,
-  LLMProvider,
-  LlmChatRequest,
-} from '@/interfaces/llm';
+import type { LLMGateway, LLMProvider, LlmChatRequest } from '@/interfaces/llm';
 import { estimatePromptTokens, parseSse, request } from './http-client.js';
 import { providerError } from './gateway-errors.js';
 
 interface OpenAiCompatibleOptions {
-  provider: Extract<LLMProvider, 'groq' | 'openrouter'>;
+  provider: Extract<LLMProvider, 'groq' | 'openrouter' | 'mistral' | 'sarvam'>;
   model: string;
   apiKey: string;
   baseUrl: string;
+  /** How the key is sent: an Authorization bearer token (default) or Sarvam's own header. */
+  authHeader?: 'bearer' | 'api-subscription-key';
+  /** Provider-specific request fields, e.g. a reasoning effort. */
+  extraBody?: Readonly<Record<string, unknown>>;
 }
 
 interface Completion {
@@ -22,23 +22,28 @@ interface Completion {
   };
 }
 
-const endpoint = (baseUrl: string) =>
-  `${baseUrl.replace(/\/+$/, '')}/chat/completions`;
+const endpoint = (baseUrl: string) => `${baseUrl.replace(/\/+$/, '')}/chat/completions`;
 
 const payload = (
-  model: string,
+  options: OpenAiCompatibleOptions,
   input: LlmChatRequest,
   stream = false,
 ) => ({
-  model,
+  model: options.model,
   messages: input.messages,
   temperature: input.temperature ?? 0.2,
   ...(input.maxTokens ? { max_tokens: input.maxTokens } : {}),
+  // gpt-oss models reason before answering; low effort keeps that to tens of
+  // tokens, which matters on free tiers with per-minute token limits.
+  ...(options.model.startsWith('openai/gpt-oss') ? { reasoning_effort: 'low' } : {}),
+  ...options.extraBody,
   ...(stream ? { stream: true } : {}),
 });
 
-const headers = (apiKey: string) => ({
-  authorization: `Bearer ${apiKey}`,
+const headers = (options: OpenAiCompatibleOptions) => ({
+  ...(options.authHeader === 'api-subscription-key'
+    ? { 'api-subscription-key': options.apiKey }
+    : { authorization: `Bearer ${options.apiKey}` }),
   'content-type': 'application/json',
 });
 
@@ -47,11 +52,12 @@ const compatibleProviderError = (
   operation: string,
   error: unknown,
 ) => {
-  if (options.provider !== 'openrouter')
-    return providerError(options.provider, operation, error);
-  const safeError = error instanceof Error
-    ? new Error(error.message.split(options.apiKey).join('[REDACTED]'), { cause: error })
-    : error;
+  const safeError =
+    error instanceof Error
+      ? new Error(error.message.split(options.apiKey).join('[REDACTED]'), {
+          cause: error,
+        })
+      : error;
 
   return providerError(options.provider, operation, safeError);
 };
@@ -64,8 +70,8 @@ const complete = async (
     endpoint(options.baseUrl),
     {
       method: 'POST',
-      headers: headers(options.apiKey),
-      body: JSON.stringify(payload(options.model, input)),
+      headers: headers(options),
+      body: JSON.stringify(payload(options, input)),
     },
     undefined,
     {
@@ -73,8 +79,7 @@ const complete = async (
       model: options.model,
       operation: 'answer',
       promptTokenEstimate: estimatePromptTokens(input.messages),
-      ...(input.maxTokens !== undefined
-        ? { completionTokenLimit: input.maxTokens } : {}),
+      ...(input.maxTokens !== undefined ? { completionTokenLimit: input.maxTokens } : {}),
     },
   );
 
@@ -101,18 +106,24 @@ export const createOpenAiCompatibleGateway = (
     chat: (input) => chat(input),
     stream: async function* (input) {
       try {
-        const response = await request(endpoint(options.baseUrl), {
-          method: 'POST',
-          headers: headers(options.apiKey),
-          body: JSON.stringify(payload(options.model, input, true)),
-        }, undefined, {
-          provider: options.provider,
-          model: options.model,
-          operation: 'answer',
-          promptTokenEstimate: estimatePromptTokens(input.messages),
-          ...(input.maxTokens !== undefined
-            ? { completionTokenLimit: input.maxTokens } : {}),
-        });
+        const response = await request(
+          endpoint(options.baseUrl),
+          {
+            method: 'POST',
+            headers: headers(options),
+            body: JSON.stringify(payload(options, input, true)),
+          },
+          undefined,
+          {
+            provider: options.provider,
+            model: options.model,
+            operation: 'answer',
+            promptTokenEstimate: estimatePromptTokens(input.messages),
+            ...(input.maxTokens !== undefined
+              ? { completionTokenLimit: input.maxTokens }
+              : {}),
+          },
+        );
         for await (const data of parseSse(response)) {
           const event = JSON.parse(data) as {
             choices?: Array<{ delta?: { content?: string } }>;

@@ -24,6 +24,10 @@ export type RetrievalEngineResult = Readonly<{
   retrievalTimeMs: number;
   totalChunks: number;
   confidence: number;
+  /** Best raw cosine similarity from semantic search (0–1), independent of rank fusion. */
+  topSimilarity?: number;
+  /** Whether the evidence is about the query: a catalog entity is linked, or similarity clears the floor. */
+  relevant?: boolean;
   diagnostics?: Readonly<{
     retrieversUsed: readonly string[];
     retrieverResultCounts: Readonly<Record<string, number>>;
@@ -38,7 +42,6 @@ export type RetrievalEngineResult = Readonly<{
 
 export interface Retriever {
   readonly name: string;
-  readonly supports: (strategy: RetrievalStrategy) => boolean;
   readonly retrieve: (
     query: CanonicalQuery,
     understanding: QueryUnderstanding,

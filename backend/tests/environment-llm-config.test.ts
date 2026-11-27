@@ -112,12 +112,10 @@ describe('LLM environment configuration', () => {
       parseEnvironment(
         configuration({
           MODEL_ROOT: './offline-models',
-          INTENT_MODEL_PATH: 'intent-v2',
         }),
       ),
     ).toMatchObject({
       MODEL_ROOT: './offline-models',
-      INTENT_MODEL_PATH: 'intent-v2',
     });
   });
 

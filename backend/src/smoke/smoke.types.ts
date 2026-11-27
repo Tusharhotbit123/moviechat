@@ -1,8 +1,4 @@
-import type { ConversationContextEntry } from '@/interfaces/conversations';
-import type { QueryUnderstanding } from '@/interfaces/query-understanding';
-
 export interface SmokeExpectation {
-  intent?: string | undefined;
   entities?: string[] | undefined;
   minimumChunks?: number | undefined;
   maximumChunks?: number | undefined;
@@ -25,12 +21,9 @@ export interface SmokeScenario {
 
 export interface SmokeTurn {
   query: string;
-  understanding: QueryUnderstanding;
   resolvedMovies: string[];
   evidenceSections: string[];
   retrievedChunks: number;
   answer: string;
   fallback: boolean;
-  contextBefore: readonly ConversationContextEntry[];
-  contextAfter: readonly ConversationContextEntry[];
 }

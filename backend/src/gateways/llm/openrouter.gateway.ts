@@ -1,7 +1,4 @@
-import {
-  OPENROUTER_LLAMA_MODEL,
-  type LLMGateway,
-} from '@/interfaces/llm';
+import { OPENROUTER_LLAMA_MODEL, type LLMGateway } from '@/interfaces/llm';
 import { createOpenAiCompatibleGateway } from './openai-compatible.gateway.js';
 
 export const createOpenRouterGateway = (configuration: {

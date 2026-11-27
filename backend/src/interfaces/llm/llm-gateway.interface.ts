@@ -9,7 +9,8 @@ export interface LlmChatRequest extends LlmGenerationOptions {
   messages: ChatMessage[];
 }
 
-export type LLMProvider = 'ollama' | 'groq' | 'gemini' | 'openrouter';
+export type LLMProvider =
+  'ollama' | 'groq' | 'gemini' | 'openrouter' | 'mistral' | 'sarvam';
 
 export const OPENROUTER_LLAMA_MODEL = 'meta-llama/llama-3.3-70b-instruct';
 

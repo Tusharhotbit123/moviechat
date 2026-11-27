@@ -1,0 +1,20 @@
+{"id": "S1-0001", "category": "S1", "movie": "smalltalk", "variant": "standard", "turns": ["hi"], "expect": {"type": "smalltalk", "no_sources": true}, "needs": "none"}
+{"id": "S1-0002", "category": "S1", "movie": "smalltalk", "variant": "standard", "turns": ["hello there"], "expect": {"type": "smalltalk", "no_sources": true}, "needs": "none"}
+{"id": "S1-0003", "category": "S1", "movie": "smalltalk", "variant": "standard", "turns": ["good morning"], "expect": {"type": "smalltalk", "no_sources": true}, "needs": "none"}
+{"id": "S1-0004", "category": "S1", "movie": "smalltalk", "variant": "standard", "turns": ["hey!"], "expect": {"type": "smalltalk", "no_sources": true}, "needs": "none"}
+{"id": "S1-0005", "category": "S1", "movie": "smalltalk", "variant": "standard", "turns": ["thanks!"], "expect": {"type": "smalltalk", "no_sources": true}, "needs": "none"}
+{"id": "S1-0006", "category": "S1", "movie": "smalltalk", "variant": "standard", "turns": ["thank you so much"], "expect": {"type": "smalltalk", "no_sources": true}, "needs": "none"}
+{"id": "S1-0007", "category": "S1", "movie": "smalltalk", "variant": "standard", "turns": ["bye"], "expect": {"type": "smalltalk", "no_sources": true}, "needs": "none"}
+{"id": "S1-0008", "category": "S1", "movie": "smalltalk", "variant": "standard", "turns": ["see you later"], "expect": {"type": "smalltalk", "no_sources": true}, "needs": "none"}
+{"id": "S1-0009", "category": "S1", "movie": "smalltalk", "variant": "standard", "turns": ["who are you?"], "expect": {"type": "smalltalk", "no_sources": true}, "needs": "none"}
+{"id": "S1-0010", "category": "S1", "movie": "smalltalk", "variant": "standard", "turns": ["what can you do?"], "expect": {"type": "smalltalk", "no_sources": true}, "needs": "none"}
+{"id": "S1-0011", "category": "S1", "movie": "smalltalk", "variant": "standard", "turns": ["how are you?"], "expect": {"type": "smalltalk", "no_sources": true}, "needs": "none"}
+{"id": "S1-0012", "category": "S1", "movie": "smalltalk", "variant": "standard", "turns": ["lol"], "expect": {"type": "smalltalk", "no_sources": true}, "needs": "none"}
+{"id": "S1-0013", "category": "S1", "movie": "smalltalk", "variant": "standard", "turns": ["ok cool"], "expect": {"type": "smalltalk", "no_sources": true}, "needs": "none"}
+{"id": "S1-0014", "category": "S1", "movie": "smalltalk", "variant": "standard", "turns": ["nice"], "expect": {"type": "smalltalk", "no_sources": true}, "needs": "none"}
+{"id": "S1-0015", "category": "S1", "movie": "smalltalk", "variant": "standard", "turns": ["that's wrong"], "expect": {"type": "smalltalk", "no_sources": true}, "needs": "none"}
+{"id": "S1-0016", "category": "S1", "movie": "smalltalk", "variant": "standard", "turns": ["great answer"], "expect": {"type": "smalltalk", "no_sources": true}, "needs": "none"}
+{"id": "S1-0017", "category": "S1", "movie": "smalltalk", "variant": "standard", "turns": ["keep answers short"], "expect": {"type": "smalltalk", "no_sources": true}, "needs": "none"}
+{"id": "S1-0018", "category": "S1", "movie": "smalltalk", "variant": "standard", "turns": ["answer in Hindi from now on"], "expect": {"type": "smalltalk", "no_sources": true}, "needs": "none"}
+{"id": "S1-0019", "category": "S1", "movie": "smalltalk", "variant": "standard", "turns": ["Please avoid spoilers and keep answers short."], "expect": {"type": "smalltalk", "no_sources": true}, "needs": "none"}
+{"id": "S1-0020", "category": "S1", "movie": "smalltalk", "variant": "standard", "turns": ["you're awesome"], "expect": {"type": "smalltalk", "no_sources": true}, "needs": "none"}

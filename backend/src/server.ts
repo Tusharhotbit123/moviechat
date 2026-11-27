@@ -6,12 +6,8 @@ import { redis } from '@/config';
 import { logger } from '@/logger';
 import { LocalEmbeddingService } from '@/services/knowledge/embeddings';
 import { LLMFactory } from '@/gateways/llm';
-import { ModelManager } from '@/services/chat/query-understanding/model-manager.service.js';
 
-await Promise.all([
-  ModelManager.validateConfiguration(),
-  LocalEmbeddingService.validateConfiguration(),
-]);
+await LocalEmbeddingService.validateConfiguration();
 await connectDatabase();
 await redis.ping();
 await LLMFactory.initialize();
@@ -26,11 +22,7 @@ const shutdown = (signal: string) => {
   shuttingDown = true;
   logger.info({ signal }, 'Graceful shutdown');
   server.close(() => {
-    void Promise.all([
-      disconnectDatabase(),
-      redis.quit(),
-      ModelManager.dispose(),
-    ]).finally(() => process.exit(0));
+    void Promise.all([disconnectDatabase(), redis.quit()]).finally(() => process.exit(0));
   });
   setTimeout(() => process.exit(1), 10_000).unref();
 };

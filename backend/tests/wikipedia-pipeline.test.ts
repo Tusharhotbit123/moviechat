@@ -62,7 +62,9 @@ Lead text.`);
         sections,
       }),
     );
+    // The infobox fields become their own chunk, ahead of the article sections.
     expect(chunks.map((chunk) => chunk.metadata.section)).toEqual([
+      'Infobox',
       'Lead',
       'Plot',
       'Production',

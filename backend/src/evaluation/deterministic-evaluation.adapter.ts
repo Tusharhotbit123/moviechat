@@ -1,18 +1,31 @@
-import type { ConversationContextEntry } from '@/interfaces/conversations';
-import {
-  Intent,
-  type QueryUnderstanding,
-  type QueryTask,
-} from '@/interfaces/query-understanding';
-import { ConversationContextService } from '@/services/chat/conversation/conversation-context.service.js';
+import type { QueryUnderstanding } from '@/interfaces/query-understanding';
 import { QueryPreprocessingService } from '@/services/chat/preprocessing';
-import { QueryUnderstandingService } from '@/services/chat/query-understanding';
-import { NlpQueryAnalyzer } from '@/services/chat/query-understanding/nlp-query-analyzer.service.js';
-import type {
-  BenchmarkTurn,
-  EvaluationActual,
-  MovieChatBenchmark,
+import {
+  type BenchmarkTurn,
+  type EvaluationActual,
+  Intent,
+  type MovieChatBenchmark,
+  type QueryTask,
 } from './evaluation.types.js';
+
+/** The benchmark's own intent → task mapping (the pipeline no longer has tasks). */
+const taskFor = (intent: Intent): QueryTask => {
+  if (intent === Intent.GENERAL_CHAT) return 'GREETING';
+  if (intent === Intent.CLARIFICATION) return 'FOLLOW_UP_CONVERSATION';
+  if (
+    [Intent.RECOMMENDATION, Intent.LIST_RECOMMENDATION, Intent.SIMILAR_MOVIES].includes(
+      intent,
+    )
+  )
+    return 'MOVIE_RECOMMENDATION';
+  if (intent === Intent.COMPARISON) return 'MOVIE_COMPARISON';
+  if (intent === Intent.ENTITY_INFO) return 'METADATA_QUERY';
+
+  return 'RAG_QUESTION';
+};
+
+type LabelledUnderstanding = QueryUnderstanding &
+  Readonly<{ intent: Intent; task: QueryTask }>;
 import type { EvaluationAdapter } from './evaluation-runner.js';
 
 const capabilityFor = (intent: Intent): EvaluationActual['capability'] => {
@@ -43,7 +56,7 @@ const answerTypeFor = (task: QueryTask): EvaluationActual['answerType'] => {
 };
 
 const retrievalRouteFor = (
-  understanding: QueryUnderstanding,
+  understanding: LabelledUnderstanding,
 ): EvaluationActual['retrievalRoute'] => {
   if (
     understanding.intent === Intent.GENERAL_CHAT ||
@@ -62,7 +75,7 @@ const retrievalRouteFor = (
 };
 
 const knowledgeDomainsFor = (
-  understanding: QueryUnderstanding,
+  understanding: LabelledUnderstanding,
 ): EvaluationActual['knowledgeDomains'] => {
   if (understanding.task === 'MOVIE_RECOMMENDATION') return ['SIMILAR_MOVIES'];
   if (understanding.task === 'MOVIE_COMPARISON') return ['METADATA'];
@@ -72,45 +85,25 @@ const knowledgeDomainsFor = (
   return [];
 };
 
-const memoryEntitiesFor = (context: readonly ConversationContextEntry[]): string[] => [
-  ...new Set([
-    ...context.flatMap(({ entities }) => entities.map(({ name }) => name)),
-    ...context.flatMap(({ groups }) => groups.flatMap(({ members }) => members)),
-  ]),
-];
-
 export class DeterministicEvaluationAdapter implements EvaluationAdapter {
-  private readonly contexts = new Map<string, readonly ConversationContextEntry[]>();
-
   async evaluate(
-    benchmark: MovieChatBenchmark,
+    _benchmark: MovieChatBenchmark,
     turn: BenchmarkTurn,
     _turnIndex: number,
   ): Promise<EvaluationActual> {
     const startedAt = performance.now();
-    const context = this.contexts.get(benchmark.id) ?? [];
-    const rawCanonical = QueryPreprocessingService.process(turn.query);
-    const currentTurnAnalysis = NlpQueryAnalyzer.analyze(rawCanonical.originalQuery);
-    const resolution = ConversationContextService.resolve(
-      rawCanonical,
-      currentTurnAnalysis,
-      context,
-    );
-    const canonical =
-      resolution.resolvedQuery === rawCanonical.originalQuery
-        ? rawCanonical
-        : QueryPreprocessingService.process(resolution.resolvedQuery);
+    QueryPreprocessingService.process(turn.query);
     const plannerStartedAt = performance.now();
-    const understanding = await QueryUnderstandingService.understand(
-      canonical,
-      { classifyIntent: async () => turn.expected.intent },
-      resolution,
-      currentTurnAnalysis,
-    );
+    // The pipeline no longer links entities or tracks conversation memory
+    // (the answer model resolves references from history), so this adapter
+    // reports the benchmark's labelled intent and empty entities and memory.
+    const understanding: LabelledUnderstanding = {
+      entities: [],
+      filters: {},
+      intent: turn.expected.intent,
+      task: taskFor(turn.expected.intent),
+    };
     const plannerMs = performance.now() - plannerStartedAt;
-    const nextEntry = ConversationContextService.createEntry(understanding);
-    const nextContext = nextEntry ? [nextEntry, ...context].slice(0, 6) : context;
-    this.contexts.set(benchmark.id, nextContext);
     const entities = understanding.entities.map(({ name }) => name);
 
     return {
@@ -128,10 +121,8 @@ export class DeterministicEvaluationAdapter implements EvaluationAdapter {
       supportedCitationIds: [],
       unsupportedClaims: 0,
       factualClaims: 0,
-      memoryEntities: memoryEntitiesFor(nextContext),
-      resolvedPronouns: resolution.conversationReferences
-        .filter(({ status }) => status === 'RESOLVED')
-        .map(({ reference: value }) => value),
+      memoryEntities: [],
+      resolvedPronouns: [],
       cacheHit: false,
       latencyMs: performance.now() - startedAt,
       plannerMs,

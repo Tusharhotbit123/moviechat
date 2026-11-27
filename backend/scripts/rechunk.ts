@@ -18,6 +18,7 @@ import {
   ChunkGenerator,
   type ChunkSource,
   embeddingText,
+  joinChunks,
 } from '../src/services/knowledge/wikipedia/chunk-generator.service.js';
 
 const argument = (name: string): string | undefined =>
@@ -33,7 +34,7 @@ const text = (value: unknown): string | null =>
 const number = (value: unknown): number | null =>
   typeof value === 'number' ? value : null;
 
-/** Groups a document's chunks back into ordered sections. */
+/** Groups a document's chunks back into ordered sections, removing the sentence each chunk repeats from the previous one. */
 const sectionsOf = (rows: readonly ChunkRow[]): ChunkSource['sections'] => {
   const sections = new Map<string, { name: string; order: number; parts: string[] }>();
   for (const row of rows) {
@@ -47,7 +48,7 @@ const sectionsOf = (rows: readonly ChunkRow[]): ChunkSource['sections'] => {
 
   return [...sections.values()]
     .sort((left, right) => left.order - right.order)
-    .map(({ name, order, parts }) => ({ name, order, content: parts.join('\n\n') }));
+    .map(({ name, order, parts }) => ({ name, order, content: joinChunks(parts) }));
 };
 
 const main = async (): Promise<void> => {

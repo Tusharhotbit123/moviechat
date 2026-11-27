@@ -3,7 +3,6 @@ import { redis } from '../src/config/redis.js';
 import { ConversationService } from '../src/services/chat/conversation/conversation.service.js';
 import { LLMGenerationEngine } from '../src/services/chat/generation/llm-generation.service.js';
 import { LLMFactory } from '../src/gateways/llm/llm.factory.js';
-import { ModelManager } from '../src/services/chat/query-understanding/model-manager.service.js';
 
 const mean = (values: readonly number[]): number =>
   values.reduce((sum, value) => sum + value, 0) / Math.max(1, values.length);
@@ -15,9 +14,11 @@ const main = async (): Promise<void> => {
   for (let index = 0; index < 3; index += 1) {
     const result = await LLMGenerationEngine.generate(
       {
-        template: 'GREETING',
         systemPrompt: 'You are MovieChat, a concise film curator.',
         userPrompt: 'Briefly recommend one thoughtful science-fiction film.',
+        history: [],
+        references: [],
+        evidenceIds: [],
         estimatedTokens: 20,
       },
       { maxTokens: 80 },
@@ -35,7 +36,6 @@ const main = async (): Promise<void> => {
     const result = await ConversationService.runTurn({
       query: 'Tell me about Interstellar.',
       history: [],
-      context: [],
     });
     const metadata = result.execution?.metadata;
     pipelineRuns.push({
@@ -80,6 +80,6 @@ main()
     process.exitCode = 1;
   })
   .finally(async () => {
-    await Promise.allSettled([prisma.$disconnect(), ModelManager.dispose()]);
+    await Promise.allSettled([prisma.$disconnect()]);
     redis.disconnect();
   });

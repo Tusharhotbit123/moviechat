@@ -1,4 +1,34 @@
-import type { Intent } from '@/interfaces/query-understanding';
+/**
+ * Intent labels used by the benchmark dataset. The chat pipeline no longer
+ * classifies intent; these only describe what each benchmark turn asks for.
+ */
+export enum Intent {
+  GENERAL_CHAT = 'GENERAL_CHAT',
+  MOVIE_FACT = 'MOVIE_FACT',
+  ENTITY_INFO = 'ENTITY_INFO',
+  SECTION_QUERY = 'SECTION_QUERY',
+  COMPARISON = 'COMPARISON',
+  RECOMMENDATION = 'RECOMMENDATION',
+  LIST_RECOMMENDATION = 'LIST_RECOMMENDATION',
+  SIMILAR_MOVIES = 'SIMILAR_MOVIES',
+  DISCOVERY = 'DISCOVERY',
+  EXPLANATION = 'EXPLANATION',
+  WHY_QUESTION = 'WHY_QUESTION',
+  HOW_QUESTION = 'HOW_QUESTION',
+  OPINION = 'OPINION',
+  CLARIFICATION = 'CLARIFICATION',
+}
+
+export const QUERY_TASKS = [
+  'GREETING',
+  'MOVIE_RECOMMENDATION',
+  'MOVIE_COMPARISON',
+  'METADATA_QUERY',
+  'FOLLOW_UP_CONVERSATION',
+  'RAG_QUESTION',
+] as const;
+
+export type QueryTask = (typeof QUERY_TASKS)[number];
 
 export type EvaluationCapability =
   | 'GENERAL_CHAT'

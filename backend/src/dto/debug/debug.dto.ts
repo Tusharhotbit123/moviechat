@@ -13,26 +13,14 @@ const conversationItemSchema = z.object({
   content: z.string().min(1).max(10_000),
 });
 
-export const debugContextSchema = debugRetrieveSchema.extend({
+export const debugPromptSchema = debugRetrieveSchema.extend({
   conversation: z.array(conversationItemSchema).max(20).optional(),
-  statistics: z.record(z.unknown()).optional(),
-  metadata: z.record(z.unknown()).optional(),
-  maximumTokens: z.number().int().min(100).max(20_000).optional(),
 });
 
-export const debugPromptSchema = debugContextSchema;
-
 export const debugGenerateSchema = z.object({
-  template: z.enum([
-    'GREETING',
-    'RAG_QUESTION',
-    'MOVIE_RECOMMENDATION',
-    'MOVIE_COMPARISON',
-    'METADATA_QUERY',
-    'FOLLOW_UP_CONVERSATION',
-  ]),
   systemPrompt: z.string().min(1).max(100_000),
   userPrompt: z.string().min(1).max(100_000),
+  history: z.array(conversationItemSchema).max(20).default([]),
   estimatedTokens: z.number().int().nonnegative(),
 });
 
@@ -51,7 +39,6 @@ export const debugPostprocessSchema = z.object({
 
 export type DebugQueryDto = z.infer<typeof debugQuerySchema>;
 export type DebugRetrieveDto = z.infer<typeof debugRetrieveSchema>;
-export type DebugContextDto = z.infer<typeof debugContextSchema>;
 export type DebugPromptDto = z.infer<typeof debugPromptSchema>;
 export type DebugGenerateDto = z.infer<typeof debugGenerateSchema>;
 export type DebugPostprocessDto = z.infer<typeof debugPostprocessSchema>;

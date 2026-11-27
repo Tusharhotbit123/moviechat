@@ -4,7 +4,6 @@ import type { SmokeScenario } from './smoke.types.js';
 
 const expectationSchema = z
   .object({
-    intent: z.string().optional(),
     entities: z.array(z.string()).optional(),
     minimumChunks: z.number().int().nonnegative().optional(),
     maximumChunks: z.number().int().nonnegative().optional(),

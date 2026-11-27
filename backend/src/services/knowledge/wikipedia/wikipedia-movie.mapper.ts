@@ -22,12 +22,13 @@ const minutes = (value?: string): number | null => {
 const money = (value?: string): bigint | null => {
   const match = value
     ?.replace(/,/g, '')
-    .match(/(?:US)?\$?\s*([\d.]+)\s*(million|billion)?/i);
+    .match(/(?:US)?\$?\s*(\d+(?:\.\d+)?)\s*(million|billion)?/i);
   if (!match?.[1]) return null;
   const multiplier =
     match[2]?.toLowerCase() === 'billion' ? 1_000_000_000 : match[2] ? 1_000_000 : 1;
+  const amount = Math.round(Number(match[1]) * multiplier);
 
-  return BigInt(Math.round(Number(match[1]) * multiplier));
+  return Number.isSafeInteger(amount) ? BigInt(amount) : null;
 };
 
 const date = (value?: string): Date | null => {

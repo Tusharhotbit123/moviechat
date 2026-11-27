@@ -4,9 +4,11 @@ import type { PromptAssemblyResult } from '@/interfaces/prompt';
 import { LLMGenerationEngine } from '@/services/chat/generation';
 
 const prompt: PromptAssemblyResult = {
-  template: 'RAG_QUESTION',
   systemPrompt: 'Use only verified context.',
   userPrompt: 'What is Arrival about?',
+  history: [],
+  references: [],
+  evidenceIds: [],
   estimatedTokens: 12,
 };
 

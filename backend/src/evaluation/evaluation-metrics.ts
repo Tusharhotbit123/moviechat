@@ -5,7 +5,7 @@ import type {
   Percentiles,
   RecommendationCandidate,
 } from './evaluation.types.js';
-import { Intent } from '@/interfaces/query-understanding';
+import { Intent } from './evaluation.types.js';
 
 const normalized = (value: string): string => value.trim().toLocaleLowerCase();
 const setScore = (expected: string[], actual: string[]): number => {

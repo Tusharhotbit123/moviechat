@@ -1,4 +1,5 @@
 export {
+  CitationMapper,
   MarkdownValidator,
   ResponseCleaner,
   UnsafeMarkupFilter,

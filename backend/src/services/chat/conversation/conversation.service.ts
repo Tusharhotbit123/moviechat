@@ -3,7 +3,6 @@ import type { Prisma } from '@prisma/client';
 import { redis } from '@/config';
 import { ConflictException, NotFoundException } from '@/exceptions';
 import type { TurnOutcome } from '@/interfaces/chat';
-import type { ConversationContextEntry } from '@/interfaces/conversations';
 import { logger } from '@/logger';
 import { ConversationRepository } from '@/repositories/conversations';
 import { ChatPipeline, type ChatPipelineInput } from '../chat-pipeline.service.js';
@@ -71,31 +70,10 @@ export class ConversationService {
       if (conversation.status && conversation.status !== 'ACTIVE')
         throw new ConflictException('Conversation is not active');
       const messages = conversation.messages;
-      const context = messages
-        .flatMap(({ role, metadata }) => {
-          if (
-            role !== 'ASSISTANT' ||
-            !metadata ||
-            typeof metadata !== 'object' ||
-            Array.isArray(metadata)
-          )
-            return [];
-          const { outcome, contextEntry } = metadata as Record<string, unknown>;
-
-          return outcome === 'SUCCESS' &&
-            contextEntry &&
-            typeof contextEntry === 'object' &&
-            Array.isArray((contextEntry as ConversationContextEntry).entities) &&
-            Array.isArray((contextEntry as ConversationContextEntry).groups)
-            ? [contextEntry as ConversationContextEntry]
-            : [];
-        })
-        .slice(0, 6);
 
       yield { event: 'status', data: { stage: 'classifying' } };
       const result = await ConversationService.runTurn({
         query,
-        context,
         history: [...messages]
           .reverse()
           .slice(-12)
@@ -104,7 +82,6 @@ export class ConversationService {
             content,
           })),
       });
-      if (result.understanding) yield { event: 'intent', data: result.understanding };
       if (result.execution) yield { event: 'status', data: { stage: 'retrieving' } };
       yield {
         event: 'sources',
@@ -130,10 +107,6 @@ export class ConversationService {
           metadata: {
             outcome: result.status,
             latencyMs,
-            ...(result.contextEntry ? { contextEntry: result.contextEntry } : {}),
-            ...(result.pendingClarification
-              ? { pendingClarification: result.pendingClarification }
-              : {}),
             ...(result.error ? { generationError: result.error } : {}),
             ...(result.generation
               ? {
@@ -144,7 +117,6 @@ export class ConversationService {
                   generationTimeMs: result.generation.generationTimeMs,
                 }
               : {}),
-            ...(result.understanding ? { queryUnderstanding: result.understanding } : {}),
             ...(result.execution ? result.execution.metadata : {}),
           } as Prisma.InputJsonValue,
         },

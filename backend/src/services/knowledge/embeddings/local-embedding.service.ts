@@ -32,8 +32,12 @@ const applyOfflineEnvironment = (): void => {
   transformersEnvironment.localModelPath = `${modelRoot}${path.sep}`;
 };
 
-/** ctx1: ~700-character chunks embedded with a "Title (Year) — Section" header. */
-export const CHUNK_FORMAT = 'ctx1';
+/**
+ * ctx1: ~700-character chunks embedded with a "Title (Year) — Section" header.
+ * ctx2: as ctx1, without reference-list sections, poster/layout infobox fields
+ * or photo captions; decimals and file names kept whole; short tails merged.
+ */
+export const CHUNK_FORMAT = 'ctx2';
 
 export class LocalEmbeddingService {
   static readonly model = modelPath;

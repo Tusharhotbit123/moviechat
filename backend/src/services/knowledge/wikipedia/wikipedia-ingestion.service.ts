@@ -88,29 +88,18 @@ export class WikipediaIngestionService {
             });
             await log?.(`Extracting infobox and article sections from ${page.title}`);
             const infobox = WikipediaContentExtractor.extractInfobox(page.wikitext);
-            const extractedSections = WikipediaContentExtractor.extractSections(page.html);
-            const infoboxSection = Object.keys(infobox).length
-              ? [
-                  {
-                    name: 'Infobox',
-                    content: Object.entries(infobox)
-                      .map(([key, value]) => `${key.replace(/_/g, ' ')}: ${value}`)
-                      .join('\n'),
-                    order: 0,
-                  },
-                ]
-              : [];
+            const extractedSections = WikipediaContentExtractor.extractSections(
+              page.html,
+            );
             const movie: ExtractedWikipediaMovie = {
               input: row,
               page,
               infobox,
-              sections: [
-                ...infoboxSection,
-                ...extractedSections.map((section) => ({
-                  ...section,
-                  order: section.order + infoboxSection.length,
-                })),
-              ],
+              // Order 0 is the infobox, which the chunk generator builds from `infobox`.
+              sections: extractedSections.map((section) => ({
+                ...section,
+                order: section.order + 1,
+              })),
             };
             const wikipediaMovie = WikipediaMovieMapper.map(movie);
             await publish('chunking', {

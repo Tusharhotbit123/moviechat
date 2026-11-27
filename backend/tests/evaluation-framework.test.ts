@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Intent } from '@/interfaces';
+import { Intent } from '@/evaluation/evaluation.types.js';
 import {
   BENCHMARK_DATASET_SIZE,
   EvaluationRunner,

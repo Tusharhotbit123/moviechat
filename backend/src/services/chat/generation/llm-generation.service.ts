@@ -2,7 +2,7 @@ import type { GenerationOptions, GenerationResult } from '@/interfaces/generatio
 import type { LLMGateway } from '@/interfaces/llm';
 import type { PromptAssemblyResult } from '@/interfaces/prompt';
 import { LLMFactory } from '@/gateways/llm';
-import { TokenEstimator } from '@/services/chat/context-assembly';
+import { estimateTokens } from '@/utils/text.js';
 
 const DEFAULT_TIMEOUT_MS = 120_000;
 const DEFAULT_MAX_TOKENS = 1_500;
@@ -22,9 +22,12 @@ const generationError = (
 const isCancellation = (error: unknown): boolean =>
   error instanceof Error && error.name === 'GenerationCancelledError';
 
+/** System rules, earlier turns, this turn's facts and question, then any correction request. */
 const messages = (prompt: PromptAssemblyResult) => [
   { role: 'system' as const, content: prompt.systemPrompt },
+  ...prompt.history,
   { role: 'user' as const, content: prompt.userPrompt },
+  ...(prompt.followUp ?? []),
 ];
 
 const controlled = async <T>(
@@ -58,7 +61,7 @@ const controlled = async <T>(
 };
 
 const gateways = (options: GenerationOptions): readonly LLMGateway[] => {
-  const configured = options.providers ?? [LLMFactory.getAnswerGateway()];
+  const configured = options.providers ?? LLMFactory.getAnswerGateways();
   if (!configured.length) throw new Error('At least one LLM provider is required');
 
   return configured;
@@ -71,15 +74,13 @@ const result = (
   startedAt: number,
   maxTokens: number,
 ): GenerationResult => {
-  const outputTokens = TokenEstimator.estimateText(response);
+  const outputTokens = estimateTokens(response);
 
   return Object.freeze({
     response,
     model: gateway.model,
     provider: gateway.name,
-    inputTokens:
-      TokenEstimator.estimateText(prompt.systemPrompt) +
-      TokenEstimator.estimateText(prompt.userPrompt),
+    inputTokens: prompt.estimatedTokens,
     outputTokens,
     generationTimeMs: performance.now() - startedAt,
     finishReason: outputTokens >= maxTokens ? 'length' : 'stop',

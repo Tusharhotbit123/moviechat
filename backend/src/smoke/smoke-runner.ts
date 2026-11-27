@@ -8,17 +8,7 @@ const normalize = (value: string): string =>
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
 
-const INSUFFICIENT_EVIDENCE_RESPONSE =
-  "I couldn't find enough information in the knowledge base.";
-
-const groupMembers = (
-  turn: SmokeTurn,
-  kind: 'comparison' | 'recommendation',
-  before = false,
-): string[] =>
-  (before ? turn.contextBefore : turn.contextAfter).flatMap(({ groups }) =>
-    groups.filter((group) => group.kind === kind).flatMap(({ members }) => members),
-  );
+const INSUFFICIENT_EVIDENCE_RESPONSE = "I couldn't find that in the knowledge base.";
 
 const includes = (values: string[], expected: string[]): boolean => {
   const normalized = values.map(normalize);
@@ -31,17 +21,9 @@ const requireCheck = (condition: boolean, message: string): void => {
 };
 
 const validate = (expect: SmokeExpectation, turn: SmokeTurn): void => {
-  if (expect.intent)
-    requireCheck(
-      String(turn.understanding.intent) === expect.intent,
-      `expected intent ${expect.intent}, received ${turn.understanding.intent}`,
-    );
   if (expect.entities)
     requireCheck(
-      includes(
-        [...turn.understanding.entities.map(({ name }) => name), ...turn.resolvedMovies],
-        expect.entities,
-      ),
+      includes(turn.resolvedMovies, expect.entities),
       `expected entities ${expect.entities.join(', ')}`,
     );
   if (expect.minimumChunks !== undefined)
@@ -54,35 +36,21 @@ const validate = (expect: SmokeExpectation, turn: SmokeTurn): void => {
       turn.retrievedChunks <= expect.maximumChunks,
       `expected at most ${expect.maximumChunks} chunks, received ${turn.retrievedChunks}`,
     );
+  // There is no entity memory any more: memory checks look at the movies the answer cites.
   if (expect.activeMovie)
     requireCheck(
-      turn.contextAfter.some(({ entities }) =>
-        entities.some(
-          ({ type, name }) =>
-            type === 'MOVIE' && normalize(name) === normalize(expect.activeMovie!),
-        ),
-      ),
-      `expected active movie ${expect.activeMovie}`,
+      includes(turn.resolvedMovies, [expect.activeMovie]),
+      `expected the answer to be about ${expect.activeMovie}`,
     );
   if (expect.minimumRecommendations !== undefined)
     requireCheck(
-      groupMembers(turn, 'recommendation').length >= expect.minimumRecommendations,
-      `expected at least ${expect.minimumRecommendations} persisted recommendation`,
+      turn.resolvedMovies.length >= expect.minimumRecommendations,
+      `expected at least ${expect.minimumRecommendations} cited movies`,
     );
   if (expect.comparedMovies)
     requireCheck(
-      includes(groupMembers(turn, 'comparison'), expect.comparedMovies),
+      includes(turn.resolvedMovies, expect.comparedMovies),
       `expected compared movies ${expect.comparedMovies.join(', ')}`,
-    );
-  if (expect.usesRecommendationContext)
-    requireCheck(
-      groupMembers(turn, 'recommendation', true).length > 0 &&
-        turn.understanding.entities.some(({ name }) =>
-          groupMembers(turn, 'recommendation', true).some(
-            (movie) => normalize(movie) === normalize(name),
-          ),
-        ),
-      'planner did not use lastRecommendation',
     );
   if (expect.answerMustNotFallback)
     requireCheck(
@@ -91,7 +59,7 @@ const validate = (expect: SmokeExpectation, turn: SmokeTurn): void => {
     );
   if (expect.fallbackOrClarification)
     requireCheck(
-      turn.fallback || String(turn.understanding.intent) === 'CLARIFICATION',
+      turn.fallback || turn.answer.trim().endsWith('?'),
       'unknown entity neither clarified nor triggered the grounding fallback',
     );
   if (expect.answerContainsAny)

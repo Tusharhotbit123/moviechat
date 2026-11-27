@@ -47,3 +47,31 @@ export const UnsafeMarkupFilter: ResponseSafetyFilter = Object.freeze({
       .replace(/<style\b[^>]*>[\s\S]*?<\/style>/giu, '')
       .replace(/\]\(\s*javascript:[^)]+\)/giu, '](about:blank)'),
 });
+
+/**
+ * Renumbers the answer's references ([2], [F1]…) as [1], [2]… in the order
+ * they are first cited, and returns only the cited references, so the
+ * numbers in the text match the sources list the user sees.
+ */
+export class CitationMapper {
+  static apply<T extends Readonly<{ ref: string }>>(
+    answer: string,
+    references: readonly T[],
+  ): Readonly<{ message: string; cited: readonly T[] }> {
+    const byRef = new Map(references.map((reference) => [reference.ref, reference]));
+    const order: string[] = [];
+    const message = answer
+      .replace(/\[(F?\d+)\]/gu, (marker, ref: string) => {
+        if (!byRef.has(ref)) return '';
+        if (!order.includes(ref)) order.push(ref);
+
+        return `[${order.indexOf(ref) + 1}]`;
+      })
+      // "[1], [2]" → "[1][2]"; "[1][1]" after two references map to one source.
+      .replace(/(\[\d+\])\s*,\s*(?=\[\d+\])/gu, '$1')
+      .replace(/(\[\d+\])(?:\s*\1)+/gu, '$1')
+      .replace(/[ \t]+([.,;:!?])/gu, '$1');
+
+    return { message, cited: order.flatMap((ref) => byRef.get(ref) ?? []) };
+  }
+}

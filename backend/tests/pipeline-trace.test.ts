@@ -1,58 +1,19 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Intent, type QueryUnderstanding } from '@/interfaces/query-understanding';
 import { PipelineTrace, getRequestLogContext, runWithRequestLogContext } from '@/logger';
-import { ContextAssemblyEngine } from '@/services/chat/context-assembly';
 import { ConversationService } from '@/services/chat/conversation/conversation.service.js';
 import { LLMGenerationEngine } from '@/services/chat/generation';
-import { ResponsePostProcessingEngine } from '@/services/chat/postprocessing';
-import { PromptAssemblyEngine } from '@/services/chat/prompt-assembly';
-import { QueryUnderstandingService } from '@/services/chat/query-understanding';
-import { ChatRetrievalService } from '@/services/chat/retrieval';
 
-const understanding: QueryUnderstanding = Object.freeze({
-  intent: Intent.GENERAL_CHAT,
-  task: 'GREETING',
-  entities: Object.freeze([]),
-  filters: Object.freeze({}),
-});
+const input = { query: 'Hi', history: [] };
 
-const input = { query: 'Hi', history: [], context: [] };
-
-const successfulStages = () => {
-  vi.spyOn(QueryUnderstandingService, 'understand').mockResolvedValue(understanding);
-  vi.spyOn(ChatRetrievalService, 'retrieve').mockResolvedValue({
-    strategy: 'NONE',
-    chunks: [],
-    retrievalTimeMs: 1,
-    totalChunks: 0,
-    confidence: 1,
-  });
-  vi.spyOn(ContextAssemblyEngine, 'assemble').mockResolvedValue({
-    blocks: [],
-    estimatedTokens: 0,
-    totalBlocks: 0,
-    processingTimeMs: 1,
-  });
-  vi.spyOn(PromptAssemblyEngine, 'assemble').mockReturnValue({
-    template: 'GREETING',
-    systemPrompt: 'System',
-    userPrompt: 'Hi',
-    estimatedTokens: 2,
-  });
-  vi.spyOn(LLMGenerationEngine, 'generate').mockResolvedValue({
-    response: 'Hello!',
-    model: 'test',
-    provider: 'test',
-    inputTokens: 1,
-    outputTokens: 1,
-    generationTimeMs: 1,
-    finishReason: 'stop',
-  });
-  vi.spyOn(ResponsePostProcessingEngine, 'process').mockReturnValue({
-    message: 'Hello!',
-    metadata: {},
-  });
+const generation = {
+  response: 'Hello! Ask me anything about movies.',
+  model: 'test',
+  provider: 'test',
+  inputTokens: 1,
+  outputTokens: 1,
+  generationTimeMs: 1,
+  finishReason: 'stop' as const,
 };
 
 afterEach(() => vi.restoreAllMocks());
@@ -75,36 +36,33 @@ describe('request-scoped pipeline tracing', () => {
     expect(getRequestLogContext()).toBeUndefined();
   });
 
-  it('records every successful pipeline stage at the existing engine boundaries', async () => {
-    successfulStages();
+  it('records every pipeline stage in order', async () => {
+    vi.spyOn(LLMGenerationEngine, 'generate').mockResolvedValue(generation);
     const stage = vi.spyOn(PipelineTrace, 'stage');
     const result = await ConversationService.runTurn(input);
 
     expect(result.status).toBe('SUCCESS');
+    expect(result.answer).toBe('Hello! Ask me anything about movies.');
     expect(stage.mock.calls.map(([name]) => name)).toEqual([
       'PREPROCESS',
-      'CONVERSATION RESOLVER',
-      'QUERY UNDERSTANDING',
-      'RETRIEVAL',
-      'CONTEXT',
       'PROMPT',
       'GENERATION',
+      'GROUNDING',
       'RESPONSE',
     ]);
   });
 
-  it('attributes a failure to the stage that stopped the pipeline', async () => {
-    vi.spyOn(QueryUnderstandingService, 'understand').mockResolvedValue(understanding);
-    vi.spyOn(ChatRetrievalService, 'retrieve').mockRejectedValue(
-      new Error('retrieval unavailable'),
+  it('attributes a generation failure to the pipeline and returns the failure reply', async () => {
+    vi.spyOn(LLMGenerationEngine, 'generate').mockRejectedValue(
+      new Error('provider unavailable'),
     );
     const failure = vi.spyOn(PipelineTrace, 'failure');
     const result = await ConversationService.runTurn(input);
 
-    expect(result.status).toBe('RETRIEVAL_FAILURE');
+    expect(result.status).toBe('GENERATION_FAILURE');
     expect(failure).toHaveBeenCalledWith(
-      'RETRIEVAL',
-      expect.objectContaining({ message: 'retrieval unavailable' }),
+      'CONTEXT_PROMPT_GENERATION_OR_RESPONSE',
+      expect.objectContaining({ message: 'provider unavailable' }),
       expect.any(Number),
     );
   });

@@ -2,7 +2,14 @@ import 'dotenv/config';
 import { z } from 'zod';
 import { OPENROUTER_LLAMA_MODEL } from '@/interfaces/llm';
 
-const providerSchema = z.enum(['ollama', 'groq', 'gemini', 'openrouter']);
+const providerSchema = z.enum([
+  'ollama',
+  'groq',
+  'gemini',
+  'openrouter',
+  'mistral',
+  'sarvam',
+]);
 const optionalSecret = z.preprocess(
   (value) => (value === '' ? undefined : value),
   z.string().min(1).optional(),
@@ -29,7 +36,6 @@ export const environmentSchema = z
       .default('false')
       .transform((value) => value === 'true'),
     MODEL_ROOT: z.string().min(1).default('./models'),
-    INTENT_MODEL_PATH: z.string().min(1).default('intent'),
     CORS_ORIGINS: z
       .string()
       .default(
@@ -37,6 +43,9 @@ export const environmentSchema = z
       ),
     ANSWER_PROVIDER: providerSchema,
     ANSWER_MODEL: z.string().min(1),
+    /** Optional backup answer model, used when the main one fails or is rate limited. */
+    ANSWER_FALLBACK_PROVIDER: providerSchema.optional(),
+    ANSWER_FALLBACK_MODEL: z.string().min(1).optional(),
     OLLAMA_BASE_URL: z.string().url().default('http://localhost:11434'),
     OLLAMA_ANSWER_TIMEOUT_MS: z.coerce
       .number()
@@ -56,6 +65,16 @@ export const environmentSchema = z
     GROQ_API_KEY: optionalSecret,
     GROQ_BASE_URL: z.string().url().default('https://api.groq.com/openai/v1'),
     GEMINI_API_KEY: optionalSecret,
+    SARVAM_API_KEY: optionalSecret,
+    SARVAM_BASE_URL: z.string().url().default('https://api.sarvam.ai/v2'),
+    /**
+     * sarvam-105b thinking before answering. Keep 'none': on our ~2k-token
+     * prompts even 'low' spends the whole 1,500-token budget thinking and
+     * returns an empty answer.
+     */
+    SARVAM_REASONING_EFFORT: z.enum(['none', 'low', 'medium', 'high']).default('none'),
+    MISTRAL_API_KEY: optionalSecret,
+    MISTRAL_BASE_URL: z.string().url().default('https://api.mistral.ai/v1'),
     OPENROUTER_API_KEY: optionalSecret,
     OPENROUTER_BASE_URL: z.string().url().default('https://openrouter.ai/api/v1'),
     LOCAL_EMBEDDING_MODEL: z.string().default('Xenova/all-MiniLM-L6-v2'),
@@ -153,6 +172,18 @@ export const environmentSchema = z
         code: z.ZodIssueCode.custom,
         path: ['GEMINI_API_KEY'],
         message: 'GEMINI_API_KEY is required when answer provider is gemini',
+      });
+    if (value.ANSWER_PROVIDER === 'sarvam' && !value.SARVAM_API_KEY)
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['SARVAM_API_KEY'],
+        message: 'SARVAM_API_KEY is required when answer provider is sarvam',
+      });
+    if (value.ANSWER_PROVIDER === 'mistral' && !value.MISTRAL_API_KEY)
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['MISTRAL_API_KEY'],
+        message: 'MISTRAL_API_KEY is required when answer provider is mistral',
       });
     if (value.ANSWER_PROVIDER === 'openrouter' && !value.OPENROUTER_API_KEY)
       context.addIssue({
