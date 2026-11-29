@@ -1,4 +1,4 @@
-# Smoke test failures: root causes
+# Bug report 01: Linker and resolver pipeline (smoke 70%)
 
 **Date:** 2026-11-27 · **Run:** `backend/evaluation-output/question-tests/2026-11-27T11-07-54-226Z/` · **Model:** `sarvam:sarvam-105b`
 **Result:** 66/94 scored passed (70.2%); 5 skipped (need a 100-movie-only DB).

@@ -1,10 +1,10 @@
-# Smoke failures at 84%: root causes
+# Bug report 04: Follow-ups and lookups (smoke 84%)
 
 **Date:** 2026-11-30 · **Run:** `backend/evaluation-output/question-tests/2026-11-29T18-33-55-362Z/` (rescored on the trimmed set) · **Model:** `sarvam:sarvam-105b`
 **Pipeline:** commit `3f174d89` + B3 genre fix + B6 scorer fixes (uncommitted). See `docs/message-response-cycle.md`.
 **Smoke set:** 94 cases (the 5 pool-only facts, which need a 100-movie database, were removed). **Result: 79/94 (84.0%).**
 
-Each failure was traced through the stored turn metadata (`matchedMovies`, `dbOperation`, `groundingRule`, `outcome`) and the reply text. Earlier report: `2026-11-27-post-rebuild-bugs.md` (B1–B6).
+Each failure was traced through the stored turn metadata (`matchedMovies`, `dbOperation`, `groundingRule`, `outcome`) and the reply text. Earlier report: `03-retrieval-rebuild-81pct.md` (B1–B6).
 
 ## Summary
 

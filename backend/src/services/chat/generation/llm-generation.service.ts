@@ -1,3 +1,4 @@
+import { env } from '@/config';
 import type { GenerationOptions, GenerationResult } from '@/interfaces/generation';
 import type { LLMGateway } from '@/interfaces/llm';
 import type { PromptAssemblyResult } from '@/interfaces/prompt';
@@ -5,7 +6,6 @@ import { LLMFactory } from '@/gateways/llm';
 import { estimateTokens } from '@/utils/text.js';
 
 const DEFAULT_TIMEOUT_MS = 120_000;
-const DEFAULT_MAX_TOKENS = 1_500;
 
 const generationError = (
   name: 'GenerationCancelledError' | 'GenerationTimeoutError',
@@ -93,7 +93,7 @@ export class LLMGenerationEngine {
     options: GenerationOptions = {},
   ): Promise<GenerationResult> {
     const startedAt = performance.now();
-    const maxTokens = options.maxTokens ?? DEFAULT_MAX_TOKENS;
+    const maxTokens = options.maxTokens ?? env.ANSWER_MAX_TOKENS;
     let lastError: unknown;
 
     for (const gateway of gateways(options)) {

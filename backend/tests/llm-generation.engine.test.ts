@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { env } from '@/config';
 import type { LLMGateway, LLMProvider } from '@/interfaces/llm';
 import type { PromptAssemblyResult } from '@/interfaces/prompt';
 import { LLMGenerationEngine } from '@/services/chat/generation';
@@ -45,7 +46,7 @@ describe('LLM Generation Engine', () => {
         { role: 'user', content: prompt.userPrompt },
       ],
       temperature: 0.2,
-      maxTokens: 1_500,
+      maxTokens: env.ANSWER_MAX_TOKENS,
     });
     expect(result).toMatchObject({
       response: 'A generated answer.',

@@ -1,4 +1,4 @@
-# Retrieval failures: root causes
+# Bug report 02: Unscoped retrieval after removing the linker (smoke 71%)
 
 **Date:** 2026-11-27 · **Run:** `backend/evaluation-output/question-tests/2026-11-27T11-47-46-672Z/` · **Pipeline:** linker and resolver removed (see `docs/message-response-cycle.md`)
 **Result:** 67/94 (71.3%). **23 of the 27 failures are retrieval.** The rest: 3 generation, 1 data.

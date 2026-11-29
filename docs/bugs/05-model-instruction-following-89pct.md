@@ -1,10 +1,16 @@
-# Smoke failures at 89%: root causes and target services
+# Bug report 05: Model instruction-following, with target services (smoke 89%)
 
 **Date:** 2026-11-30 · **Run:** `backend/evaluation-output/question-tests/2026-11-29T18-59-36-328Z/` · **Model:** `sarvam:sarvam-105b`
 **Pipeline:** commit `3f174d89` + uncommitted fixes (B3 genres, B6 scorer, D1 model-decided `<retrieve>`, D2 typo guard, D3 few-shots, D4 prompt + single-rule grounding, D5 generic tag strip).
 **Smoke set:** 92 cases. **Result: 82/92 (89.1%)**; the previous run on the same code scored 83/92, so ±1 is model variance.
 
 **Target service** = the code that must change to fix the failure. Evidence is from stored turn metadata (`retrieveRequest`, `dbOperation`, `matchedMovies`, `groundingRule`) and the replies.
+
+## Update: reasoning on (same day)
+
+Following this report, Sarvam's reasoning was raised from `none` to `low`, and the reply budget made configurable (`ANSWER_MAX_TOKENS`, now 8000). Root cause of the empty replies seen while testing: reasoning tokens count against `max_tokens`; at 1,500 Sarvam sometimes spent 1,499 tokens thinking (`finish_reason: length`, `content: null`). E2 (person follow-ups like "What else has that director made?") was accepted as asking too much of a small model without being specific.
+
+**Result: 88/92 (95.7%)**, run `2026-11-29T19-14-03-434Z`: follow-ups 8/11 (was 3/11), 0 empty replies, the trailing "couldn't find" gone. Latency p50 6.1 s, p95 28 s (was 0.5 s / 1.8 s).
 
 ## Summary
 

@@ -46,6 +46,8 @@ export const environmentSchema = z
     /** Optional backup answer model, used when the main one fails or is rate limited. */
     ANSWER_FALLBACK_PROVIDER: providerSchema.optional(),
     ANSWER_FALLBACK_MODEL: z.string().min(1).optional(),
+    /** Reply token budget. Reasoning tokens count against it, so raise it when reasoning is on. */
+    ANSWER_MAX_TOKENS: z.coerce.number().int().min(100).max(32_000).default(1_500),
     OLLAMA_BASE_URL: z.string().url().default('http://localhost:11434'),
     OLLAMA_ANSWER_TIMEOUT_MS: z.coerce
       .number()
