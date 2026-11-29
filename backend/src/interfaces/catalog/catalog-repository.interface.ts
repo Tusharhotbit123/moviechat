@@ -9,6 +9,8 @@ export type CatalogFilters = {
   runtime?: NumberFilter;
   director?: TextFilter;
   actor?: TextFilter;
+  composer?: TextFilter;
+  writer?: TextFilter;
   country?: TextFilter;
   certification?: TextFilter;
   award?: TextFilter;

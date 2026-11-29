@@ -210,3 +210,17 @@ Lead text.`);
     });
   });
 });
+
+describe('parseMoney', () => {
+  it('reads the US-dollar figure, keeps range units and ignores other currencies', async () => {
+    const { parseMoney } =
+      await import('@/services/knowledge/wikipedia/wikipedia-movie.mapper.js');
+
+    expect(parseMoney('$839 million')).toBe(839_000_000n);
+    expect(parseMoney('US$2.923 billion')).toBe(2_923_000_000n);
+    expect(parseMoney('₩377.3 billion\n($258.1 million)')).toBe(258_100_000n);
+    expect(parseMoney('$356–400 million')).toBe(356_000_000n);
+    expect(parseMoney('₹55 crore')).toBeNull();
+    expect(parseMoney('$1,500,000')).toBe(1_500_000n);
+  });
+});

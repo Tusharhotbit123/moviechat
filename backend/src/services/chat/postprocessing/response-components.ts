@@ -75,3 +75,25 @@ export class CitationMapper {
     return { message, cited: order.flatMap((ref) => byRef.get(ref) ?? []) };
   }
 }
+
+/**
+ * Puts the model's citations into the prompt's label format before grounding:
+ * "[S1]" / "[Source 1]" → "[1]", "[1, 2]" / "[F1; 3]" → "[1][2]" / "[F1][3]",
+ * and removes prompt tags the model echoes ("</facts>", "<sources>").
+ */
+export class CitationNormalizer {
+  static apply(reply: string): string {
+    return reply
+      .replace(/<\/?\s*(?:facts|related_movies|sources|movie|db)\b[^>]*>/giu, '')
+      .replace(/\[([^\]\n]{1,40})\]/gu, (marker, inside: string) => {
+        const labels = inside
+          .split(/\s*[,;]\s*|\s+and\s+/u)
+          .map((label) => label.trim().replace(/^(?:s|source)\s*(?=\d)/iu, ''));
+
+        return labels.every((label) => /^F?\d+$/u.test(label))
+          ? labels.map((label) => `[${label}]`).join('')
+          : marker;
+      })
+      .trim();
+  }
+}

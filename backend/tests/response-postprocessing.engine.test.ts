@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { GenerationResult } from '@/interfaces/generation';
 import {
+  CitationNormalizer,
   MarkdownValidator,
   ResponsePostProcessingEngine,
 } from '@/services/chat/postprocessing';
@@ -35,6 +36,26 @@ describe('Response Post Processing Engine', () => {
   it('leaves valid fenced Markdown unchanged', () => {
     expect(MarkdownValidator.normalize('```text\nvalue\n```')).toBe(
       '```text\nvalue\n```',
+    );
+  });
+});
+
+describe('CitationNormalizer', () => {
+  it('maps citation variants onto prompt labels and strips echoed prompt tags', () => {
+    expect(
+      CitationNormalizer.apply('Nolan directed it [S1]. It made money [Source 2].'),
+    ).toBe('Nolan directed it [1]. It made money [2].');
+    expect(CitationNormalizer.apply('Both films [1, 2] and facts [F1; 3].')).toBe(
+      'Both films [1][2] and facts [F1][3].',
+    );
+    expect(CitationNormalizer.apply('Filmed in Tokyo [F1][2].\n</facts>')).toBe(
+      'Filmed in Tokyo [F1][2].',
+    );
+    expect(CitationNormalizer.apply('A [director’s cut] exists.')).toBe(
+      'A [director’s cut] exists.',
+    );
+    expect(CitationNormalizer.apply('Adam McKay directed it [1].\n</db>')).toBe(
+      'Adam McKay directed it [1].',
     );
   });
 });

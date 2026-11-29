@@ -19,10 +19,16 @@ const minutes = (value?: string): number | null => {
   return match?.[1] ? Number(match[1]) : null;
 };
 
-const money = (value?: string): bigint | null => {
+/**
+ * A US-dollar amount from an infobox value. Uses the first "$" figure, so
+ * "₩377.3 billion ($258.1 million)" gives $258.1 million; a range keeps its
+ * unit ("$356–400 million" → $356 million); values with no dollar figure
+ * (other currencies only) give null.
+ */
+export const parseMoney = (value?: string): bigint | null => {
   const match = value
     ?.replace(/,/g, '')
-    .match(/(?:US)?\$?\s*(\d+(?:\.\d+)?)\s*(million|billion)?/i);
+    .match(/\$\s*(\d+(?:\.\d+)?)(?:\s*[–—-]\s*\$?\d+(?:\.\d+)?)?\s*(million|billion)?/i);
   if (!match?.[1]) return null;
   const multiplier =
     match[2]?.toLowerCase() === 'billion' ? 1_000_000_000 : match[2] ? 1_000_000 : 1;
@@ -130,8 +136,8 @@ export class WikipediaMovieMapper {
       country: splitValues(infobox.country)[0] ?? null,
       certification: infobox.rating ?? infobox.certification ?? null,
       collection: infobox.series ?? infobox.collection ?? null,
-      budget: money(infobox.budget),
-      boxOffice: money(infobox.gross ?? infobox.box_office),
+      budget: parseMoney(infobox.budget),
+      boxOffice: parseMoney(infobox.gross ?? infobox.box_office),
       wikipediaUrl: movie.page.sourceUrl,
       pageId: movie.page.pageId,
       revisionId: movie.page.revisionId,

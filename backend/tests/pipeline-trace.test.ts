@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PipelineTrace, getRequestLogContext, runWithRequestLogContext } from '@/logger';
 import { ConversationService } from '@/services/chat/conversation/conversation.service.js';
 import { LLMGenerationEngine } from '@/services/chat/generation';
+import { RetrievalService } from '@/services/chat/retrieval/retrieval.service.js';
 
 const input = { query: 'Hi', history: [] };
 
@@ -15,6 +16,15 @@ const generation = {
   generationTimeMs: 1,
   finishReason: 'stop' as const,
 };
+
+const noEvidence = () =>
+  vi.spyOn(RetrievalService, 'retrieve').mockResolvedValue({
+    chunks: [],
+    matched: [],
+    topSimilarity: 0.2,
+    relevant: false,
+    candidates: 0,
+  });
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -37,6 +47,7 @@ describe('request-scoped pipeline tracing', () => {
   });
 
   it('records every pipeline stage in order', async () => {
+    noEvidence();
     vi.spyOn(LLMGenerationEngine, 'generate').mockResolvedValue(generation);
     const stage = vi.spyOn(PipelineTrace, 'stage');
     const result = await ConversationService.runTurn(input);
@@ -45,6 +56,7 @@ describe('request-scoped pipeline tracing', () => {
     expect(result.answer).toBe('Hello! Ask me anything about movies.');
     expect(stage.mock.calls.map(([name]) => name)).toEqual([
       'PREPROCESS',
+      'RETRIEVAL',
       'PROMPT',
       'GENERATION',
       'GROUNDING',
@@ -53,6 +65,7 @@ describe('request-scoped pipeline tracing', () => {
   });
 
   it('attributes a generation failure to the pipeline and returns the failure reply', async () => {
+    noEvidence();
     vi.spyOn(LLMGenerationEngine, 'generate').mockRejectedValue(
       new Error('provider unavailable'),
     );

@@ -1,5 +1,6 @@
 export {
   CitationMapper,
+  CitationNormalizer,
   MarkdownValidator,
   ResponseCleaner,
   UnsafeMarkupFilter,

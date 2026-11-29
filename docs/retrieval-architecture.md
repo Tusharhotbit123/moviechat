@@ -113,7 +113,8 @@ Removed: the entity linker, filter parser, conversation resolver and query-under
 
 | File | What it does | Status |
 | --- | --- | --- |
-| `services/chat/retrieval/retrieval.service.ts` **(target)** | Semantic search + entity match for candidates, then BM25 rerank. | **Empty file**: to be written |
+| `services/chat/retrieval/retrieval.service.ts` | Entity match → candidates (global semantic top 24 + per matched movie semantic top 32 + its first 4 chunks) → BM25 rerank (header + content; stop/reference words removed, plurals stemmed; matched movies boosted; per-movie cap) → top 8. Relevant if a movie matched or best semantic score ≥ 0.32. | Built (Step 2) |
+| `repositories/catalog/movie-match.repository.ts` | Entity match over catalog titles + aliases: word-boundary match, optional leading article, roman numerals = digits; typo fallback (one ≥ 5-letter word, ≤ 2 edits); short/numeric titles need a cue; year picks the remake. Raw `pg_trgm` scores were too noisy on short questions. | Built (Step 2) |
 | `repositories/rag/vector.repository.ts` | SQL the new service can reuse: `semanticSearch` (pgvector cosine), `keywordSearch` (`tsvector`), `exactEntitySearch` (chunks by movie title). `hybridSearch` serves the separate `/search` endpoint. | Built, currently unused by chat |
 | `services/knowledge/embeddings/local-embedding.service.ts` | Local MiniLM-L6 embeddings (384-d) for queries and chunks. Its fingerprint (model + `CHUNK_FORMAT`) keeps old and new vectors apart. | Built |
 
@@ -130,18 +131,20 @@ Removed: `chat-retrieval.service.ts`, `retrievers.ts`, `retrieval-components.ts`
 | `services/chat/generation/grounding.service.ts` | Placeholder: drops unknown refs, removes a contradictory "couldn't find" prefix, rejects uncited numbers when evidence exists. | Placeholder until the grounding algorithm is chosen |
 | `services/chat/postprocessing/` | Cleaner, unsafe-markup filter, `CitationMapper` (renumbers `[n]`, collapses repeats, returns cited sources). | Built |
 
-### Enrichment (target, at indexing)
+### Enrichment (at indexing) — Step 1 done 2026-11-27
 
 Entity matching is **not** a query-time linker. Each chunk is linked to its movie's metadata at ingestion, so the database search matches movies directly:
 
 | Enrichment | Today |
 | --- | --- |
-| Title + year + section in the keyword index (`search_vector`) | Missing: built from `content` only; 51 of Inception's 105 chunks contain "Inception" |
+| Title + year + section in the keyword index (`search_vector`) | **Built** (migration `0017_chunk_search_vector_enrichment`): header weight A, content weight B; trigger also fires on metadata changes. Inception: 105/105 chunks match "inception" (was 51) |
 | Title + year + section in the embedding | Built (`contextHeader`) |
 | Original title and aliases | Missing: `movies.original_title` is null for all 635 movies |
-| Year searchable per chunk (remakes) | In metadata only, not in search text |
+| Year searchable per chunk (remakes) | **Built**: the year is in the header, now indexed |
 | People (cast, crew) linked to chunk search | In `movie_people`, not linked to chunks |
-| Fuzzy title match for typos | Missing: no `pg_trgm` index |
+| Fuzzy title match for typos | Trigram indexes exist (migration `0015`: `movies.title`, `movie_aliases.alias`, `people.name`), but raw `word_similarity` is too noisy on short questions ("the movie" → Bee Movie 0.60 > "inecption" → Inception 0.43). Step 2 matches titles exactly on word boundaries, then allows ≤ 2 edits on one word of ≥ 5 letters |
+| Chunk → movie link | **Built**: all 34,916 READY chunks carry `movieId`, `movieTitle`, `movieYear`, `section`, `contextHeader` |
+| Aliases | `movie_aliases` table exists but is empty (no source yet) |
 
 ### Indexing (offline)
 
@@ -182,12 +185,13 @@ Question: …
 | Target behaviour | Today |
 | --- | --- |
 | Intent model separates small talk from movie questions | Not built: model downloaded, no service |
-| Chunks enriched with movie metadata (title, year, original title, aliases, people) | Not built: keyword index is content-only; original titles missing |
-| Semantic search + entity match (database search) candidates | Not built: `retrieval.service.ts` is empty |
-| BM25 rerank of the candidates | Not built |
-| Catalog facts with full credits in `<facts>` | Built (`MovieFactsRepository`); empty until entity match returns movies |
+| Chunks enriched with movie metadata | Built: chunk → movie link complete; title/year/section indexed (`0017`). Missing: original titles, aliases |
+| Semantic search + entity match candidates | **Built** (Step 2): `retrieval.service.ts`, `movie-match.repository.ts` |
+| BM25 rerank of the candidates | **Built** (Step 2): in-memory BM25 on header + content, matched movies boosted |
+| Catalog facts with full credits in `<facts>` | **Built**: matched movies first, then the chunks' movies |
 | Related movies from the database | Built (`MovieFactsRepository.related`); unused by chat |
-| Filters / rankings / counts: Sarvam emits a whitelisted DB operation, post-processing runs it | Not built: `CatalogRepository` exists; operation schema to write |
+| Filters / rankings / counts: Sarvam emits a whitelisted DB operation, post-processing runs it | **Built** (Step 3): `db-operation.ts` (schema, extract, render) + `catalog-query.repository.ts`; invalid ops ignored; comparisons scoped to matched movies |
+| Correct money values in the catalog | **Fixed** (Step 3): `parseMoney` uses the `$` figure and keeps range units; 180 movies backfilled from stored infoboxes |
 | Numbered, movie-grouped sources in the prompt | Built |
 | Reference lists and image fields excluded from chunks | Built (0 References/Citations chunks indexed) |
 | Only Sarvam + MiniLM + intent model in the chat path | Not yet: the Groq answer fallback is still wired |

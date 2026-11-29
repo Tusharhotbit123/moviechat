@@ -6,6 +6,7 @@ import type {
   DebugQueryDto,
 } from '@/dto/debug';
 import { ChatPipeline } from '@/services/chat/chat-pipeline.service.js';
+import { RetrievalService } from '@/services/chat/retrieval/retrieval.service.js';
 import { LLMGenerationEngine } from '@/services/chat/generation';
 import { ResponsePostProcessingEngine } from '@/services/chat/postprocessing';
 import { QueryPreprocessingService } from '@/services/chat/preprocessing';
@@ -20,9 +21,12 @@ export class DebugController {
 
   static async prompt(req: Request, res: Response) {
     const { query, conversation } = req.body as DebugPromptDto;
-    const prompt = ChatPipeline.buildPrompt(query, conversation ?? []);
+    const retrieval = await RetrievalService.retrieve(query);
+    const prompt = await ChatPipeline.buildPrompt(query, retrieval, conversation ?? []);
 
     return success(res, {
+      matchedMovies: retrieval.matched,
+      relevant: retrieval.relevant,
       estimatedTokens: prompt.estimatedTokens,
       historyMessages: prompt.history.length,
       references: prompt.references.map(({ ref, kind, movieTitle, section }) => ({
