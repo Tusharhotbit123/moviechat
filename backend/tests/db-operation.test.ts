@@ -212,3 +212,18 @@ describe('pipeline with a DB operation', () => {
     expect(result.answer).toBe('The longer one:\n- Contact (1997), 150 min');
   });
 });
+
+describe('normalizeGenre', () => {
+  it('maps what people type onto Wikipedia genre labels', async () => {
+    const { normalizeGenre } =
+      await import('@/repositories/catalog/catalog-query.repository.js');
+
+    expect(normalizeGenre('Sci-Fi')).toBe('science fiction');
+    expect(normalizeGenre('biopics')).toBe('biographical');
+    expect(normalizeGenre('rom-com')).toBe('romantic comedy');
+    expect(normalizeGenre('comedies')).toBe('comedy');
+    expect(normalizeGenre('thrillers')).toBe('thriller');
+    expect(normalizeGenre('epic')).toBe('epic');
+    expect(normalizeGenre('Animation')).toBe('animated');
+  });
+});

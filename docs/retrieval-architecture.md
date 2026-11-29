@@ -2,6 +2,8 @@
 
 The retrieval design we are building, decided 2026-11-27. Stages marked **(target)** are not built yet; see [Status](#status). For the full message cycle as it runs today, see [`message-response-cycle.md`](message-response-cycle.md).
 
+**Principle:** the LLM (Sarvam) is the decision layer; retrieval, the database, grounding and post-processing assist and verify (whitelisted lookups, DB-only rows, grounding on the model's text).
+
 **In one line:** an intent model separates small talk from movie questions; movie questions get article text from **semantic search + entity match**, reranked with **BM25**, and structured data (catalog, metadata, related movies) from the **database**. No other models in retrieval: no linker, no resolver, no query rewriting, no cross-encoder, no fallback LLM.
 
 ## Diagram
@@ -137,6 +139,7 @@ Entity matching is **not** a query-time linker. Each chunk is linked to its movi
 
 | Enrichment | Today |
 | --- | --- |
+| Genres from Wikipedia | **Built** (2026-11-30): `parseGenres` takes the defining sentence's genre terms ("epic crime film" → Epic, Crime) plus the older lead keywords; `backfill-genres.ts` updated 529 of 635 movies (56 Epic). `normalizeGenre` maps typed words (sci-fi, biopic, rom-com, plurals) onto those labels |
 | Title + year + section in the keyword index (`search_vector`) | **Built** (migration `0017_chunk_search_vector_enrichment`): header weight A, content weight B; trigger also fires on metadata changes. Inception: 105/105 chunks match "inception" (was 51) |
 | Title + year + section in the embedding | Built (`contextHeader`) |
 | Original title and aliases | Missing: `movies.original_title` is null for all 635 movies |

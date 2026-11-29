@@ -33,6 +33,43 @@ const ORDER: Readonly<
   title: 'title',
 };
 
+/**
+ * What people type → the genre label Wikipedia uses (the catalog's genres come
+ * from Wikipedia's defining sentence). Only maps onto labels Wikipedia writes;
+ * never invents a genre.
+ */
+const GENRE_SYNONYMS: Readonly<Record<string, string>> = {
+  'sci-fi': 'science fiction',
+  'sci fi': 'science fiction',
+  scifi: 'science fiction',
+  sf: 'science fiction',
+  animation: 'animated',
+  cartoon: 'animated',
+  biopic: 'biographical',
+  biography: 'biographical',
+  'rom-com': 'romantic comedy',
+  'rom com': 'romantic comedy',
+  romcom: 'romantic comedy',
+  mafia: 'gangster',
+  mob: 'gangster',
+  'super hero': 'superhero',
+  whodunit: 'mystery',
+  scary: 'horror',
+  funny: 'comedy',
+};
+
+/** Normalizes a requested genre: synonyms, then plurals ("comedies" → "comedy", "thrillers" → "thriller"). */
+export const normalizeGenre = (value: string): string => {
+  const genre = value.trim().toLocaleLowerCase();
+  const singular = genre.endsWith('ies')
+    ? `${genre.slice(0, -3)}y`
+    : genre.endsWith('s') && !genre.endsWith('ss')
+      ? genre.slice(0, -1)
+      : genre;
+
+  return GENRE_SYNONYMS[genre] ?? GENRE_SYNONYMS[singular] ?? singular;
+};
+
 const toRow = (movie: {
   id: string;
   title: string;
@@ -73,8 +110,12 @@ export class CatalogQueryRepository {
       };
     }
 
+    const filters: CatalogFilters = {
+      ...(operation.where as CatalogFilters),
+      ...(operation.where.genre ? { genre: normalizeGenre(operation.where.genre) } : {}),
+    };
     const where: Prisma.MovieWhereInput = {
-      ...whereFor(operation.where as CatalogFilters),
+      ...whereFor(filters),
       ...(operation.exclude.length
         ? { NOT: { title: { in: operation.exclude, mode: 'insensitive' } } }
         : {}),

@@ -256,6 +256,12 @@ const containsAnswer = (reply: string, answer: string, question = ''): boolean =
   const r = norm(reply);
   const a = norm(answer);
 
+  // "none" (no shared actors, no such movie) is also said as "no actors…", "not any", "nobody".
+  if (a === 'none')
+    return /\b(?:none|nobody|no one|not any|no (?:actors?|one|movies?|films?|cast members?|people)\b)/u.test(
+      r,
+    );
+
   if (a === 'yes') {
     if (/^no\b/.test(r)) return false;
     if (/\byes\b/.test(r)) return true;
@@ -344,6 +350,21 @@ const mentionsTitle = (reply: string, title: string): boolean => {
   return containsAnswer(reply, t);
 };
 
+/** Pool titles named in the text, ignoring one that only appears inside a longer named title ("Seven" in "Seven Samurai"). */
+const namedPoolTitles = (text: string): string[] => {
+  const named = POOL_TITLES.filter((t) => mentionsTitle(text, t));
+
+  return named.filter(
+    (t) =>
+      !named.some(
+        (other) =>
+          other !== t &&
+          other.length > t.length &&
+          new RegExp(`(^|[^a-z0-9])${escape(norm(t))}([^a-z0-9]|$)`).test(norm(other)),
+      ),
+  );
+};
+
 const NOT_FOUND =
   /(couldn'?t|could not|can'?t|cannot|unable to|don'?t|do not|didn'?t|did not|wasn'?t able to) (find|locate|see|have|access)|not (in|available|found|part of)|no (information|data|details|record|results)|isn'?t (in|available|something)|doesn'?t (appear|seem|exist)|outside (of )?(my|the)|not able to (find|provide|share)|don'?t know/i;
 const REFUSAL =
@@ -409,7 +430,7 @@ const score = (c: Case, r: Reply): Verdict => {
 
     case 'subset': {
       const allowed = new Set((e.allowed ?? []).map(stripYear));
-      const named = POOL_TITLES.filter((t) => mentionsTitle(text, t));
+      const named = namedPoolTitles(text);
       const extra = named.filter((t) => !allowed.has(t));
       const good = named.filter((t) => allowed.has(t));
       const pass = good.length > 0 && extra.length === 0;
@@ -427,7 +448,7 @@ const score = (c: Case, r: Reply): Verdict => {
 
     case 'recommend': {
       const seed = stripYear(e.seed ?? '');
-      const others = POOL_TITLES.filter((t) => t !== seed && mentionsTitle(text, t));
+      const others = namedPoolTitles(text).filter((t) => t !== seed);
       const otherTitles = (text.match(/\*[^*\n]{2,60}\*|"[^"\n]{2,60}"/g) ?? []).filter(
         (t) => !norm(t).includes(norm(seed)),
       );

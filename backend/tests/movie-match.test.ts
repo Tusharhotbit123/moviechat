@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type CatalogTitle, matchMovies } from '@/repositories/catalog';
+import { type CatalogTitle, matchMovies, movieByTitle } from '@/repositories/catalog';
 
 const movie = (title: string, year: number, names: string[] = [title]): CatalogTitle => ({
   movieId: `${title}-${year}`,
@@ -22,6 +22,9 @@ const catalog: CatalogTitle[] = [
   movie('Bee Movie', 2007),
   movie('Sholay', 1975),
   movie('WALL-E', 2008),
+  movie('Mulan', 1998),
+  movie('Sicario', 2015),
+  movie('Interstellar', 2014),
 ];
 
 const titles = (question: string) =>
@@ -70,5 +73,27 @@ describe('matchMovies', () => {
       'Inception-2010',
       'Sholay-1975',
     ]);
+  });
+
+  it('never reads a person name as a title typo, and needs ≥ 8 letters for 2 edits', () => {
+    const people = new Set(['christopher', 'nolan', 'leonardo', 'dicaprio']);
+    const question =
+      'Which 2010 film did Christopher Nolan direct starring Leonardo DiCaprio?';
+
+    expect(matchMovies(question, catalog, people)).toEqual([]);
+    // Even without the people list, "nolan" → "Mulan" needs 2 edits on a 5-letter word.
+    expect(titles('That 2010 science fiction movie by Christopher Nolan')).toEqual([]);
+    expect(titles('movies like intersteller')).toEqual(['Interstellar-2014']);
+  });
+});
+
+describe('movieByTitle', () => {
+  it('finds the movie the model asked for, the year picking the remake', () => {
+    expect(movieByTitle('It', null, catalog)?.movieId).toBe('It-2017');
+    expect(movieByTitle('Dune', 1984, catalog)?.movieId).toBe('Dune-1984');
+    expect(movieByTitle('Dark Knight', 2008, catalog)?.movieId).toBe(
+      'The Dark Knight-2008',
+    );
+    expect(movieByTitle('Zootopia 7', null, catalog)).toBeNull();
   });
 });

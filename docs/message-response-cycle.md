@@ -6,7 +6,7 @@ How one chat message becomes a reply, **as the code stands**. Update this file w
 
 Contents: current flow (as the code runs today) → stages → SSE → outcomes → what exists for retrieval → removed → **final architecture (target)**.
 
-> **Status (2026-11-27, after Step 3): retrieval rebuilt + DB lookups; smoke 76/94 (80.9%)**, run `2026-11-27T12-57-02-075Z` (Step 2 74/94, old pipeline 67/94, empty-retrieval baseline 14/99). 190/190 unit tests, typecheck and lint clean. Steps 1–3 are uncommitted on top of baseline commit `e7623e7`. Stage details below are kept from before Step 2 where unchanged; **Final architecture** has the per-stage status.
+> **Status (2026-11-30): smoke 82/92 (89.1%)**, run `2026-11-29T18-59-36-328Z` (83/92 on the previous run of the same code; Step 3 was 76/94, old pipeline 67/94, empty-retrieval baseline 14/99). Smoke set trimmed to 92 (pool-only facts, negation and "Where is X set?" excluded). 197/197 unit tests, typecheck and lint clean. Since Step 3: Wikipedia-only genres, model-decided follow-ups (`<retrieve>` → second pass), typo guard for person names, lookup few-shots, single-rule grounding, generic tag strip. Remaining failures: `docs/bugs/2026-11-30-smoke-89-target-services.md`.
 >
 > Previous status: runs, but answers nothing factual. Retrieval was deleted to be rewritten. `src/services/chat/retrieval/retrieval.service.ts` is an **empty file** and the pipeline has no retrieval stage, so the prompt carries no evidence: factual questions get "I couldn't find that in the knowledge base."; small talk still works. `src/` and `scripts/` type-check and lint cleanly. 9 test files fail, all of them already failing before this refactor.
 
@@ -49,7 +49,7 @@ SSE events → client:  status → sources → token → done
 | — | Retrieval | `retrieval/retrieval.service.ts`, `repositories/catalog/movie-match.repository.ts` | Entity match + semantic candidates → BM25 rerank → top 8 (details in **Final architecture** 4a–4c). |
 | 4 | Prompt | `chat-pipeline.service.ts` `buildPrompt`, `prompt-assembly/` | System prompt, history (≤ 1,500 tokens), then `<sources>none</sources>` and the question. The assembler still supports `<facts>` (full credits per movie), `<related_movies>` and `<sources>` (≤ 3,000 tokens) for when retrieval returns. |
 | 5 | Generate | `generation/llm-generation.service.ts`, `prompt-assembly/system-prompt.ts` | `sarvam:sarvam-105b` (temperature 0), falling back to `groq:openai/gpt-oss-120b`. Up to 1,500 output tokens. **One call, no retry.** Plain-text reply that ends fact sentences with `[1]`, `[F1]` markers. The system prompt tells the model to resolve references from history, to answer partially when it can, and to handle small talk without citations. |
-| 6 | Ground | `generation/grounding.service.ts` | **Placeholder** until the real algorithm is chosen: (1) remove markers to unknown references; (2) drop a leading "I couldn't find that…" when a cited answer follows; (3) evidence given, but the reply cites nothing and states a number or quoted title → `NOT_FOUND`. Everything else passes, including small talk. The applied rule is saved as `groundingRule`. |
+| 6 | Ground | `generation/grounding.service.ts` | **Placeholder** until the real algorithm is chosen, one rule: evidence given, but the reply states a number or quoted title and cites none of the supplied labels → `NOT_FOUND`. Everything else passes, including small talk. Unknown markers are dropped by `CitationMapper`. The rule, when applied, is saved as `groundingRule`. |
 | 7 | Post-process | `postprocessing/` | Clean whitespace and duplicate paragraphs, strip unsafe markup, close an open code fence. `CitationMapper` renumbers refs to `[1]`, `[2]`…, collapses repeats and returns only the cited sources. |
 | 8 | Save | `conversation.repository.ts` `commitTurn` | Stores the question and the answer with the model, the cited sources and metadata (outcome, latency, token counts, `grounded`, `groundingRule`). |
 
@@ -96,6 +96,8 @@ Trace stages: PREPROCESS → RETRIEVAL → PROMPT → GENERATION → GROUNDING �
 | Debug endpoints `/analyze`, `/retrieve` | Linker and retrieval inspection | — |
 
 ## Final architecture (target)
+
+**Principle: the LLM decides, everything else assists and verifies.** Sarvam is the only decision layer: what was asked, what "it" refers to, whether a catalog lookup is needed and which one, and how to answer. Retrieval, the database, grounding and post-processing are deterministic helpers that never trust the model blindly: lookups go through a whitelist, list rows come only from the database, and grounding checks the model's own text. The model chooses; it can't make up the data.
 
 Decided 2026-11-27. **Not built yet**: the sections above describe the code as it runs today.
 

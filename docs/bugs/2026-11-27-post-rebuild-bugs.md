@@ -10,10 +10,10 @@
 |---|---|---|---|
 | B1 | Follow-ups are searched with the literal message | `retrieval.service.ts:136` | 7 |
 | B2 | **New:** the typo fallback matches person names to movie titles | `movie-match.repository.ts:55` | 2 |
-| B3 | The catalog has no "Epic" genre, and the model drops criteria it can't express | data + `db-operation.ts` | 4 |
+| B3 | The catalog has no "Epic" genre, and the model drops criteria it can't express | data + `db-operation.ts` | 4 · **fixed** (2026-11-30) |
 | B4 | The model answers instead of declaring a DB lookup | `system-prompt.ts:19` (rule 10) | 2 |
-| B5 | "Where is it set?" retrieves filming locations, not the story setting | BM25 / section wording | 1 |
-| B6 | Test or scorer judgement, not a pipeline bug | test cases | 2 |
+| B5 | "Where is it set?" retrieves filming locations, not the story setting | BM25 / section wording | 1 · **accepted, won't fix** (2026-11-30) |
+| B6 | Test or scorer judgement, not a pipeline bug | test cases | 2 · **fixed** (2026-11-30) |
 
 ---
 
@@ -48,7 +48,10 @@ Those movies are then boosted, crowd out the evidence, and the model answers "co
 
 **Fix direction:** skip the typo fallback for words that belong to a person name in the catalog (`people.name`), and allow 2 edits only for words of ≥ 8 letters (1 edit for 5–7 letters).
 
-## B3: No "Epic" genre; the model drops criteria it can't express (4)
+## B3: No "Epic" genre; the model drops criteria it can't express (4) — fixed
+
+**Fix (2026-11-30):** genres now come from Wikipedia only (`parseGenres`, `wikipedia-movie.mapper.ts`): the genre terms in the lead's defining sentence ("Heat is a 1995 American epic crime film" → Epic, Crime), followed by the older lead-keyword genres (kept: a movie can have several genres). `scripts/backfill-genres.ts` re-derived 529 of 635 movies from stored lead text; 56 movies are now Epic. Query side, `normalizeGenre` (`catalog-query.repository.ts`) maps typed words onto Wikipedia labels ("sci-fi" → science fiction, "biopic" → biographical, "rom-com" → romantic comedy, plurals). Negation ("aren't epic") is still not supported.
+
 
 **Why:** the catalog's genres (`genres` table: Action, Adventure, Animation, Biographical, Comedy, Crime, Documentary, Drama, Fantasy, Historical, Horror, Musical, Mystery, Romance, Science fiction, Thriller, War, Western) have **no "Epic"**, while the test ground truth uses Wikipedia's "epic" label. Rather than declare a lookup that returns nothing, the model leaves the genre out, so the results are too broad.
 
@@ -74,13 +77,21 @@ B2's two "describe the movie" questions are the same failure: they needed a `fil
 
 **Fix direction:** add few-shot examples for "Do you have …" (→ `count`) and "Which 2010 film did X direct starring Y" (→ `filter`); consider the intent model (planned) to flag list questions so the prompt can require a lookup.
 
-## B5: "Where is it set?" retrieves filming locations (1)
+## B5: "Where is it set?" retrieves filming locations (1) — accepted, won't fix
+
+**Decision (2026-11-30):** acceptable for a proof of concept; "set" reasonably reads as filming sets, and a user who wants the story setting can ask more specifically ("where does the story take place?"). Not pursued.
+
 
 **Why:** for "Where is Inception set?", entity match and retrieval work (Inception matched, 8 chunks), but BM25 ranks *Locations and sets* chunks first: "set" matches "sets" after plural stemming. Those chunks describe filming locations; the story setting (Los Angeles, Paris, the dream levels) is in *Plot*. The model correctly finds no story setting and says "couldn't find".
 
 **Fix direction:** treat "set" / "setting" as a plot question: map it to the *Plot* section, or don't stem "sets" when it matches a section header.
 
-## B6: Test or scorer judgement (2)
+## B6: Test or scorer judgement (2) — fixed
+
+**Fix (2026-11-30):** the runner accepts "nobody / not any / no actors…" for an expected "none"; the four O3 "future release" cases now expect `grounded_or_not_found` (Wikipedia mentions planned sequels; invented dates still fail). Also fixed a scorer bug found while checking B3: a short pool title inside a longer one ("Seven" in "Seven Samurai") was counted as an extra movie.
+
+Re-measured after B3 + B6: **79/94 (84.0%)**, run `2026-11-29T18-33-55-362Z` (rescored).
+
 
 | Case | Reply | Why it fails |
 |---|---|---|

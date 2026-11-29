@@ -3,8 +3,18 @@ import type { ExecutionResult } from '@/interfaces/execution';
 import type { GenerationResult } from '@/interfaces/generation';
 import type { PromptAssemblyResult, PromptMessage } from '@/interfaces/prompt';
 import { logger, PipelineTrace } from '@/logger';
-import { CatalogQueryRepository, MovieFactsRepository } from '@/repositories/catalog';
-import { GroundingService, LLMGenerationEngine, NOT_FOUND } from './generation/index.js';
+import {
+  CatalogQueryRepository,
+  MovieFactsRepository,
+  type MovieMatch,
+  MovieMatchRepository,
+} from '@/repositories/catalog';
+import {
+  GroundingService,
+  LLMGenerationEngine,
+  NOT_FOUND,
+  parseRetrieveRequest,
+} from './generation/index.js';
 import {
   CitationMapper,
   CitationNormalizer,
@@ -129,41 +139,66 @@ export class ChatPipeline {
 
     let execution: ExecutionResult | null = null;
     try {
-      const retrieval = await traced(
-        'RETRIEVAL',
-        '🔍',
-        () => RetrievalService.retrieve(input.query, canonical.normalizedQuery),
-        ({ matched, candidates, chunks, topSimilarity, relevant }) => ({
-          matchedMovies: matched.map(({ title, year }) => `${title} (${year ?? '?'})`),
-          candidates,
-          retrievedChunks: chunks.length,
-          topSimilarity,
-          relevant,
-        }),
+      const history: PromptMessage[] = input.history.flatMap(
+        ({ role, content }): PromptMessage[] =>
+          role === 'user' || role === 'assistant' ? [{ role, content }] : [],
       );
-      const prompt = await traced(
-        'PROMPT',
-        '🤖',
-        () =>
-          ChatPipeline.buildPrompt(
-            input.query,
-            retrieval,
-            input.history.flatMap(({ role, content }) =>
-              role === 'user' || role === 'assistant' ? [{ role, content }] : [],
+      const retrieve = (stage: string, requested: readonly MovieMatch[] = []) =>
+        traced(
+          stage,
+          '🔍',
+          () =>
+            RetrievalService.retrieve(
+              input.query,
+              requested.length
+                ? `${requested.map(({ title }) => title).join(' ')} ${canonical.normalizedQuery}`
+                : canonical.normalizedQuery,
+              requested,
             ),
-          ),
-        ({ references, history, estimatedTokens }) => ({
-          references: references.length,
-          historyMessages: history.length,
-          estimatedTokens,
-        }),
-      );
-      const generation = await traced(
-        'GENERATION',
-        '💡',
-        () => LLMGenerationEngine.generate(prompt, { temperature: 0 }),
-        ({ provider, model }) => ({ llmProvider: provider, model }),
-      );
+          ({ matched, candidates, chunks, topSimilarity, relevant }) => ({
+            matchedMovies: matched.map(({ title, year }) => `${title} (${year ?? '?'})`),
+            candidates,
+            retrievedChunks: chunks.length,
+            topSimilarity,
+            relevant,
+          }),
+        );
+      const answerWith = async (evidence: RetrievalResult) => {
+        const assembled = await traced(
+          'PROMPT',
+          '🤖',
+          () => ChatPipeline.buildPrompt(input.query, evidence, history),
+          ({ references, history: kept, estimatedTokens }) => ({
+            references: references.length,
+            historyMessages: kept.length,
+            estimatedTokens,
+          }),
+        );
+        const reply = await traced(
+          'GENERATION',
+          '💡',
+          () => LLMGenerationEngine.generate(assembled, { temperature: 0 }),
+          ({ provider, model }) => ({ llmProvider: provider, model }),
+        );
+
+        return { prompt: assembled, generation: reply };
+      };
+
+      let retrieval = await retrieve('RETRIEVAL');
+      let { prompt, generation } = await answerWith(retrieval);
+      // The model decides follow-ups: if the evidence is about the wrong movie it asks
+      // for the right one (<retrieve movie="…"/>); fetch it and ask once more.
+      const request = parseRetrieveRequest(generation.response);
+      const requested = request
+        ? await MovieMatchRepository.byTitle(request.movie, request.year)
+        : null;
+      if (
+        requested &&
+        !retrieval.matched.some(({ movieId }) => movieId === requested.movieId)
+      ) {
+        retrieval = await retrieve('RETRIEVAL_REQUESTED', [requested]);
+        ({ prompt, generation } = await answerWith(retrieval));
+      }
       // A <db> block is the model's catalog lookup; grounding checks only the model's own text.
       const extracted = extractDbOperation(generation.response);
       const grounding = await traced(
@@ -235,6 +270,12 @@ export class ChatPipeline {
         ],
         metadata: {
           matchedMovies: retrieval.matched.map(({ title, year }) => ({ title, year })),
+          ...(request
+            ? {
+                retrieveRequest: request,
+                retrieveRequestResolved: requested?.title ?? null,
+              }
+            : {}),
           relevant: retrieval.relevant,
           topSimilarity: retrieval.topSimilarity,
           retrievedChunks: retrieval.chunks.length,

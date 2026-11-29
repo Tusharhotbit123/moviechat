@@ -6,7 +6,9 @@ import { prisma } from '@/config';
  *  - exact: the title's words appear contiguously in the question (a leading
  *    "the"/"a"/"an" may be left out; roman numerals match digits);
  *  - typo: only when nothing matched exactly, a title whose words all match
- *    except one word of ≥ 5 letters within 2 edits ("Inecption", "Casalbanca");
+ *    except one word of ≥ 5 letters (1 edit, or 2 for ≥ 8 letters:
+ *    "Inecption", "Casalbanca"); never a word of a person's name ("Nolan" is
+ *    not a typo of "Mulan");
  *  - short common-word titles ("Up", "It", "Her", "1917") only count when
  *    capitalised mid-sentence or after "movie"/"film";
  *  - remakes: a year in the question picks the matching version, otherwise
@@ -71,12 +73,20 @@ const sameWords = (
   window: readonly string[],
   title: readonly string[],
   allowTypo: boolean,
+  people: ReadonlySet<string>,
 ): boolean => {
   let typos = 0;
   for (let i = 0; i < title.length; i++) {
     if (window[i] === title[i]) continue;
     const [w, t] = [window[i]!, title[i]!];
-    if (!allowTypo || w.length < 5 || t.length < 5 || editDistance(w, t) > 2)
+    const maxEdits = Math.min(w.length, t.length) >= 8 ? 2 : 1;
+    if (
+      !allowTypo ||
+      people.has(w) ||
+      w.length < 5 ||
+      t.length < 5 ||
+      editDistance(w, t) > maxEdits
+    )
       return false;
     typos++;
   }
@@ -112,6 +122,7 @@ const cued = (
 export const matchMovies = (
   question: string,
   catalog: readonly CatalogTitle[],
+  people: ReadonlySet<string> = new Set(),
 ): MovieMatch[] => {
   const words = tokens(question);
   const years = new Set((question.match(/\b(?:19|20)\d{2}\b/gu) ?? []).map(Number));
@@ -134,7 +145,8 @@ export const matchMovies = (
       for (let at = 0; at + form.length <= words.length; at++) {
         const span = Array.from({ length: form.length }, (_, k) => at + k);
         if (span.some((index) => taken.has(index))) continue;
-        if (!sameWords(words.slice(at, at + form.length), form, allowTypo)) continue;
+        if (!sameWords(words.slice(at, at + form.length), form, allowTypo, people))
+          continue;
         if (risky(form) && !cued(question, words, at, name)) continue;
         // Same-title remakes share a span; keep each version.
         found.push({ movie, at, typo: allowTypo });
@@ -178,21 +190,49 @@ export const matchMovies = (
     }));
 };
 
-let cache: { titles: CatalogTitle[]; loadedAt: number } | null = null;
+/** Title words without a leading article: "The Dark Knight" → "dark knight". */
+const bareTitle = (title: string): string =>
+  tokens(title)
+    .filter((token, index) => index > 0 || !ARTICLES.has(token))
+    .join(' ');
+
+/** One catalog movie by exact title (leading article optional); the year picks among remakes. */
+export const movieByTitle = (
+  title: string,
+  year: number | null,
+  catalog: readonly CatalogTitle[],
+): MovieMatch | null => {
+  const wanted = bareTitle(title);
+  const same = catalog.filter(({ names }) =>
+    names.some((name) => bareTitle(name) === wanted),
+  );
+  const movie =
+    same.find((candidate) => year !== null && candidate.year === year) ?? same[0];
+
+  return movie
+    ? { movieId: movie.movieId, title: movie.title, year: movie.year, typo: false }
+    : null;
+};
+
+type Cache = { titles: CatalogTitle[]; people: Set<string>; loadedAt: number };
+let cache: Cache | null = null;
 
 export class MovieMatchRepository {
-  /** Catalog titles and aliases, cached for a few minutes. */
-  static async catalog(): Promise<readonly CatalogTitle[]> {
-    if (cache && Date.now() - cache.loadedAt < CACHE_MS) return cache.titles;
-    const movies = await prisma.movie.findMany({
-      select: {
-        id: true,
-        title: true,
-        originalTitle: true,
-        releaseYear: true,
-        aliases: { select: { alias: true } },
-      },
-    });
+  /** Catalog titles and aliases, and the words of people's names, cached for a few minutes. */
+  private static async load(): Promise<Cache> {
+    if (cache && Date.now() - cache.loadedAt < CACHE_MS) return cache;
+    const [movies, people] = await Promise.all([
+      prisma.movie.findMany({
+        select: {
+          id: true,
+          title: true,
+          originalTitle: true,
+          releaseYear: true,
+          aliases: { select: { alias: true } },
+        },
+      }),
+      prisma.person.findMany({ select: { name: true } }),
+    ]);
     const titles = movies.map((movie) => ({
       movieId: movie.id,
       title: movie.title,
@@ -207,12 +247,27 @@ export class MovieMatchRepository {
         ),
       ],
     }));
-    cache = { titles, loadedAt: Date.now() };
+    // Words of people's names (5+ letters) are never treated as title typos.
+    const personWords = new Set(
+      people.flatMap(({ name }) => tokens(name)).filter((word) => word.length >= 5),
+    );
+    cache = { titles, people: personWords, loadedAt: Date.now() };
 
-    return titles;
+    return cache;
+  }
+
+  static async catalog(): Promise<readonly CatalogTitle[]> {
+    return (await MovieMatchRepository.load()).titles;
   }
 
   static async match(question: string): Promise<MovieMatch[]> {
-    return matchMovies(question, await MovieMatchRepository.catalog());
+    const { titles, people } = await MovieMatchRepository.load();
+
+    return matchMovies(question, titles, people);
+  }
+
+  /** The movie the answer model asked for by title (and year). */
+  static async byTitle(title: string, year: number | null): Promise<MovieMatch | null> {
+    return movieByTitle(title, year, await MovieMatchRepository.catalog());
   }
 }

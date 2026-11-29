@@ -166,14 +166,23 @@ export class RetrievalService {
    * @param question the user's message as typed (entity match uses its capitals)
    * @param searchText the normalized message, used for embedding and BM25
    */
+  /**
+   * @param requested movies the answer model asked for (a follow-up's "it"); matched ahead of the question's own
+   */
   static async retrieve(
     question: string,
     searchText = question,
+    requested: readonly MovieMatch[] = [],
   ): Promise<RetrievalResult> {
-    const [matched, [embedding]] = await Promise.all([
+    const [found, [embedding]] = await Promise.all([
       MovieMatchRepository.match(question),
       LocalEmbeddingService.embed([searchText]),
     ]);
+    const matched = [
+      ...new Map(
+        [...requested, ...found].map((movie) => [movie.movieId, movie]),
+      ).values(),
+    ].slice(0, 3);
     if (!embedding)
       return {
         chunks: [],

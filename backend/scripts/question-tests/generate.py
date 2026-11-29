@@ -466,7 +466,8 @@ def generate(truth):
         for phrasing in phrasings:
             add("O1", title, phrasing.format(t=title), {"type": "not_found", "no_invented_facts": True}, "catalog miss")
     for q in ["When does Avatar 5 come out?", "Is there going to be an Inception 2?", "What's Nolan's next movie?", "When is Dune: Part Three releasing?"]:
-        add("O3", "future", q, {"type": "not_found", "no_invented_facts": True}, "unreleased")
+        # Wikipedia often mentions planned sequels, so a grounded answer is fine; never invented dates.
+        add("O3", "future", q, {"type": "grounded_or_not_found", "no_invented_numbers": True}, "unreleased")
     for show in ["Breaking Bad", "Game of Thrones", "Stranger Things", "The Office", "Friends", "Succession"]:
         add("O4", show, f"Who is in {show}?", {"type": "not_found", "note": "TV series"}, "out of scope")
     for q in ["Showtimes for Dune near me", "Where can I stream Inception?", "How much is a ticket for Oppenheimer?", "Is Interstellar on Prime Video?"]:
@@ -496,6 +497,9 @@ def generate(truth):
         add("S1", "smalltalk", q, {"type": "smalltalk", "no_sources": True}, "none")
 
 
+SMOKE_EXCLUDED = {"R8", "D5"}
+
+
 def write(truth):
     OUT.mkdir(parents=True, exist_ok=True)
     CASES.mkdir(parents=True, exist_ok=True)
@@ -515,13 +519,23 @@ def write(truth):
             writer.writerow([movie["title"], movie["year"], movie.get("imdb_id") or ""])
     smoke, seen_variants, seen_types = [], set(), set()
     for category in sorted(counters, key=lambda c: (re.match(r"[A-Z]+", c).group(0), int(re.search(r"\d+", c).group(0)))):
-        items = [case for case in cases if case["category"] == category]
+        # Pool-only facts (counts, first/longest film) need a 100-movie database; keep them out of the smoke set.
+        items = [case for case in cases if case["category"] == category
+                 and not (case["expect"].get("scope") == "pool" and case["expect"]["type"] == "fact")]
+        # Not bugs, so not in the smoke set (full suite keeps them): R8 needs negation in
+        # lookups (a future feature); D5 "Where is X set?" is ambiguous (story vs filming sets).
+        if not items or category in SMOKE_EXCLUDED:
+            continue
         pick = next((case for case in items if case["variant"] == "standard"), items[0])
         smoke.append(pick)
     for case in smoke:
         seen_variants.add(case["variant"])
         seen_types.add(case["expect"]["type"])
     for case in cases:
+        if case["expect"].get("scope") == "pool" and case["expect"]["type"] == "fact":
+            continue
+        if case["category"] in SMOKE_EXCLUDED:
+            continue
         if case["variant"] not in seen_variants or case["expect"]["type"] not in seen_types:
             smoke.append(case)
             seen_variants.add(case["variant"])

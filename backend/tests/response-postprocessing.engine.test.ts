@@ -57,5 +57,15 @@ describe('CitationNormalizer', () => {
     expect(CitationNormalizer.apply('Adam McKay directed it [1].\n</db>')).toBe(
       'Adam McKay directed it [1].',
     );
+    expect(
+      CitationNormalizer.apply('Dune (1984) was directed by David Lynch [1].\n</answer>'),
+    ).toBe('Dune (1984) was directed by David Lynch [1].');
+    expect(CitationNormalizer.apply('<answer>Hi there!</answer>')).toBe('Hi there!');
+    expect(
+      CitationNormalizer.apply('Adam McKay directed it [1].\n</invoke>\n</message>'),
+    ).toBe('Adam McKay directed it [1].');
+    expect(CitationNormalizer.apply('A rating of 4 < 5 [1].')).toBe(
+      'A rating of 4 < 5 [1].',
+    );
   });
 });
