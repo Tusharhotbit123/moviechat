@@ -1,6 +1,6 @@
 import type { Request, Response } from 'express';
 import { PipelineTrace } from '@/logger';
-import { ConversationService } from '@/services/chat/conversation';
+import { ConversationService } from '@/services/user';
 import { success } from '@/utils';
 
 export class ConversationController {

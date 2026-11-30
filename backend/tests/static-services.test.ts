@@ -1,10 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { AuthService, TokenService } from '@/services/auth';
-import { ConversationService } from '@/services/chat/conversation';
+import { ConversationService } from '@/services/user';
 import { EtlService, LocalEmbeddingService } from '@/services/knowledge/embeddings';
-import * as retrievalModule from '@/services/chat/retrieval';
-
-const { ChatRetrievalService } = retrievalModule;
 
 const expectStatic = (target: object, method: string) => {
   expect(Object.getOwnPropertyDescriptor(target, method)?.value).toBeTypeOf('function');
@@ -19,13 +16,8 @@ describe('static service APIs', () => {
     expectStatic(TokenService, 'issue');
   });
 
-  it('exposes chat and retrieval operations statically', () => {
+  it('exposes chat operations statically', () => {
     expectStatic(ConversationService, 'respond');
-    expectStatic(ChatRetrievalService, 'retrieve');
-  });
-
-  it('exposes only the retrieval facade from the retrieval module', () => {
-    expect(Object.keys(retrievalModule)).toEqual(['ChatRetrievalService']);
   });
 
   it('exposes ETL operations statically', () => {

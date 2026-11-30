@@ -74,25 +74,31 @@ describe('LLM environment configuration', () => {
 
   it('requires the OpenRouter key and exact Llama 3.1 8B model only when selected', () => {
     expect(() =>
-      parseEnvironment(configuration({
-        ANSWER_PROVIDER: 'openrouter',
-        ANSWER_MODEL: OPENROUTER_LLAMA_MODEL,
-        OPENROUTER_API_KEY: '',
-      })),
+      parseEnvironment(
+        configuration({
+          ANSWER_PROVIDER: 'openrouter',
+          ANSWER_MODEL: OPENROUTER_LLAMA_MODEL,
+          OPENROUTER_API_KEY: '',
+        }),
+      ),
     ).toThrow('OPENROUTER_API_KEY is required when answer provider is openrouter');
     expect(() =>
-      parseEnvironment(configuration({
-        ANSWER_PROVIDER: 'openrouter',
-        ANSWER_MODEL: 'meta-llama/a-different-model',
-        OPENROUTER_API_KEY: 'configured',
-      })),
+      parseEnvironment(
+        configuration({
+          ANSWER_PROVIDER: 'openrouter',
+          ANSWER_MODEL: 'meta-llama/a-different-model',
+          OPENROUTER_API_KEY: 'configured',
+        }),
+      ),
     ).toThrow(`OpenRouter answer model must be ${OPENROUTER_LLAMA_MODEL}`);
     expect(
-      parseEnvironment(configuration({
-        ANSWER_PROVIDER: 'openrouter',
-        ANSWER_MODEL: OPENROUTER_LLAMA_MODEL,
-        OPENROUTER_API_KEY: 'configured',
-      })),
+      parseEnvironment(
+        configuration({
+          ANSWER_PROVIDER: 'openrouter',
+          ANSWER_MODEL: OPENROUTER_LLAMA_MODEL,
+          OPENROUTER_API_KEY: 'configured',
+        }),
+      ),
     ).toMatchObject({
       ANSWER_PROVIDER: 'openrouter',
       ANSWER_MODEL: OPENROUTER_LLAMA_MODEL,
@@ -106,40 +112,11 @@ describe('LLM environment configuration', () => {
       parseEnvironment(
         configuration({
           MODEL_ROOT: './offline-models',
-          INTENT_MODEL_PATH: 'intent-v2',
-          EMOTION_MODEL_PATH: 'emotion-v2',
         }),
       ),
     ).toMatchObject({
       MODEL_ROOT: './offline-models',
-      INTENT_MODEL_PATH: 'intent-v2',
-      EMOTION_MODEL_PATH: 'emotion-v2',
     });
-  });
-
-  it('parses ordered configurable intent confidence thresholds', () => {
-    expect(
-      parseEnvironment(
-        configuration({
-          INTENT_HIGH_CONFIDENCE: '0.8',
-          INTENT_MEDIUM_CONFIDENCE: '0.5',
-          INTENT_LOW_CONFIDENCE: '0.2',
-        }),
-      ),
-    ).toMatchObject({
-      INTENT_HIGH_CONFIDENCE: 0.8,
-      INTENT_MEDIUM_CONFIDENCE: 0.5,
-      INTENT_LOW_CONFIDENCE: 0.2,
-    });
-    expect(() =>
-      parseEnvironment(
-        configuration({
-          INTENT_HIGH_CONFIDENCE: '0.4',
-          INTENT_MEDIUM_CONFIDENCE: '0.5',
-          INTENT_LOW_CONFIDENCE: '0.2',
-        }),
-      ),
-    ).toThrow('Intent confidence thresholds must satisfy LOW < MEDIUM < HIGH');
   });
 
   it('configures structured file logging by default', () => {

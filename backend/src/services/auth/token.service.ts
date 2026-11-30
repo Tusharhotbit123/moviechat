@@ -16,12 +16,14 @@ export class TokenService {
       access.roles.some((role) => role === 'ADMIN' || role === 'SUPER_ADMIN')
         ? env.DEVELOPMENT_ADMIN_ACCESS_TOKEN_TTL
         : env.ACCESS_TOKEN_TTL;
+
     const accessToken = await new SignJWT({ ...access })
       .setProtectedHeader({ alg: 'HS256' })
       .setSubject(access.sub)
       .setIssuedAt()
       .setExpirationTime(accessTokenTtl)
       .sign(accessKey);
+
     const refreshToken = await new SignJWT({
       sid: refresh.sid,
       family: refresh.family,

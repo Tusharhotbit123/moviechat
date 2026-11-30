@@ -1,12 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
+import { env } from '@/config';
 import type { LLMGateway, LLMProvider } from '@/interfaces/llm';
 import type { PromptAssemblyResult } from '@/interfaces/prompt';
 import { LLMGenerationEngine } from '@/services/chat/generation';
 
 const prompt: PromptAssemblyResult = {
-  template: 'RAG_QUESTION',
   systemPrompt: 'Use only verified context.',
   userPrompt: 'What is Arrival about?',
+  history: [],
+  references: [],
+  evidenceIds: [],
   estimatedTokens: 12,
 };
 
@@ -43,7 +46,7 @@ describe('LLM Generation Engine', () => {
         { role: 'user', content: prompt.userPrompt },
       ],
       temperature: 0.2,
-      maxTokens: 1_500,
+      maxTokens: env.ANSWER_MAX_TOKENS,
     });
     expect(result).toMatchObject({
       response: 'A generated answer.',
@@ -90,29 +93,5 @@ describe('LLM Generation Engine', () => {
         timeoutMs: 5,
       }),
     ).rejects.toMatchObject({ name: 'GenerationTimeoutError' });
-  });
-
-  it('supports streaming and returns final generation metadata', async () => {
-    const stream = LLMGenerationEngine.stream(prompt, {
-      providers: [gateway('groq', 'stream-model').provider],
-    });
-    const chunks: string[] = [];
-    let final;
-
-    while (true) {
-      const next = await stream.next();
-      if (next.done) {
-        final = next.value;
-        break;
-      }
-      chunks.push(next.value);
-    }
-
-    expect(chunks).toEqual(['A generated ', 'answer.']);
-    expect(final).toMatchObject({
-      response: 'A generated answer.',
-      model: 'stream-model',
-      provider: 'groq',
-    });
   });
 });

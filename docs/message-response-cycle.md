@@ -1,0 +1,207 @@
+# Message–Response Cycle
+
+How one chat message becomes a reply, **as the code stands**. Update this file with every change to the chat pipeline.
+
+**Last updated:** 2026-11-30 (commit `66fb3183`) · **Branch:** `refactor/simplify-chat-pipeline`
+
+Contents: **services in order** → current flow → stages → SSE → outcomes → what exists for retrieval → removed → final architecture (target).
+
+> **Update (2026-11-30, bug report 07):** answer model switched to **Cloudflare Workers AI `@cf/openai/gpt-oss-120b`** (`ANSWER_PROVIDER=cloudflare`; Sarvam out of credits; Sarvam still supported). F1 fixes: stub chunks (`[ edit | edit source ]` only, 104) and table-of-contents chunks (31) deleted and no longer produced by the chunker; rerank fuses BM25 with semantic rank and ignores the matched movies' title words; each matched movie's infobox + first lead chunk are pinned ahead of the ranked chunks; the model can ask for a whole section with `<retrieve movie="…" section="Plot"/>`; prompt rule 4 answers from partial evidence (summaries, comparisons); rule 5 keeps earlier instructions ("no spoilers") on later turns. Scores below are from Sarvam and are not comparable with gpt-oss runs.
+
+> **Status (2026-11-30): smoke 88/92 (95.7%)**, run `2026-11-29T19-14-03-434Z`, with Sarvam reasoning `low` and `ANSWER_MAX_TOKENS=8000` (82/92 with reasoning off; Step 3 76/94; old pipeline 67/94; empty-retrieval baseline 14/99). 0 empty replies, 0 leaked tags. Latency per turn: p50 6.1 s, p95 28 s, max 42 s (reasoning off: p50 0.5 s, p95 1.8 s). 197/197 unit tests, typecheck and lint clean. Known design gap, to be handled separately: retrieval doesn't use the chat history. Remaining failures: `docs/bugs/05-model-instruction-following-89pct.md`. Since then (uncommitted → this commit): conversation service moved to `services/user/` and cleaned up (report 06 C1–C5, C8); chat pipeline cleaned up (P1–P8): one linear `run()`, `TurnOutcome` = `{ status, answer, sources, metadata }`, failure stage `PIPELINE`. Smoke at `bc106944` was 82/92 (6 turns lost to the shared 30 s HTTP timeout on slow Sarvam reasoning turns); with the Sarvam gateway's own 120 s timeout: **88/92 (95.7%)**, run `2026-11-30T09-55-01-110Z`, all turns answered by Sarvam, latency p50 11.9 s / p95 47.5 s.
+>
+> Previous status: runs, but answers nothing factual. Retrieval was deleted to be rewritten. `src/services/chat/retrieval/retrieval.service.ts` is an **empty file** and the pipeline has no retrieval stage, so the prompt carries no evidence: factual questions get "I couldn't find that in the knowledge base."; small talk still works. `src/` and `scripts/` type-check and lint cleanly. 9 test files fail, all of them already failing before this refactor.
+
+## Services in order
+
+How a question becomes an answer, step by step:
+
+```
+You ask a question
+   ↓
+1. Clean up the question            (QueryPreprocessingService)
+   ↓
+2. Spot movie names in it           (MovieMatchRepository)
+   ↓
+3. Find matching Wikipedia text     (RetrievalService)
+   ↓
+4. Add movie facts from the DB      (MovieFactsRepository)
+   ↓
+5. Build the prompt                 (PromptAssemblyEngine)
+   ↓
+6. Sarvam writes the answer         (LLMGenerationEngine)
+   │   ↳ needs another movie? → back to step 3 for that movie, then ask again
+   ↓
+7. Check the answer has sources     (GroundingService)
+   ↓
+8. Run any list lookup in the DB    (CatalogQueryRepository)
+   ↓
+9. Tidy up and number the sources   (Post-processing)
+   ↓
+Answer saved and sent to you        (ConversationService, services/user/)
+```
+
+## Flow (current)
+
+```
+Client
+  │  POST /api/v1/chat/:conversationId/stream   (SSE)
+  ▼
+ConversationController.stream
+  ▼
+ConversationService.respond
+  │  1. Lock the conversation turn (Redis)
+  │  2. Load the last 100 messages; history = 12 most recent, oldest first
+  ▼
+ChatPipeline.run ───────────────────────────────────────────────┐
+  │  3. Preprocess        normalize the current message          │
+  │  4. Retrieve          entity match + semantic → BM25 rerank  │
+  │  5. Build prompt      DB facts + related + chunks + history  │
+  │  6. Generate          one Sarvam call, plain text with [refs]│
+  │  7. Normalize + ground  split off <db> lookup; fix citation  │
+  │                       labels; 3 fixed rules on model text    │
+  │  8. DB lookup         run the whitelisted op, render rows    │
+  │  9. Post-process      clean, safety filter, renumber refs    │
+  └──────────────────────────────────────────────────────────────┘
+  ▼
+ConversationService.respond
+  │ 10. Save the user + assistant messages with metadata
+  ▼
+SSE events → client:  status → sources → token → done
+```
+
+## Stages
+
+| # | Stage | Code | What it does |
+|---|---|---|---|
+| 1 | Turn lock | `services/user/conversation-turn-lock.ts` `ConversationTurnLock.acquire` | One turn per conversation at a time (Redis lock, 120 s TTL with heartbeat). |
+| 2 | History | `services/user/conversation.service.ts` `respond` | The 12 most recent messages, oldest first. This is the **only** conversation memory: the model resolves "it", "that director", "the other one" from it. No entity memory is stored. |
+| 3 | Preprocess | `preprocessing/` `QueryPreprocessingService` | Normalizes the **current message only** and builds search tokens. History goes to the prompt as raw text. Still runs and is traced, but nothing consumes the result until the new retrieval service exists. |
+| — | Retrieval | `retrieval/retrieval.service.ts`, `repositories/catalog/movie-match.repository.ts` | Entity match + semantic candidates → BM25 rerank → top 8 (details in **Final architecture** 4a–4c). |
+| 4 | Prompt | `chat-pipeline.service.ts` `buildPrompt`, `prompt-assembly/` | System prompt, history (≤ 1,500 tokens), then `<sources>none</sources>` and the question. The assembler still supports `<facts>` (full credits per movie), `<related_movies>` and `<sources>` (≤ 3,000 tokens) for when retrieval returns. |
+| 5 | Generate | `generation/llm-generation.service.ts`, `prompt-assembly/system-prompt.ts` | `sarvam:sarvam-105b` (temperature 0), falling back to `groq:openai/gpt-oss-120b`. Up to 1,500 output tokens. **One call, no retry.** Plain-text reply that ends fact sentences with `[1]`, `[F1]` markers. The system prompt tells the model to resolve references from history, to answer partially when it can, and to handle small talk without citations. |
+| 6 | Ground | `generation/grounding.service.ts` | **Placeholder** until the real algorithm is chosen, one rule: evidence given, but the reply states a number or quoted title and cites none of the supplied labels → `NOT_FOUND`. Everything else passes, including small talk. Unknown markers are dropped by `CitationMapper`. The rule, when applied, is saved as `groundingRule`. |
+| 7 | Post-process | `postprocessing/` | Clean whitespace and duplicate paragraphs, strip unsafe markup, close an open code fence. `CitationMapper` renumbers refs to `[1]`, `[2]`…, collapses repeats and returns only the cited sources. |
+| 8 | Save | `conversation.repository.ts` `commitTurn` | Stores the question and the answer with the model, the cited sources and metadata (outcome, latency, token counts, `grounded`, `groundingRule`). |
+
+Trace stages: PREPROCESS → RETRIEVAL → PROMPT → GENERATION → (RETRIEVAL_REQUESTED → PROMPT → GENERATION, only when the model asks for a movie) → GROUNDING → DB_OPERATION (only when the model declares a lookup) → RESPONSE; a failure anywhere is traced as PIPELINE.
+
+## SSE events
+
+| Event | Data |
+|---|---|
+| `status` | `{ stage: 'thinking' }`, sent once before the turn runs |
+| `sources` | The cited sources (title, section, URL); empty while retrieval is gone |
+| `token` | The **whole answer in one event** (not streamed token by token) |
+| `done` | `{ messageId, latencyMs }` |
+| `error` | `{ message }` if the turn throws |
+
+## Turn outcomes
+
+| Outcome | When |
+|---|---|
+| `SUCCESS` | The answer passed grounding. |
+| `INSUFFICIENT_EVIDENCE` | The answer is `NOT_FOUND`. |
+| `GENERATION_FAILURE` | Any stage threw (trace stage `PIPELINE`); the reply is "The answer service is temporarily unavailable. Please try again." |
+
+## What still exists for the new retrieval to use
+
+| Piece | Where | Used by today |
+|---|---|---|
+| Chunks + embeddings (MiniLM, pgvector) + keyword index (`search_vector`) | `knowledge_chunks`, written by ingestion | Ingestion only |
+| `VectorRepository.semanticSearch` / `keywordSearch` / `exactEntitySearch` | `repositories/rag/vector.repository.ts` | **Nothing** (left in place for you to reuse or delete) |
+| `VectorRepository.hybridSearch` | same | The separate `/api/v1/search` endpoint |
+| `CatalogRepository` (filters: runtime, year, genre, language, director, actor) | `repositories/catalog/catalog.repository.ts` | **Nothing** (only its interface) |
+| `MovieFactsRepository.facts` / `related` (full credits) | `repositories/catalog/movie-facts.repository.ts` | **Nothing** since retrieval was removed |
+| Retrieval types (`CompactRetrievedChunk`, `RetrievalEngineResult`, `QueryUnderstanding`) | `interfaces/retrieval`, `interfaces/query-understanding` | Prompt assembler (chunk type) |
+| Old retrieval code, for reference | `docs/bugs/archive/retrieval/` | — |
+
+## Removed in this refactor
+
+| Removed | Was | Archived copy |
+|---|---|---|
+| Entity linker (`query-understanding/`) | Exact title/name match to scope retrieval; filter parsing | git history + `docs/bugs/archive/` |
+| Conversation resolver | Rule-based pronoun resolution; "Which movie are you referring to?" blocks | `docs/bugs/archive/` |
+| Grounding verifier | Per-block JSON checks, retry with corrections | `docs/bugs/archive/` |
+| Chat retrieval service + retrieval-eval script (`pnpm eval:retrieval`) | Hybrid chunk search (pgvector + BM25 + exact-entity), top 8, relevance floor 0.32 | `docs/bugs/archive/retrieval/` |
+| Debug endpoints `/analyze`, `/retrieve` | Linker and retrieval inspection | — |
+
+## Final architecture (target)
+
+**Principle: the LLM decides, everything else assists and verifies.** Sarvam is the only decision layer: what was asked, what "it" refers to, whether a catalog lookup is needed and which one, and how to answer. Retrieval, the database, grounding and post-processing are deterministic helpers that never trust the model blindly: lookups go through a whitelist, list rows come only from the database, and grounding checks the model's own text. The model chooses; it can't make up the data.
+
+Decided 2026-11-27. **Not built yet**: the sections above describe the code as it runs today.
+
+```
+Client ── POST /api/v1/chat/:conversationId/stream (SSE)
+  ▼
+1. Turn lock + history     last 12 messages, oldest first, raw text ─────────────┐
+  ▼                                                                              │
+2. Preprocess              current message only: normalize, search tokens        │
+  ▼                                                                              │
+3. Intent                  local zero-shot model                                 │
+  │                        small talk ─────────────────────────┐                 │
+  │ movie question                                             │                 │
+  ▼                                                            │                 │
+4. Retrieval (article text)                                    │                 │
+  │  4a. candidates  semantic search (pgvector, MiniLM)        │                 │
+  │                + entity match = DB search over chunks      │                 │
+  │                  enriched with movie metadata at indexing  │                 │
+  │  4b. rerank      BM25 + semantic rank fusion               │                 │
+  │                                                            │                 │
+  │  Database (structured): catalog, metadata, related movies  │                 │
+  │    facts + full credits for matched movies, related        │                 │
+  │    movies, filters / rankings / counts as SQL              │                 │
+  ▼                                                            ▼                 ▼
+5. Prompt                  facts + chunks (none for small talk) + history (raw, trimmed)
+  ▼
+6. Generate                one Sarvam call, plain text with [refs],
+  │                        resolves "it"/"that director" from history
+  ▼
+7. Ground                  algorithm to be decided
+  ▼
+8. Post-process            run the LLM's DB operation (if any) and render its rows;
+                           clean, safety filter, renumber citations
+  ▼
+9. Save + SSE              status → sources → token → done
+```
+
+| # | Stage | Uses | Status |
+|---|---|---|---|
+| 1 | Turn lock + history | Redis lock; last 12 messages | ✅ built |
+| 2 | Preprocess | `QueryPreprocessingService`, **current message only**; history is never preprocessed | ✅ built (output unused until retrieval exists) |
+| 3 | Intent | `Xenova/nli-deberta-v3-xsmall` (`backend/models/intent`, local ONNX, zero-shot): small talk vs movie question | ⏳ to wire (model downloaded; classifier service was deleted) |
+| 0 | Enrichment (indexing) | Every chunk linked to its movie (`movieId`, title, year, section, header: 34,916/34,916); header indexed in `search_vector` with weight A (migration `0017`); trigram indexes on titles, aliases, people (`0015`) | ✅ built (Step 1). Missing: original titles (`original_title` empty), aliases (`movie_aliases` empty) |
+| 4a | Candidates | **Entity match** (`repositories/catalog/movie-match.repository.ts`): catalog titles + aliases matched on word boundaries (leading article optional, roman numerals = digits); if nothing matches, one ≥ 5-letter word may be ≤ 2 edits off; short/numeric titles ("It", "Up", "1917") need a capital mid-sentence or a "movie/film" cue; a year in the question picks the remake; max 3. **Candidates**: global semantic top 24 + per matched movie semantic top 32 + its first 4 chunks (infobox, lead) | ✅ built (Step 2) |
+| 4b | Rerank | In-memory **BM25** over the candidates on `contextHeader + content` (stop words, reference words like "it"/"other" and plurals normalized); the matched movies' own title words are left out of the BM25 query (every chunk of the movie has them); BM25 rank fused with semantic rank (reciprocal rank fusion, k 60; no keyword hit = no BM25 credit); matched movies' chunks ranked ahead (boost, not filter); top 8, each matched movie capped at ⌈8/n⌉ | ✅ built (Step 2) |
+| 4b+ | Pinned | Ahead of the ranked chunks: each matched movie's infobox + first lead chunk (1 each when 3 movies matched), and the whole section the model asked for with `<retrieve … section="Plot"/>` (up to 12 chunks) | ✅ built (report 07) |
+| 4c | Database | Postgres, no model: catalog facts + full credits for matched movies first, then the chunks' movies (max 3, `MovieFactsRepository.facts`) and related movies for the first (`.related`) go into the prompt. | ✅ built (Step 2) |
+| 5 | Prompt | `PromptAssemblyEngine`: facts (full credits), chunks, history; small talk gets history only | ✅ built (evidence inputs empty until retrieval exists) |
+| 6 | Generate | `sarvam-105b`, temperature 0, reasoning `low` (`SARVAM_REASONING_EFFORT`), reply budget `ANSWER_MAX_TOKENS=8000` (reasoning tokens count against it; at 1,500 Sarvam could spend the whole budget thinking and return nothing). One call, plus one more only when the model asks for a movie or a section with `<retrieve>` | ✅ built (but the Groq fallback is still wired; see below) |
+| 7 | Ground | Your algorithm. Before it, `CitationNormalizer` maps the model's citation variants (`[S1]`, `[Source 2]`, `[1, 2]`) onto prompt labels and strips echoed prompt tags; without it most correct answers were discarded as uncited | ⏳ placeholder (`grounding.service.ts`, 3 rules) · normalizer ✅ |
+| 8 | Post-process | **DB lookup** (`postprocessing/db-operation.ts`, `repositories/catalog/catalog-query.repository.ts`): Sarvam may append `<db>{…}</db>` (prompt rule 10). Whitelist (zod): `op` filter / top / count / filmography / related; `where` year, runtime (number or lt/lte/gt/gte), genre, language, country, director, actor, composer, writer; `sort` year / runtime / box_office / title; `limit` ≤ 20; `exclude` titles; `movie` (related). Valid → run on Postgres (reusing `whereFor`) and render "- Title (Year)[, runtime / box office]" after the model's lead-in (or "Here is what I found in the catalog:" if the lead-in fails grounding). With ≥ 2 matched movies, top/filter/count rank only those (comparisons). Invalid → ignored, the model's grounded text stands. Rows are listed as catalog sources. Then: cleaner, unsafe-markup filter, `CitationMapper`. | ✅ built (Step 3) |
+| 9 | Save + SSE | `commitTurn`; SSE events | ✅ built |
+
+### Models
+
+| Model | Job | In final architecture |
+|---|---|---|
+| `Xenova/nli-deberta-v3-xsmall` (local) | Intent: small talk vs movie question | ✅ keep |
+| `Xenova/all-MiniLM-L6-v2` (local) | Embeddings for semantic search | ✅ keep |
+| `sarvam-105b` | Answers | ✅ keep |
+| `groq:openai/gpt-oss-120b` | Answer fallback (`.env` `ANSWER_FALLBACK_*`, `llm.factory.ts`) | ❌ out: **still live today** |
+| `groq:llama-3.1-8b-instant` | Planner (`.env` `PLANNER_*`) | ❌ out: configured, unused |
+| `Xenova/ms-marco-MiniLM-L-6-v2` | Cross-encoder reranker (`local-reranker.service.ts`) | ❌ out: BM25 reranks instead; unused |
+| `models/emotion` | Emotion classifier | ❌ out: unused |
+
+No query-rewrite model, no planner, no cross-encoder, no fallback LLM, no LLM calls inside retrieval.
+
+### Known limits of this design
+
+- **Data fix (Step 3):** budget/box office parsing now uses the first `$` figure and keeps range units (`parseMoney`); 180 movies re-parsed from stored infoboxes with `scripts/backfill-money.ts` (Parasite was ₩377.3 billion read as dollars; Endgame's budget was 356).
+- **Follow-ups** ("Who composed the music for it?") are searched with the literal question. The model resolves "it" from history, but retrieval has already run, so entity match only fires when the movie is named in the current message.
+- **Lists, filters, rankings, counts** are decided by Sarvam as a DB operation in the same call and executed in post-processing (step 8). An invalid operation is ignored. Smoke failures left here: the catalog has no "Epic" genre (4 cases), and the model sometimes answers instead of declaring a lookup.
+- **Grounding scope:** grounding checks only Sarvam's own text. Rows rendered from a DB operation are correct by construction and are not checked.
+- **DB operations are for lists, rankings and counts only.** Questions that reason over a few movies ("which is longer?", "compare X and Y") are answered from the facts already in the prompt.
+
+Background: `docs/bugs/02-unscoped-retrieval-71pct.md`, `docs/bugs/01-linker-and-resolver-pipeline-70pct.md`.

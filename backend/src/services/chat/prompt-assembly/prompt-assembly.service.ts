@@ -1,110 +1,169 @@
-import type { ContextAssemblyResult, ContextBlockType } from '@/interfaces/context';
 import type {
-  PromptAssemblyDiagnostics,
   PromptAssemblyResult,
-  PromptTemplate,
+  PromptMessage,
+  PromptReference,
 } from '@/interfaces/prompt';
-import type { QueryAnalysisResult } from '@/interfaces/query-understanding';
-import type { CanonicalQuery } from '@/services/chat/preprocessing';
-import { TokenEstimator } from '@/services/chat/context-assembly';
-import { PromptTemplateRegistry } from './prompt-templates.js';
+import type { CompactRetrievedChunk } from '@/interfaces/retrieval';
+import type { MovieFacts } from '@/repositories/catalog';
+import { asRecord, estimateTokens } from '@/utils/text.js';
+import { SYSTEM_PROMPT } from './system-prompt.js';
 
-export class PromptTemplateRouter {
-  static select(
-    _query: CanonicalQuery,
-    analysis: QueryAnalysisResult,
-    _context: ContextAssemblyResult,
-  ): PromptTemplate {
-    const templates: Readonly<Record<QueryAnalysisResult['task'], PromptTemplate>> = {
-      GREETING: 'GREETING',
-      CASUAL_CONVERSATION: 'CASUAL_CONVERSATION',
-      MOVIE_RECOMMENDATION: 'MOVIE_RECOMMENDATION',
-      MOVIE_COMPARISON: 'MOVIE_COMPARISON',
-      DATABASE_STATISTICS: 'DATABASE_STATISTICS',
-      METADATA_QUERY: 'METADATA_QUERY',
-      FOLLOW_UP_CONVERSATION: 'FOLLOW_UP_CONVERSATION',
-      RAG_QUESTION: 'RAG_QUESTION',
-      UNKNOWN_QUERY: 'UNKNOWN_QUERY',
-    };
+/** Evidence budget: room for the 8 retrieved chunks (~140 tokens each) with headroom. */
+const SOURCE_TOKEN_BUDGET = 3_000;
+/** History budget, kept separate so earlier turns never crowd out evidence. */
+const HISTORY_TOKEN_BUDGET = 1_500;
+/** A long earlier answer is cut to this length; it only needs to show what was discussed. */
+const HISTORY_MESSAGE_CHARACTERS = 1_200;
 
-    return templates[analysis.task];
+export type PromptAssemblyInput = Readonly<{
+  question: string;
+  chunks: readonly CompactRetrievedChunk[];
+  /** Catalog facts for the movies the retrieved chunks come from. */
+  facts: readonly MovieFacts[];
+  /** Catalog movies related to those (shared director or genres): recommendation candidates. */
+  related: readonly MovieFacts[];
+  /** Earlier messages, oldest first. */
+  history: readonly PromptMessage[];
+}>;
+
+/** Keeps reference text from closing or opening the prompt's own tags. */
+const safe = (text: string): string =>
+  text.replace(/<\/?\s*(?:facts|related_movies|sources|movie)\b[^>]*>/giu, '').trim();
+
+const money = (value: number): string =>
+  value >= 1e9
+    ? `$${(value / 1e9).toFixed(2).replace(/\.?0+$/u, '')} billion`
+    : `$${(value / 1e6).toFixed(1).replace(/\.0$/u, '')} million`;
+
+/** One catalog movie as a single line of verified fields. */
+export const factLine = (facts: MovieFacts): string =>
+  [
+    `${facts.title}${facts.year ? ` (${facts.year})` : ''}`,
+    facts.releaseDate ? `released ${facts.releaseDate}` : null,
+    facts.directors.length ? `directed by ${facts.directors.join(', ')}` : null,
+    facts.cast.length ? `cast: ${facts.cast.join(', ')}` : null,
+    facts.writers.length ? `written by ${facts.writers.join(', ')}` : null,
+    facts.producers.length ? `produced by ${facts.producers.join(', ')}` : null,
+    facts.composers.length ? `music by ${facts.composers.join(', ')}` : null,
+    facts.cinematographers.length
+      ? `cinematography by ${facts.cinematographers.join(', ')}`
+      : null,
+    facts.editors.length ? `edited by ${facts.editors.join(', ')}` : null,
+    facts.runtimeMinutes ? `runtime ${facts.runtimeMinutes} minutes` : null,
+    facts.genres.length ? `genres: ${facts.genres.join(', ')}` : null,
+    facts.language ? `language: ${facts.language}` : null,
+    facts.country ? `country: ${facts.country}` : null,
+    facts.budget ? `budget ${money(facts.budget)}` : null,
+    facts.boxOffice ? `box office ${money(facts.boxOffice)}` : null,
+  ]
+    .filter(Boolean)
+    .join('; ');
+
+const chunkYear = (chunk: CompactRetrievedChunk): string | undefined => {
+  const year = asRecord(chunk.metadata).movieYear;
+
+  return typeof year === 'number' && year > 0 ? String(year) : undefined;
+};
+
+/** The most recent messages that fit the history budget, oldest first. */
+const recentHistory = (history: readonly PromptMessage[]): PromptMessage[] => {
+  const kept: PromptMessage[] = [];
+  let used = 0;
+  for (const message of [...history].reverse()) {
+    const content =
+      message.content.length > HISTORY_MESSAGE_CHARACTERS
+        ? `${message.content.slice(0, HISTORY_MESSAGE_CHARACTERS)}…`
+        : message.content;
+    const tokens = estimateTokens(content);
+    if (used + tokens > HISTORY_TOKEN_BUDGET) break;
+    kept.unshift({ role: message.role, content });
+    used += tokens;
   }
-}
+  // A chat must not start with an assistant turn.
+  while (kept[0]?.role === 'assistant') kept.shift();
 
-const renderBlocks = (
-  context: ContextAssemblyResult,
-  acceptedTypes: readonly ContextBlockType[],
-): string =>
-  context.blocks
-    .filter(({ type }) => acceptedTypes.includes(type))
-    .map(
-      (block) =>
-        `<context type="${block.type}" source="${block.source}">\n${block.content}\n</context>`,
-    )
-    .join('\n\n');
-
-const renderType = (
-  context: ContextAssemblyResult,
-  type: ContextBlockType,
-): string => renderBlocks(context, [type]);
-
-const renderTemplate = (
-  value: string,
-  placeholders: Readonly<Record<string, string>>,
-): string =>
-  value
-    .replace(/\{\{([a-z]+)\}\}/gu, (_placeholder, name: string) => placeholders[name] ?? '')
-    .replace(/\n{3,}/gu, '\n\n')
-    .trim();
+  return kept;
+};
 
 export class PromptAssemblyEngine {
-  static assemble(
-    query: CanonicalQuery,
-    analysis: QueryAnalysisResult,
-    context: ContextAssemblyResult,
-  ): PromptAssemblyResult {
-    return PromptAssemblyEngine.debug(query, analysis, context).result;
-  }
+  static assemble(input: PromptAssemblyInput): PromptAssemblyResult {
+    const references: PromptReference[] = [];
+    const factBlock = (list: readonly MovieFacts[]) =>
+      list.map((facts) => {
+        const ref = `F${references.filter(({ kind }) => kind === 'fact').length + 1}`;
+        const text = factLine(facts);
+        references.push({
+          ref,
+          kind: 'fact',
+          id: facts.movieId,
+          movieTitle: facts.title,
+          sourceUri: facts.wikipediaUrl,
+          text,
+        });
 
-  static debug(
-    query: CanonicalQuery,
-    analysis: QueryAnalysisResult,
-    context: ContextAssemblyResult,
-  ): PromptAssemblyDiagnostics {
-    const startedAt = performance.now();
-    const selected = PromptTemplateRouter.select(query, analysis, context);
-    const template = PromptTemplateRegistry.get(selected);
-    const filteredContext = renderBlocks(context, template.acceptedContextTypes);
-    const placeholders = {
-      question: query.originalQuery,
-      context: filteredContext,
-      statistics: renderType(context, 'statistics'),
-      metadata: renderType(context, 'metadata'),
-      conversation: renderType(context, 'conversation'),
-    };
-    const systemPrompt = renderTemplate(template.system, placeholders);
-    const userPrompt = renderTemplate(template.user, placeholders);
-    const included = context.blocks.filter(({ type }) =>
-      template.acceptedContextTypes.includes(type),
-    );
-    const result = Object.freeze({
-      template: selected,
-      systemPrompt,
-      userPrompt,
-      estimatedTokens:
-        TokenEstimator.estimateText(systemPrompt) + TokenEstimator.estimateText(userPrompt),
-      evidenceIds: Object.freeze(included.flatMap(({ type, evidenceId }) =>
-        type === 'retrieval' && evidenceId ? [evidenceId] : [])),
-      conversationBlocks: included.filter(({ type }) => type === 'conversation').length,
-    });
+        return `[${ref}] ${safe(text)}`;
+      });
+    const facts = factBlock(input.facts);
+    const related = factBlock(input.related);
+
+    // Chunks keep their retrieval order but are grouped by movie, within budget.
+    type Group = { year: string | undefined; lines: string[] };
+    const groups = new Map<string, Group>();
+    let used = 0;
+    for (const chunk of input.chunks) {
+      const tokens = estimateTokens(chunk.text);
+      if (used + tokens > SOURCE_TOKEN_BUDGET) continue;
+      used += tokens;
+      const ref = String(references.filter(({ kind }) => kind === 'chunk').length + 1);
+      const movieTitle = chunk.movieTitle ?? chunk.source;
+      references.push({
+        ref,
+        kind: 'chunk',
+        id: chunk.id,
+        movieTitle,
+        ...(chunk.section ? { section: chunk.section } : {}),
+        sourceUri: chunk.source,
+        text: chunk.text,
+      });
+      const group: Group = groups.get(movieTitle) ?? {
+        year: chunkYear(chunk),
+        lines: [],
+      };
+      group.lines.push(`[${ref}] (${chunk.section ?? 'Article'}) ${safe(chunk.text)}`);
+      groups.set(movieTitle, group);
+    }
+
+    const sections = [
+      facts.length ? `<facts>\n${facts.join('\n')}\n</facts>` : null,
+      related.length
+        ? `<related_movies>\nCatalog movies that share a director or genres with the movies above.\n${related.join('\n')}\n</related_movies>`
+        : null,
+      groups.size
+        ? `<sources>\n${[...groups]
+            .map(
+              ([title, { year, lines }]) =>
+                `<movie title="${title.replace(/"/gu, "'")}"${year ? ` year="${year}"` : ''}>\n${lines.join('\n\n')}\n</movie>`,
+            )
+            .join('\n')}\n</sources>`
+        : null,
+    ].filter(Boolean);
+    const userPrompt = `${
+      sections.length ? sections.join('\n\n') : '<sources>none</sources>'
+    }\n\nQuestion: ${input.question.trim()}`;
+    const history = recentHistory(input.history);
 
     return Object.freeze({
-      result,
-      contextChunks: included.filter(({ type }) => type === 'retrieval').length,
-      conversationBlocks: result.conversationBlocks,
-      evidenceIds: result.evidenceIds,
-      sectionsIncluded: Object.freeze([...new Set(included.map(({ type }) => type))]),
-      processingTimeMs: performance.now() - startedAt,
+      systemPrompt: SYSTEM_PROMPT,
+      userPrompt,
+      history: Object.freeze(history),
+      references: Object.freeze(references),
+      evidenceIds: Object.freeze(
+        references.flatMap(({ kind, id }) => (kind === 'chunk' ? [id] : [])),
+      ),
+      estimatedTokens:
+        estimateTokens(SYSTEM_PROMPT) +
+        estimateTokens(userPrompt) +
+        history.reduce((sum, { content }) => sum + estimateTokens(content), 0),
     });
   }
 }

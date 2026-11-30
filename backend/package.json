@@ -27,6 +27,7 @@
     "test:coverage": "vitest run --coverage",
     "evaluate": "MOVIECHAT_OFFLINE_EVALUATION=1 node --import tsx src/evaluation/cli.ts",
     "evaluate:ci": "MOVIECHAT_OFFLINE_EVALUATION=1 node --import tsx src/evaluation/cli.ts --thresholds=evaluation.thresholds.json --output=evaluation-output",
+    "rechunk": "tsx scripts/rechunk.ts",
     "smoke": "tsx src/smoke/cli.ts",
     "tmdb:health": "node scripts/tmdb-health.mjs",
     "download-models": "tsx scripts/download-models.ts",
@@ -37,7 +38,7 @@
     "catalog:backfill": "tsx prisma/backfill-catalog.ts",
     "seed:admin": "tsx prisma/seed-admin.ts",
     "worker": "tsx src/workers/bullmq/runner.ts",
-    "prepare": "husky 2>/dev/null || true"
+    "prepare": "cd .. && husky backend/.husky || true"
   },
   "dependencies": {
     "@huggingface/transformers": "^4.2.0",
@@ -56,10 +57,11 @@
     "multer": "^2.2.0",
     "passport": "^0.7.0",
     "passport-jwt": "^4.0.1",
-    "prisma": "^6.11.1",
     "pino": "^9.7.0",
     "pino-http": "^10.5.0",
     "pino-pretty": "^13.1.3",
+    "prisma": "^6.11.1",
+    "sarvamai": "^1.1.22",
     "swagger-ui-express": "^5.0.1",
     "zod": "^3.25.76"
   },

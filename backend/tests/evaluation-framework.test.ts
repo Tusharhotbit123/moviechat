@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Intent } from '@/interfaces';
+import { Intent } from '@/evaluation/evaluation.types.js';
 import {
   BENCHMARK_DATASET_SIZE,
   EvaluationRunner,
@@ -28,7 +28,6 @@ const actual = (overrides: Partial<EvaluationActual> = {}): EvaluationActual => 
   factualClaims: 1,
   memoryEntities: ['Interstellar'],
   resolvedPronouns: [],
-  preferencesPreserved: true,
   cacheHit: false,
   latencyMs: 10,
   plannerMs: 2,
@@ -52,27 +51,46 @@ describe('evaluation benchmark dataset', () => {
 
     expect(BENCHMARK_DATASET_SIZE).toBeGreaterThanOrEqual(500);
     const requiredCategories = [
-      'RECOMMENDATION', 'FOLLOW_UP', 'PLOT', 'ENDING', 'AWARDS',
-      'BUDGET', 'RUNTIME', 'BOX_OFFICE', 'SEQUEL', 'PREQUEL',
-      'FRANCHISE', 'ACTOR', 'DIRECTOR', 'COMPARISON', 'TRIVIA',
-      'TIMELINE', 'AMBIGUOUS', 'PRONOUN_FOLLOW_UP', 'MULTI_TURN',
-      'CONSTRAINT_RECOMMENDATION', 'GREETING', 'SMALL_TALK',
+      'RECOMMENDATION',
+      'FOLLOW_UP',
+      'PLOT',
+      'ENDING',
+      'AWARDS',
+      'BUDGET',
+      'RUNTIME',
+      'BOX_OFFICE',
+      'SEQUEL',
+      'PREQUEL',
+      'FRANCHISE',
+      'ACTOR',
+      'DIRECTOR',
+      'COMPARISON',
+      'TRIVIA',
+      'TIMELINE',
+      'AMBIGUOUS',
+      'PRONOUN_FOLLOW_UP',
+      'MULTI_TURN',
+      'CONSTRAINT_RECOMMENDATION',
+      'GREETING',
+      'SMALL_TALK',
     ] as const;
     expect(requiredCategories.every((category) => categories.has(category))).toBe(true);
     for (const benchmark of dataset)
       for (const turn of benchmark.turns) {
         expect(turn.query.length).toBeGreaterThan(0);
-        expect(turn.expected).toEqual(expect.objectContaining({
-          capability: expect.any(String) as string,
-          intent: expect.any(String) as string,
-          entities: expect.any(Array) as unknown[],
-          relationships: expect.any(Array) as unknown[],
-          retrievalRoute: expect.any(Array) as unknown[],
-          knowledgeDomains: expect.any(Array) as unknown[],
-          movies: expect.any(Array) as unknown[],
-          constraints: expect.any(Object) as object,
-          answerType: expect.any(String) as string,
-        }));
+        expect(turn.expected).toEqual(
+          expect.objectContaining({
+            capability: expect.any(String) as string,
+            intent: expect.any(String) as string,
+            entities: expect.any(Array) as unknown[],
+            relationships: expect.any(Array) as unknown[],
+            retrievalRoute: expect.any(Array) as unknown[],
+            knowledgeDomains: expect.any(Array) as unknown[],
+            movies: expect.any(Array) as unknown[],
+            constraints: expect.any(Object) as object,
+            answerType: expect.any(String) as string,
+          }),
+        );
       }
   });
 });
@@ -95,11 +113,14 @@ describe('automatic quality metrics', () => {
   });
 
   it('detects unsupported claims and missing citations', () => {
-    const scores = scoreEvaluation(budget, actual({
-      citations: [],
-      unsupportedClaims: 1,
-      factualClaims: 2,
-    }));
+    const scores = scoreEvaluation(
+      budget,
+      actual({
+        citations: [],
+        unsupportedClaims: 1,
+        factualClaims: 2,
+      }),
+    );
 
     expect(scores.citationCoverage).toBe(0);
     expect(scores.hallucinationRate).toBe(0.5);
@@ -116,20 +137,23 @@ describe('evaluation runner and quality gate', () => {
 
   it('generates dashboard metrics and stage-specific failure diagnostics', async () => {
     const report = await EvaluationRunner.run([benchmark], {
-      evaluate: async () => actual({
-        intent: Intent.RECOMMENDATION,
-        retrievalRoute: ['VECTOR'],
-        knowledgeDomains: ['PLOT'],
-      }),
+      evaluate: async () =>
+        actual({
+          intent: Intent.RECOMMENDATION,
+          retrievalRoute: ['VECTOR'],
+          knowledgeDomains: ['PLOT'],
+        }),
     });
 
     expect(report.turnCount).toBe(1);
     expect(report.performance.latency).toEqual({ p50: 10, p95: 10, p99: 10 });
-    const intentFailure = report.failures.find(({ pipelineStage }) =>
-      pipelineStage === 'Query Router / Semantic Intent');
+    const intentFailure = report.failures.find(
+      ({ pipelineStage }) => pipelineStage === 'Query Router / Semantic Intent',
+    );
     expect(intentFailure?.suggestedRootCause).toContain('classification');
-    expect(report.failures.some(({ pipelineStage }) =>
-      pipelineStage === 'Knowledge Router')).toBe(true);
+    expect(
+      report.failures.some(({ pipelineStage }) => pipelineStage === 'Knowledge Router'),
+    ).toBe(true);
   });
 
   it('blocks reports below configured thresholds', async () => {

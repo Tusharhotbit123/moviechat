@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { QueryPreprocessingService, type QueryProcessor } from '@/services/chat/preprocessing';
+import {
+  QueryPreprocessingService,
+  type QueryProcessor,
+} from '@/services/chat/preprocessing';
 
 describe('QueryPreprocessingService', () => {
   it('returns only the canonical query without internal stage snapshots', () => {
@@ -9,27 +12,14 @@ describe('QueryPreprocessingService', () => {
     expect(result.originalQuery).toBe(original);
     expect(result.normalizedQuery).toBe('i am hey by the way! 😊 next sentence.');
     expect(result).not.toHaveProperty('processingStages');
-    expect(result.language).toBe('en');
-    expect(result.flags.hasEmojis).toBe(true);
   });
 
-  it('produces clean complete and lightweight semantic token streams', () => {
+  it('produces clean semantic tokens', () => {
     const result = QueryPreprocessingService.process(
       'What is at https://example.com??? Email me@example.com 😊😊',
     );
 
-    expect(result.tokens).toEqual([
-      'what',
-      'is',
-      'at',
-      'https://example.com',
-      'email',
-      'me@example.com',
-      '😊',
-    ]);
     expect(result.semanticTokens).toEqual(['what', 'is', 'at', 'email']);
-    expect(result.tokens).not.toContain('?');
-    expect(result.tokens).not.toContain('');
   });
 
   it('accepts independently injected stateless processors', () => {
@@ -51,8 +41,8 @@ describe('QueryPreprocessingService', () => {
   it('returns compact debug metrics without intermediate states', () => {
     const debug = QueryPreprocessingService.debug('Hello');
 
-    expect(debug.processors).toHaveLength(13);
-    expect(debug.stageCount).toBe(13);
+    expect(debug.processors).toHaveLength(10);
+    expect(debug.stageCount).toBe(10);
     expect(debug.executionTimeMs).toBeGreaterThanOrEqual(0);
     expect(debug).not.toHaveProperty('stages');
     expect(debug.result).not.toHaveProperty('processingStages');

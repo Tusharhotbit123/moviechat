@@ -9,7 +9,7 @@ import {
 import { validateLocalModelDirectory } from '../src/utils/local-model-files.js';
 
 type ModelSetup = Readonly<{
-  name: 'intent' | 'emotion' | 'embedding';
+  name: 'intent' | 'embedding' | 'reranker';
   repository: string;
   destination: string;
   task: PipelineType;
@@ -23,16 +23,16 @@ const MODELS: readonly ModelSetup[] = Object.freeze([
     task: 'zero-shot-classification',
   },
   {
-    name: 'emotion',
-    repository: 'onnx-community/tanaos-emotion-detection-v1-ONNX',
-    destination: 'emotion',
-    task: 'text-classification',
-  },
-  {
     name: 'embedding',
     repository: 'Xenova/all-MiniLM-L6-v2',
     destination: path.join('Xenova', 'all-MiniLM-L6-v2'),
     task: 'feature-extraction',
+  },
+  {
+    name: 'reranker',
+    repository: 'Xenova/ms-marco-MiniLM-L-6-v2',
+    destination: path.join('Xenova', 'ms-marco-MiniLM-L-6-v2'),
+    task: 'text-classification',
   },
 ]);
 
@@ -91,7 +91,7 @@ const main = async (): Promise<void> => {
             validation.missingFiles.join(', '),
         );
     }
-    console.log('[models] Local intent, emotion, and embedding models are ready.');
+    console.log('[models] Local intent, embedding and reranker models are ready.');
   } finally {
     transformersEnvironment.allowRemoteModels = false;
     await rm(temporaryRoot, { recursive: true, force: true });

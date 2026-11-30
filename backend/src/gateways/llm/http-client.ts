@@ -1,7 +1,4 @@
-import {
-  isProviderHttpError,
-  providerHttpError,
-} from './gateway-errors.js';
+import { isProviderHttpError, providerHttpError } from './gateway-errors.js';
 import { logger } from '@/logger';
 
 const RETRIES = 2;
@@ -73,11 +70,10 @@ export const request = async (
   throw providerHttpError('request failed');
 };
 
-export const estimatePromptTokens = (
-  messages: Array<{ content: string }>,
-): number => Math.ceil(
-  messages.reduce((characters, message) => characters + message.content.length, 0) / 4,
-);
+export const estimatePromptTokens = (messages: Array<{ content: string }>): number =>
+  Math.ceil(
+    messages.reduce((characters, message) => characters + message.content.length, 0) / 4,
+  );
 
 export const parseSse = async function* (response: Response): AsyncIterable<string> {
   if (!response.body) throw providerHttpError('streaming response has no body');

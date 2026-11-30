@@ -5,7 +5,6 @@
     "turns": ["Tell me about Interstellar."],
     "expect": {
       "entities": ["Interstellar"],
-      "operationTypes": ["ENTITY_LOOKUP", "VECTOR_SEARCH"],
       "minimumChunks": 1,
       "activeMovie": "Interstellar",
       "answerMustNotFallback": true
@@ -17,10 +16,8 @@
     "turns": ["Tell me about Interstellar.", "Who directed it?"],
     "expect": {
       "entities": ["Interstellar"],
-      "operationTypes": ["ENTITY_LOOKUP", "VECTOR_SEARCH"],
       "minimumChunks": 1,
       "activeMovie": "Interstellar",
-      "activeTopic": "DIRECTOR",
       "answerContainsAny": ["Christopher Nolan", "Nolan"]
     }
   },
@@ -30,10 +27,8 @@
     "turns": ["Give me an overview of The Matrix.", "What themes does it explore?"],
     "expect": {
       "entities": ["The Matrix"],
-      "operationTypes": ["ENTITY_LOOKUP", "VECTOR_SEARCH"],
       "minimumChunks": 1,
       "activeMovie": "The Matrix",
-      "activeTopic": "THEMES",
       "answerMustNotFallback": true
     }
   },
@@ -42,7 +37,6 @@
     "description": "Runs catalog-backed recommendation planning and persists its result.",
     "turns": ["Recommend a thoughtful science-fiction movie."],
     "expect": {
-      "intent": "RECOMMENDATION",
       "minimumChunks": 1,
       "minimumRecommendations": 1,
       "answerMustNotFallback": true
@@ -56,7 +50,6 @@
       "Why did you choose that?"
     ],
     "expect": {
-      "operationTypes": ["ENTITY_LOOKUP", "VECTOR_SEARCH"],
       "minimumChunks": 1,
       "minimumRecommendations": 1,
       "usesRecommendationContext": true,
@@ -68,9 +61,7 @@
     "description": "Scopes retrieval to both named movies.",
     "turns": ["Compare Interstellar with Arrival."],
     "expect": {
-      "intent": "COMPARISON",
       "entities": ["Interstellar", "Arrival"],
-      "operationTypes": ["ENTITY_LOOKUP", "ENTITY_LOOKUP", "VECTOR_SEARCH"],
       "minimumChunks": 2,
       "comparedMovies": ["Interstellar", "Arrival"],
       "answerMustNotFallback": true
@@ -87,7 +78,6 @@
       "entities": ["Interstellar"],
       "minimumChunks": 1,
       "activeMovie": "Interstellar",
-      "activeTopic": "DIRECTOR",
       "answerContainsAny": ["Christopher Nolan", "Nolan"]
     }
   },
@@ -99,7 +89,6 @@
       "entities": ["Arrival"],
       "minimumChunks": 1,
       "activeMovie": "Arrival",
-      "activeTopic": "RECEPTION",
       "answerMustNotFallback": true
     }
   },
@@ -130,7 +119,6 @@
     "description": "Routes an exact budget request through structured knowledge.",
     "turns": ["What was the budget of Interstellar?"],
     "expect": {
-      "intent": "SECTION_QUERY",
       "entities": ["Interstellar"],
       "answerMustNotFallback": true
     }
@@ -160,7 +148,6 @@
     "description": "Preserves mood and runtime recommendation constraints.",
     "turns": ["Recommend an uplifting science-fiction movie under two hours."],
     "expect": {
-      "intent": "RECOMMENDATION",
       "minimumRecommendations": 1,
       "answerMustNotFallback": true
     }
@@ -205,7 +192,6 @@
     "description": "Stops unresolved pronouns before retrieval.",
     "turns": ["Who directed it?"],
     "expect": {
-      "intent": "CLARIFICATION",
       "maximumChunks": 0
     }
   },
@@ -214,7 +200,6 @@
     "description": "Preserves comparison followed by a recommendation request.",
     "turns": ["Compare Interstellar and Arrival, then recommend which one to watch."],
     "expect": {
-      "intent": "COMPARISON",
       "entities": ["Interstellar", "Arrival"],
       "minimumChunks": 2,
       "answerMustNotFallback": true

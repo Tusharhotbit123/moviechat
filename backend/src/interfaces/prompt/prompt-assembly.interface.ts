@@ -1,37 +1,32 @@
-import type { ContextAssemblyResult } from '@/interfaces/context';
+export type PromptMessage = Readonly<{
+  role: 'user' | 'assistant';
+  content: string;
+}>;
 
-export type PromptTemplate =
-  | 'GREETING'
-  | 'RAG_QUESTION'
-  | 'MOVIE_RECOMMENDATION'
-  | 'MOVIE_COMPARISON'
-  | 'DATABASE_STATISTICS'
-  | 'METADATA_QUERY'
-  | 'FOLLOW_UP_CONVERSATION'
-  | 'CASUAL_CONVERSATION'
-  | 'UNKNOWN_QUERY';
+/**
+ * One piece of evidence the model may cite, by `ref`: "1", "2"… for
+ * retrieved chunks, "F1", "F2"… for catalog facts.
+ */
+export type PromptReference = Readonly<{
+  ref: string;
+  kind: 'chunk' | 'fact';
+  /** Chunk id, or the movie id for a catalog fact. */
+  id: string;
+  movieTitle: string;
+  section?: string;
+  sourceUri: string;
+  text: string;
+}>;
 
 export type PromptAssemblyResult = Readonly<{
-  template: PromptTemplate;
   systemPrompt: string;
   userPrompt: string;
+  /** Earlier turns, oldest first, sent as real chat messages. */
+  history: readonly PromptMessage[];
+  /** Messages after the user prompt, e.g. a correction request on retry. */
+  followUp?: readonly PromptMessage[];
+  references: readonly PromptReference[];
+  /** Chunk ids included in the prompt. */
+  evidenceIds: readonly string[];
   estimatedTokens: number;
-  evidenceIds?: readonly string[];
-  conversationBlocks?: number;
 }>;
-
-export type PromptAssemblyDiagnostics = Readonly<{
-  result: PromptAssemblyResult;
-  contextChunks: number;
-  sectionsIncluded: readonly string[];
-  conversationBlocks?: number;
-  evidenceIds?: readonly string[];
-  processingTimeMs: number;
-}>;
-
-export interface PromptTemplateDefinition {
-  readonly name: PromptTemplate;
-  readonly system: string;
-  readonly user: string;
-  readonly acceptedContextTypes: readonly ContextAssemblyResult['blocks'][number]['type'][];
-}

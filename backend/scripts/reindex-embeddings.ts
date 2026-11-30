@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../src/config/database.js';
 import { LocalEmbeddingService } from '../src/services/knowledge/embeddings/local-embedding.service.js';
+import { embeddingText } from '../src/services/knowledge/wikipedia/chunk-generator.service.js';
 
 type EmbeddingRow = Readonly<{
   id: string;
@@ -8,8 +9,10 @@ type EmbeddingRow = Readonly<{
   metadata: Record<string, unknown>;
 }>;
 
-const requestedBatchSize = Number(process.argv.find((argument) =>
-  argument.startsWith('--batch-size='))?.split('=')[1] ?? 64);
+const requestedBatchSize = Number(
+  process.argv.find((argument) => argument.startsWith('--batch-size='))?.split('=')[1] ??
+    64,
+);
 const batchSize = Math.min(256, Math.max(1, Math.trunc(requestedBatchSize)));
 
 const updatedMetadata = (metadata: Record<string, unknown>) => ({
@@ -17,6 +20,12 @@ const updatedMetadata = (metadata: Record<string, unknown>) => ({
   embeddingModel: LocalEmbeddingService.fingerprint,
   embeddingDimensions: LocalEmbeddingService.dimensions,
 });
+
+const contextHeaderOf = (metadata: unknown): string | undefined => {
+  const header = (metadata as Record<string, unknown> | null)?.contextHeader;
+
+  return typeof header === 'string' ? header : undefined;
+};
 
 const reindexKnowledgeChunks = async (): Promise<number> => {
   let cursor = '';
@@ -31,7 +40,11 @@ const reindexKnowledgeChunks = async (): Promise<number> => {
       LIMIT ${batchSize}`;
     if (!rows.length) return processed;
 
-    const embeddings = await LocalEmbeddingService.embed(rows.map(({ content }) => content));
+    const embeddings = await LocalEmbeddingService.embed(
+      rows.map(({ content, metadata }) =>
+        embeddingText(contextHeaderOf(metadata), content),
+      ),
+    );
     const values = rows.map((row, index) => {
       const vector = `[${embeddings[index]!.join(',')}]`;
 
@@ -66,7 +79,9 @@ const reindexMovieEmbeddings = async (): Promise<number> => {
       LIMIT ${batchSize}`;
     if (!rows.length) return processed;
 
-    const embeddings = await LocalEmbeddingService.embed(rows.map(({ content }) => content));
+    const embeddings = await LocalEmbeddingService.embed(
+      rows.map(({ content }) => content),
+    );
     const values = rows.map((row, index) => {
       const vector = `[${embeddings[index]!.join(',')}]`;
 
@@ -109,14 +124,20 @@ const main = async (): Promise<void> => {
   await prisma.$executeRawUnsafe('REINDEX INDEX knowledge_chunks_embedding_hnsw_idx');
   await prisma.$executeRawUnsafe('REINDEX INDEX movie_embeddings_embedding_hnsw_idx');
 
-  console.log(JSON.stringify({
-    model: LocalEmbeddingService.model,
-    fingerprint: LocalEmbeddingService.fingerprint,
-    dimensions: LocalEmbeddingService.dimensions,
-    knowledgeChunks,
-    movieEmbeddings,
-    elapsedMs: performance.now() - startedAt,
-  }, null, 2));
+  console.log(
+    JSON.stringify(
+      {
+        model: LocalEmbeddingService.model,
+        fingerprint: LocalEmbeddingService.fingerprint,
+        dimensions: LocalEmbeddingService.dimensions,
+        knowledgeChunks,
+        movieEmbeddings,
+        elapsedMs: performance.now() - startedAt,
+      },
+      null,
+      2,
+    ),
+  );
 };
 
 main()

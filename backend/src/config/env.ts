@@ -2,7 +2,15 @@ import 'dotenv/config';
 import { z } from 'zod';
 import { OPENROUTER_LLAMA_MODEL } from '@/interfaces/llm';
 
-const providerSchema = z.enum(['ollama', 'groq', 'gemini', 'openrouter']);
+const providerSchema = z.enum([
+  'ollama',
+  'groq',
+  'gemini',
+  'openrouter',
+  'mistral',
+  'sarvam',
+  'cloudflare',
+]);
 const optionalSecret = z.preprocess(
   (value) => (value === '' ? undefined : value),
   z.string().min(1).optional(),
@@ -29,11 +37,6 @@ export const environmentSchema = z
       .default('false')
       .transform((value) => value === 'true'),
     MODEL_ROOT: z.string().min(1).default('./models'),
-    INTENT_MODEL_PATH: z.string().min(1).default('intent'),
-    EMOTION_MODEL_PATH: z.string().min(1).default('emotion'),
-    INTENT_HIGH_CONFIDENCE: z.coerce.number().min(0).max(1).default(0.7),
-    INTENT_MEDIUM_CONFIDENCE: z.coerce.number().min(0).max(1).default(0.45),
-    INTENT_LOW_CONFIDENCE: z.coerce.number().min(0).max(1).default(0.25),
     CORS_ORIGINS: z
       .string()
       .default(
@@ -41,6 +44,11 @@ export const environmentSchema = z
       ),
     ANSWER_PROVIDER: providerSchema,
     ANSWER_MODEL: z.string().min(1),
+    /** Optional backup answer model, used when the main one fails or is rate limited. */
+    ANSWER_FALLBACK_PROVIDER: providerSchema.optional(),
+    ANSWER_FALLBACK_MODEL: z.string().min(1).optional(),
+    /** Reply token budget. Reasoning tokens count against it, so raise it when reasoning is on. */
+    ANSWER_MAX_TOKENS: z.coerce.number().int().min(100).max(32_000).default(1_500),
     OLLAMA_BASE_URL: z.string().url().default('http://localhost:11434'),
     OLLAMA_ANSWER_TIMEOUT_MS: z.coerce
       .number()
@@ -60,9 +68,32 @@ export const environmentSchema = z
     GROQ_API_KEY: optionalSecret,
     GROQ_BASE_URL: z.string().url().default('https://api.groq.com/openai/v1'),
     GEMINI_API_KEY: optionalSecret,
+    SARVAM_API_KEY: optionalSecret,
+    SARVAM_BASE_URL: z.string().url().default('https://api.sarvam.ai/v2'),
+    /**
+     * sarvam-105b thinking before answering. Keep 'none': on our ~2k-token
+     * prompts even 'low' spends the whole 1,500-token budget thinking and
+     * returns an empty answer.
+     */
+    SARVAM_REASONING_EFFORT: z.enum(['none', 'low', 'medium', 'high']).default('none'),
+    CLOUDFLARE_API_TOKEN: optionalSecret,
+    CLOUDFLARE_ACCOUNT_ID: optionalSecret,
+    /** Workers AI OpenAI-compatible endpoint; {account_id} is filled from CLOUDFLARE_ACCOUNT_ID. */
+    CLOUDFLARE_BASE_URL: z
+      .string()
+      .default('https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1'),
+    MISTRAL_API_KEY: optionalSecret,
+    MISTRAL_BASE_URL: z.string().url().default('https://api.mistral.ai/v1'),
     OPENROUTER_API_KEY: optionalSecret,
     OPENROUTER_BASE_URL: z.string().url().default('https://openrouter.ai/api/v1'),
     LOCAL_EMBEDDING_MODEL: z.string().default('Xenova/all-MiniLM-L6-v2'),
+    LOCAL_RERANKER_MODEL: z.string().default('Xenova/ms-marco-MiniLM-L-6-v2'),
+    // Off by default: on the retrieval benchmark the cross-encoder gave no
+    // gain over rank fusion and added ~650 ms per query on CPU.
+    RERANKER_ENABLED: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((value) => value === 'true'),
     EMBEDDING_DIMENSIONS: z.coerce.number().int().positive().default(384),
     TMDB_API_TOKEN: z.string().optional(),
     TMDB_BASE_URL: z.string().url().default('https://api.themoviedb.org/3'),
@@ -139,15 +170,6 @@ export const environmentSchema = z
     LOG_FILE_PATH: z.string().min(1).default('./logs/conversations.log'),
   })
   .superRefine((value, context) => {
-    if (!(
-      value.INTENT_LOW_CONFIDENCE < value.INTENT_MEDIUM_CONFIDENCE &&
-      value.INTENT_MEDIUM_CONFIDENCE < value.INTENT_HIGH_CONFIDENCE
-    ))
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['INTENT_MEDIUM_CONFIDENCE'],
-        message: 'Intent confidence thresholds must satisfy LOW < MEDIUM < HIGH',
-      });
     if (value.ANSWER_PROVIDER === 'groq' && !value.GROQ_API_KEY)
       context.addIssue({
         code: z.ZodIssueCode.custom,
@@ -159,6 +181,28 @@ export const environmentSchema = z
         code: z.ZodIssueCode.custom,
         path: ['GEMINI_API_KEY'],
         message: 'GEMINI_API_KEY is required when answer provider is gemini',
+      });
+    if (value.ANSWER_PROVIDER === 'sarvam' && !value.SARVAM_API_KEY)
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['SARVAM_API_KEY'],
+        message: 'SARVAM_API_KEY is required when answer provider is sarvam',
+      });
+    if (
+      value.ANSWER_PROVIDER === 'cloudflare' &&
+      (!value.CLOUDFLARE_API_TOKEN || !value.CLOUDFLARE_ACCOUNT_ID)
+    )
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['CLOUDFLARE_API_TOKEN'],
+        message:
+          'CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are required when answer provider is cloudflare',
+      });
+    if (value.ANSWER_PROVIDER === 'mistral' && !value.MISTRAL_API_KEY)
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['MISTRAL_API_KEY'],
+        message: 'MISTRAL_API_KEY is required when answer provider is mistral',
       });
     if (value.ANSWER_PROVIDER === 'openrouter' && !value.OPENROUTER_API_KEY)
       context.addIssue({

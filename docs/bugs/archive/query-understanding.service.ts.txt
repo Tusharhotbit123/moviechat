@@ -1,0 +1,37 @@
+import type { QueryEntity, QueryUnderstanding } from '@/interfaces/query-understanding';
+import type { ConversationResolutionResult } from '@/interfaces/conversations';
+import type { QueryExtraction } from './nlp-query-analyzer.service.js';
+
+const key = (entity: QueryEntity): string =>
+  `${entity.type}:${entity.movieId ?? entity.name.toLocaleLowerCase()}`;
+
+export class QueryUnderstandingService {
+  /**
+   * Entities linked in this query plus those a pronoun resolved to from an
+   * earlier turn ("who directed it?" → Interstellar), and the query's filters.
+   */
+  static understand(
+    extraction: QueryExtraction,
+    resolution?: ConversationResolutionResult,
+  ): QueryUnderstanding {
+    const entities = new Map<string, QueryEntity>();
+    for (const entity of extraction.entities) entities.set(key(entity), entity);
+    for (const { type, normalizedName } of resolution?.resolvedEntities ?? []) {
+      const entity: QueryEntity = { type, name: normalizedName };
+      // Keep the linked version (with its movie id) when the same movie is named again.
+      if (
+        ![...entities.values()].some(
+          (existing) =>
+            existing.type === type &&
+            existing.name.toLocaleLowerCase() === normalizedName.toLocaleLowerCase(),
+        )
+      )
+        entities.set(key(entity), entity);
+    }
+
+    return Object.freeze({
+      entities: Object.freeze([...entities.values()]),
+      filters: extraction.filters,
+    });
+  }
+}

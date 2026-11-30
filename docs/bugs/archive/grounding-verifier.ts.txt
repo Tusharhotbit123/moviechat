@@ -1,0 +1,219 @@
+import type { PromptAssemblyResult } from '@/interfaces/prompt';
+import {
+  type Gazetteer,
+  linkMentions,
+} from '@/services/chat/query-understanding/entity-linker.service.js';
+
+/**
+ * The answer model replies with blocks, each listing the references it used:
+ *   {"blocks": [{"text": "…", "refs": ["2", "F1"]}]}
+ * Each block is checked on its own, deterministically:
+ *  - its references exist;
+ *  - every catalog movie or person it names (found with the entity linker),
+ *    every quoted or bold title, and every number appears in the references
+ *    it cites (or in the user's question);
+ *  - a block that states any of those has at least one reference.
+ * A failing block is dropped whole, so an answer is never cut mid-sentence.
+ * It cannot judge claims that name nothing checkable ("a moving story").
+ */
+
+export type AnswerBlock = Readonly<{ text: string; refs: readonly string[] }>;
+
+export type GroundingViolation = Readonly<{
+  /** The block's text. */
+  sentence: string;
+  /**
+   * unsupported: not in anything supplied; miscited: supplied, but not in the
+   * cited references; uncited: states facts without a reference.
+   */
+  reason: 'unsupported' | 'miscited' | 'uncited' | 'unknown-reference' | 'format';
+  /** The names, titles or numbers not found. */
+  unsupported: readonly string[];
+}>;
+
+export type GroundingReport = Readonly<{
+  grounded: boolean;
+  violations: readonly GroundingViolation[];
+  /** The blocks that passed. */
+  passed: readonly AnswerBlock[];
+}>;
+
+const NUMBER = /\d[\d,]*(?:\.\d+)?/gu;
+/** Titles the model marks itself: "Quoted Title" or **Bold Title**. */
+const MARKED_TITLE = /\*\*([^*]{2,80})\*\*|"([^"]{2,80})"|“([^”]{2,80})”/gu;
+
+const normalize = (value: string): string =>
+  value
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+    .toLocaleLowerCase()
+    .replace(/[’‘]/gu, "'")
+    .replace(/[“”]/gu, '"')
+    .replace(/(\d),(?=\d{3}\b)/gu, '$1')
+    .replace(/\s+/gu, ' ');
+
+/** Parses the model's JSON reply, tolerating code fences and text around it. */
+export const parseBlocks = (raw: string): AnswerBlock[] | null => {
+  const start = raw.indexOf('{');
+  const end = raw.lastIndexOf('}');
+  if (start < 0 || end <= start) return null;
+  try {
+    const parsed = JSON.parse(raw.slice(start, end + 1)) as { blocks?: unknown };
+    if (!Array.isArray(parsed.blocks)) return null;
+    const blocks = parsed.blocks.flatMap((block): AnswerBlock[] => {
+      if (!block || typeof block !== 'object') return [];
+      const { text, refs } = block as { text?: unknown; refs?: unknown };
+      if (typeof text !== 'string' || !text.trim()) return [];
+
+      return [
+        {
+          text: text.trim(),
+          refs: Array.isArray(refs)
+            ? [
+                ...new Set(refs.map((ref) => String(ref).replace(/[[\]\s]/gu, ''))),
+              ].filter(Boolean)
+            : [],
+        },
+      ];
+    });
+
+    return blocks.length ? blocks : null;
+  } catch {
+    return null;
+  }
+};
+
+/** Movies and people from the catalog named in the text, plus quoted/bold titles. */
+const namedThings = (text: string, gazetteer: Gazetteer): string[] => [
+  ...new Set([
+    ...linkMentions(text, gazetteer)
+      .filter(({ confidence }) => confidence === 'strong')
+      .map(({ start, end }) => text.slice(start, end)),
+    ...[...text.matchAll(MARKED_TITLE)].map((match) =>
+      (match[1] ?? match[2] ?? match[3] ?? '').replace(/[.,!?]+$/u, '').trim(),
+    ),
+  ]),
+];
+
+const numbers = (text: string): string[] =>
+  (text.replace(/^\s*(?:\d+[.)]|[-*•])\s+/u, '').match(NUMBER) ?? []).map((value) =>
+    value.replace(/,/gu, ''),
+  );
+
+const found = (token: string, material: string): boolean =>
+  material.includes(normalize(token));
+
+const materialByRef = (prompt: PromptAssemblyResult): Map<string, string> =>
+  new Map(
+    prompt.references.map(({ ref, text, movieTitle }) => [
+      ref,
+      normalize(`${movieTitle}\n${text}`),
+    ]),
+  );
+
+/** What a block states that needs a source: named things and numbers the user didn't say. */
+const claims = (text: string, question: string, gazetteer: Gazetteer): string[] => {
+  const askedFor = normalize(question);
+
+  return [...namedThings(text, gazetteer), ...numbers(text)].filter(
+    (token) => !found(token, askedFor),
+  );
+};
+
+export class GroundingVerifier {
+  static verify(
+    blocks: readonly AnswerBlock[],
+    prompt: PromptAssemblyResult,
+    question: string,
+    gazetteer: Gazetteer,
+  ): GroundingReport {
+    const byRef = materialByRef(prompt);
+    const everything = [...byRef.values()].join('\n');
+    const violations: GroundingViolation[] = [];
+    const passed: AnswerBlock[] = [];
+
+    for (const block of blocks) {
+      const unknown = block.refs.filter((ref) => !byRef.has(ref));
+      if (unknown.length) {
+        violations.push({
+          sentence: block.text,
+          reason: 'unknown-reference',
+          unsupported: unknown.map((ref) => `[${ref}]`),
+        });
+        continue;
+      }
+      const cited = block.refs.map((ref) => byRef.get(ref)!).join('\n');
+      const missing = claims(block.text, question, gazetteer).filter(
+        (token) => !found(token, cited),
+      );
+      if (missing.length) {
+        const invented = missing.filter((token) => !found(token, everything));
+        violations.push(
+          invented.length
+            ? { sentence: block.text, reason: 'unsupported', unsupported: invented }
+            : block.refs.length
+              ? { sentence: block.text, reason: 'miscited', unsupported: missing }
+              : { sentence: block.text, reason: 'uncited', unsupported: missing },
+        );
+        continue;
+      }
+      passed.push(block);
+    }
+
+    return { grounded: violations.length === 0, violations, passed };
+  }
+
+  /**
+   * Keeps only the references a block needs: the fewest that contain every
+   * name, title and number it states (or just the first, if it states none).
+   */
+  static trimRefs(
+    block: AnswerBlock,
+    prompt: PromptAssemblyResult,
+    question: string,
+    gazetteer: Gazetteer,
+  ): AnswerBlock {
+    if (block.refs.length <= 1) return block;
+    const byRef = materialByRef(prompt);
+    let missing = claims(block.text, question, gazetteer);
+    const keep: string[] = [];
+    while (missing.length) {
+      const best = block.refs
+        .filter((ref) => !keep.includes(ref))
+        .map((ref) => ({
+          ref,
+          covers: missing.filter((token) => found(token, byRef.get(ref) ?? '')).length,
+        }))
+        .sort((left, right) => right.covers - left.covers)[0];
+      if (!best?.covers) break;
+      keep.push(best.ref);
+      missing = missing.filter((token) => !found(token, byRef.get(best.ref) ?? ''));
+    }
+
+    return {
+      ...block,
+      refs: keep.length
+        ? block.refs.filter((ref) => keep.includes(ref))
+        : block.refs.slice(0, 1),
+    };
+  }
+
+  /** Blocks as text with [ref] markers before the closing punctuation; list items on new lines. */
+  static render(blocks: readonly AnswerBlock[]): string {
+    return blocks
+      .map(({ text, refs }, index) => {
+        const markers = refs.map((ref) => `[${ref}]`).join('');
+        const cited = markers
+          ? text.replace(
+              /([.!?:]?)\s*$/u,
+              (_end, punctuation: string) => ` ${markers}${punctuation}`,
+            )
+          : text;
+        const listItem = /^\s*(?:[-*•]|\d+[.)])\s/u.test(text);
+
+        return index === 0 ? cited : `${listItem ? '\n' : ' '}${cited}`;
+      })
+      .join('')
+      .trim();
+  }
+}

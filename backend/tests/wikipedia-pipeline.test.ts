@@ -62,7 +62,9 @@ Lead text.`);
         sections,
       }),
     );
+    // The infobox fields become their own chunk, ahead of the article sections.
     expect(chunks.map((chunk) => chunk.metadata.section)).toEqual([
+      'Infobox',
       'Lead',
       'Plot',
       'Production',
@@ -117,7 +119,7 @@ Lead text.`);
       language: 'English',
       budget: 47_000_000n,
       boxOffice: 203_400_000n,
-      genres: ['Drama', 'Science fiction'],
+      genres: ['Science fiction', 'Drama'],
     });
     expect(wikipediaMovie.people).toContainEqual({
       name: 'Denis Villeneuve',
@@ -206,5 +208,79 @@ Lead text.`);
       cancelled: false,
       interrupted: true,
     });
+  });
+});
+
+describe('parseMoney', () => {
+  it('reads the US-dollar figure, keeps range units and ignores other currencies', async () => {
+    const { parseMoney } =
+      await import('@/services/knowledge/wikipedia/wikipedia-movie.mapper.js');
+
+    expect(parseMoney('$839 million')).toBe(839_000_000n);
+    expect(parseMoney('US$2.923 billion')).toBe(2_923_000_000n);
+    expect(parseMoney('₩377.3 billion\n($258.1 million)')).toBe(258_100_000n);
+    expect(parseMoney('$356–400 million')).toBe(356_000_000n);
+    expect(parseMoney('₹55 crore')).toBeNull();
+    expect(parseMoney('$1,500,000')).toBe(1_500_000n);
+  });
+});
+
+describe('parseGenres', () => {
+  it("puts Wikipedia's defining-sentence genres first, as written", async () => {
+    const { parseGenres } =
+      await import('@/services/knowledge/wikipedia/wikipedia-movie.mapper.js');
+
+    expect(
+      parseGenres(
+        {},
+        '2010 film by Christopher Nolan This article is about the 2010 film. Inception is a 2010 science fiction action film written and directed by Christopher Nolan.',
+      ),
+    ).toEqual(['Science fiction', 'Action']);
+    expect(
+      parseGenres(
+        {},
+        'The Godfather is a 1972 American epic gangster film directed by Francis Ford Coppola.',
+      ),
+    ).toEqual(['Epic', 'Gangster']);
+    expect(
+      parseGenres(
+        {},
+        '1995 crime drama film by Michael Mann Heat is a 1995 American epic crime film written by Mann.',
+      ),
+    ).toEqual(['Epic', 'Crime', 'Drama']);
+    expect(
+      parseGenres(
+        {},
+        'Sholay is a 1975 Indian Hindi -language action-adventure film directed by Ramesh Sippy.',
+      ),
+    ).toEqual(['Action', 'Adventure']);
+    expect(
+      parseGenres(
+        {},
+        'La La Land is a 2016 American romantic musical comedy-drama film written by Damien Chazelle.',
+      ),
+    ).toEqual(['Romantic', 'Musical', 'Comedy-drama', 'Comedy', 'Drama']);
+    expect(
+      parseGenres(
+        {},
+        'Knocked Up is a 2007 American romantic comedy film written by Judd Apatow.',
+      ),
+    ).toEqual(['Romantic comedy', 'Comedy']);
+  });
+
+  it('adds genre keywords from the rest of the lead after the defining ones', async () => {
+    const { parseGenres } =
+      await import('@/services/knowledge/wikipedia/wikipedia-movie.mapper.js');
+
+    expect(
+      parseGenres(
+        {},
+        'Up is a 2009 American animated adventure film. Its musical score won awards.',
+      ),
+    ).toEqual(['Animated', 'Adventure', 'Musical']);
+    expect(parseGenres({}, 'A list of credits with no defining sentence.')).toEqual([]);
+    expect(parseGenres({ genre: 'Drama, Thriller' }, 'X is a 2000 comedy film.')).toEqual(
+      ['Drama', 'Thriller'],
+    );
   });
 });

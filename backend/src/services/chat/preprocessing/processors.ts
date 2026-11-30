@@ -131,90 +131,17 @@ export const tokenize = (context: ProcessingContext): ProcessingContext => {
   const tokens = (context.normalizedQuery.match(TOKEN_PATTERN) ?? []).map((token) =>
     /^(?:https?:\/\/|www\.)/u.test(token) ? token.replace(/[!?.,;:]+$/u, '') : token,
   );
-  const lexicalTokens = tokens.filter(
-    (token) => !/^\p{P}+$/u.test(token) && token.trim().length > 0,
-  );
-  const semanticTokens = lexicalTokens.filter(
+  const semanticTokens = tokens.filter(
     (token) =>
+      !/^\p{P}+$/u.test(token) &&
+      token.trim().length > 0 &&
       !/^(?:https?:\/\/|www\.)/u.test(token) &&
       !/^[\p{L}\p{N}._%+-]+@/u.test(token) &&
       !/^\p{Extended_Pictographic}/u.test(token),
   );
 
-  return {
-    ...context,
-    tokens: lexicalTokens,
-    semanticTokens,
-  };
+  return { ...context, semanticTokens };
 };
-
-export const splitSentences = (context: ProcessingContext): ProcessingContext => {
-  const sentences =
-    context.normalizedQuery
-      .match(/.+?(?:[.!?]+(?=\s|$)|$)/gu)
-      ?.map((value) => value.trim())
-      .filter(Boolean) ?? [];
-
-  return { ...context, sentences };
-};
-
-export const extractFeatures = (context: ProcessingContext): ProcessingContext => {
-  const query = context.normalizedQuery;
-  const urls = query.match(/(?:https?:\/\/|www\.)[^\s]+/gu) ?? [];
-  const emails = query.match(/[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,}/gu) ?? [];
-  const emojis = query.match(/\p{Extended_Pictographic}/gu) ?? [];
-  const numbers = query.match(/\p{N}+(?:[.,]\p{N}+)*/gu) ?? [];
-  const words = query.match(/\p{L}+(?:['’]\p{L}+)*/gu) ?? [];
-  const punctuation = query.match(/\p{P}/gu) ?? [];
-
-  return {
-    ...context,
-    metadata: {
-      characterCount: [...query].length,
-      wordCount: words.length,
-      tokenCount: context.tokens.length,
-      semanticTokenCount: context.semanticTokens.length,
-      sentenceCount: context.sentences.length,
-      urlCount: urls.length,
-      emailCount: emails.length,
-      emojiCount: emojis.length,
-      numberCount: numbers.length,
-      punctuationCount: punctuation.length,
-    },
-    flags: {
-      isQuestion: /\?(?:\s|$)/u.test(query),
-      hasUrls: urls.length > 0,
-      hasEmails: emails.length > 0,
-      hasEmojis: emojis.length > 0,
-      hasNumbers: numbers.length > 0,
-      hasCode:
-        /```|`[^`]+`|<\/?[a-z][^>]*>|\b(?:const|let|var|function|class)\s/iu.test(
-          query,
-        ),
-      hasPunctuation: punctuation.length > 0,
-      hasNonAscii: [...context.originalQuery].some(
-        (character) => (character.codePointAt(0) ?? 0) > 127,
-      ),
-    },
-  };
-};
-
-const SCRIPT_LANGUAGES: ReadonlyArray<readonly [RegExp, string]> = [
-  [/\p{Script=Devanagari}/u, 'hi'],
-  [/\p{Script=Cyrillic}/u, 'ru'],
-  [/\p{Script=Arabic}/u, 'ar'],
-  [/\p{Script=Han}/u, 'zh'],
-  [/\p{Script=Hiragana}|\p{Script=Katakana}/u, 'ja'],
-  [/\p{Script=Hangul}/u, 'ko'],
-  [/\p{Script=Latin}/u, 'en'],
-];
-
-export const detectLanguage = (context: ProcessingContext): ProcessingContext => ({
-  ...context,
-  language:
-    SCRIPT_LANGUAGES.find(([pattern]) => pattern.test(context.normalizedQuery))?.[1] ??
-    'und',
-});
 
 export const defaultProcessors = (): QueryProcessor[] => [
   { name: 'input-validation', process: validateInput },
@@ -227,7 +154,4 @@ export const defaultProcessors = (): QueryProcessor[] => [
   { name: 'repeated-character-normalizer', process: normalizeRepeatedCharacters },
   { name: 'repeated-punctuation-normalizer', process: normalizeRepeatedPunctuation },
   { name: 'tokenizer', process: tokenize },
-  { name: 'sentence-splitter', process: splitSentences },
-  { name: 'feature-extractor', process: extractFeatures },
-  { name: 'language-detector', process: detectLanguage },
 ];

@@ -1,7 +1,4 @@
-import type {
-  ResponseSafetyFilter,
-  ResponseSource,
-} from '@/interfaces/postprocessing';
+import type { ResponseSafetyFilter } from '@/interfaces/postprocessing';
 
 const normalizeLine = (line: string): string => line.replace(/[ \t]+$/u, '');
 const removeControlCharacters = (value: string): string =>
@@ -9,7 +6,7 @@ const removeControlCharacters = (value: string): string =>
     .filter((character) => {
       const code = character.codePointAt(0) ?? 0;
 
-      return code === 9 || code === 10 || code >= 32 && code !== 127;
+      return code === 9 || code === 10 || (code >= 32 && code !== 127);
     })
     .join('');
 
@@ -27,9 +24,8 @@ export class ResponseCleaner {
     return paragraphs
       .filter(
         (paragraph, index) =>
-          index === 0
-          || paragraph.toLocaleLowerCase()
-            !== paragraphs[index - 1]?.toLocaleLowerCase(),
+          index === 0 ||
+          paragraph.toLocaleLowerCase() !== paragraphs[index - 1]?.toLocaleLowerCase(),
       )
       .join('\n\n');
   }
@@ -52,38 +48,58 @@ export const UnsafeMarkupFilter: ResponseSafetyFilter = Object.freeze({
       .replace(/\]\(\s*javascript:[^)]+\)/giu, '](about:blank)'),
 });
 
-export class CitationFormatter {
-  static format(
-    response: string,
-    sources: readonly ResponseSource[],
-    requestedIds: readonly string[],
-  ): Readonly<{
-    message: string;
-    citations: readonly string[];
-    sources: readonly ResponseSource[];
-  }> {
-    const sourceMap = new Map(sources.map((source) => [source.id, source]));
-    const inlineIds: string[] = [];
-    const replaced = response.replace(
-      /\[\[?source:([A-Za-z0-9._:-]+)\]?\]/gu,
-      (marker, id: string) => {
-        if (!sourceMap.has(id)) return marker;
-        if (!inlineIds.includes(id)) inlineIds.push(id);
+/**
+ * Renumbers the answer's references ([2], [F1]…) as [1], [2]… in the order
+ * they are first cited, and returns only the cited references, so the
+ * numbers in the text match the sources list the user sees.
+ */
+export class CitationMapper {
+  static apply<T extends Readonly<{ ref: string }>>(
+    answer: string,
+    references: readonly T[],
+  ): Readonly<{ message: string; cited: readonly T[] }> {
+    const byRef = new Map(references.map((reference) => [reference.ref, reference]));
+    const order: string[] = [];
+    const message = answer
+      .replace(/\[(F?\d+)\]/gu, (marker, ref: string) => {
+        if (!byRef.has(ref)) return '';
+        if (!order.includes(ref)) order.push(ref);
 
-        return `[^${inlineIds.indexOf(id) + 1}]`;
-      },
+        return `[${order.indexOf(ref) + 1}]`;
+      })
+      // "[1], [2]" → "[1][2]"; "[1][1]" after two references map to one source.
+      .replace(/(\[\d+\])\s*,\s*(?=\[\d+\])/gu, '$1')
+      .replace(/(\[\d+\])(?:\s*\1)+/gu, '$1')
+      .replace(/[ \t]+([.,;:!?])/gu, '$1');
+
+    return { message, cited: order.flatMap((ref) => byRef.get(ref) ?? []) };
+  }
+}
+
+/**
+ * Puts the model's citations into the prompt's label format before grounding:
+ * "[S1]" / "[Source 1]" → "[1]", "[1, 2]" / "[F1; 3]" → "[1][2]" / "[F1][3]",
+ * gpt-oss's own "【4】" / "【4†L1-L3】" → "[4]", and removes any tag the model echoes or invents ("</facts>", "</answer>",
+ * "</invoke>").
+ */
+export class CitationNormalizer {
+  static apply(reply: string): string {
+    return (
+      reply
+        // Any lone tag the model echoes or invents (</facts>, </answer>, </invoke>, <retrieve …/>).
+        .replace(/<\/?[a-z][\w-]*(?:\s[^<>]*)?\/?>/giu, '')
+        // gpt-oss cites in its native lenticular brackets, sometimes with a "†line" suffix.
+        .replace(/【([^】†\n]{1,40})(?:†[^】\n]*)?】/gu, '[$1]')
+        .replace(/\[([^\]\n]{1,40})\]/gu, (marker, inside: string) => {
+          const labels = inside
+            .split(/\s*[,;]\s*|\s+and\s+/u)
+            .map((label) => label.trim().replace(/^(?:s|source)\s*(?=\d)/iu, ''));
+
+          return labels.every((label) => /^F?\d+$/u.test(label))
+            ? labels.map((label) => `[${label}]`).join('')
+            : marker;
+        })
+        .trim()
     );
-    const citations = [...new Set([...inlineIds, ...requestedIds])]
-      .filter((id) => sourceMap.has(id));
-
-    return Object.freeze({
-      message: replaced,
-      citations: Object.freeze(citations),
-      sources: Object.freeze(
-        citations.map((id) => sourceMap.get(id)).filter(
-          (source): source is ResponseSource => source !== undefined,
-        ),
-      ),
-    });
   }
 }

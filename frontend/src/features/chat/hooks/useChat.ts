@@ -56,7 +56,7 @@ export function useChat() {
       const item = await conversationApi.get(id);
       setConversationId(id);
       setMessages(
-        item.messages.map((message) => ({
+        [...item.messages].reverse().map((message) => ({
           id: message.id,
           role: message.role === "USER" ? "user" : "assistant",
           content: message.content,

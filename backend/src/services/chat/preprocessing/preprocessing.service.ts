@@ -1,6 +1,5 @@
 import { performance } from 'node:perf_hooks';
 import { env } from '@/config/env.js';
-import { logger } from '@/logger';
 import { defaultProcessors } from './processors.js';
 import {
   emptyContext,
@@ -27,18 +26,8 @@ const execute = (
   const startedAt = performance.now();
   let context: ProcessingContext = emptyContext(query);
 
-  for (const processor of processors) {
-    const stageStartedAt = performance.now();
-    const processed = processor.process(context);
-    context = { ...processed, originalQuery: context.originalQuery };
-    logger.info(
-      {
-        processorName: processor.name,
-        executionTimeMs: performance.now() - stageStartedAt,
-      },
-      'Query preprocessing stage completed',
-    );
-  }
+  for (const processor of processors)
+    context = { ...processor.process(context), originalQuery: context.originalQuery };
 
   return { result: context, executionTimeMs: performance.now() - startedAt };
 };

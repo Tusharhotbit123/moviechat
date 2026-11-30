@@ -1,4 +1,34 @@
-import type { Intent } from '@/interfaces/query-understanding';
+/**
+ * Intent labels used by the benchmark dataset. The chat pipeline no longer
+ * classifies intent; these only describe what each benchmark turn asks for.
+ */
+export enum Intent {
+  GENERAL_CHAT = 'GENERAL_CHAT',
+  MOVIE_FACT = 'MOVIE_FACT',
+  ENTITY_INFO = 'ENTITY_INFO',
+  SECTION_QUERY = 'SECTION_QUERY',
+  COMPARISON = 'COMPARISON',
+  RECOMMENDATION = 'RECOMMENDATION',
+  LIST_RECOMMENDATION = 'LIST_RECOMMENDATION',
+  SIMILAR_MOVIES = 'SIMILAR_MOVIES',
+  DISCOVERY = 'DISCOVERY',
+  EXPLANATION = 'EXPLANATION',
+  WHY_QUESTION = 'WHY_QUESTION',
+  HOW_QUESTION = 'HOW_QUESTION',
+  OPINION = 'OPINION',
+  CLARIFICATION = 'CLARIFICATION',
+}
+
+export const QUERY_TASKS = [
+  'GREETING',
+  'MOVIE_RECOMMENDATION',
+  'MOVIE_COMPARISON',
+  'METADATA_QUERY',
+  'FOLLOW_UP_CONVERSATION',
+  'RAG_QUESTION',
+] as const;
+
+export type QueryTask = (typeof QUERY_TASKS)[number];
 
 export type EvaluationCapability =
   | 'GENERAL_CHAT'
@@ -53,14 +83,38 @@ export type EvaluationKnowledgeDomain =
   | 'RELEASE_INFORMATION';
 
 export type EvaluationCategory =
-  | 'RECOMMENDATION' | 'FOLLOW_UP' | 'PLOT' | 'ENDING' | 'AWARDS'
-  | 'BUDGET' | 'RUNTIME' | 'BOX_OFFICE' | 'SEQUEL' | 'PREQUEL'
-  | 'FRANCHISE' | 'ACTOR' | 'DIRECTOR' | 'COMPARISON' | 'TRIVIA'
-  | 'TIMELINE' | 'AMBIGUOUS' | 'PRONOUN_FOLLOW_UP' | 'MULTI_TURN'
-  | 'CONSTRAINT_RECOMMENDATION' | 'GREETING' | 'SMALL_TALK'
-  | 'ALIAS_VARIATION' | 'MISSPELLING' | 'FRANCHISE_WORDING'
-  | 'ABBREVIATION' | 'SHORT_QUERY' | 'INCOMPLETE_QUERY'
-  | 'LIST_QUERY' | 'COUNT_QUERY' | 'RANKING_QUERY' | 'SORTING_QUERY';
+  | 'RECOMMENDATION'
+  | 'FOLLOW_UP'
+  | 'PLOT'
+  | 'ENDING'
+  | 'AWARDS'
+  | 'BUDGET'
+  | 'RUNTIME'
+  | 'BOX_OFFICE'
+  | 'SEQUEL'
+  | 'PREQUEL'
+  | 'FRANCHISE'
+  | 'ACTOR'
+  | 'DIRECTOR'
+  | 'COMPARISON'
+  | 'TRIVIA'
+  | 'TIMELINE'
+  | 'AMBIGUOUS'
+  | 'PRONOUN_FOLLOW_UP'
+  | 'MULTI_TURN'
+  | 'CONSTRAINT_RECOMMENDATION'
+  | 'GREETING'
+  | 'SMALL_TALK'
+  | 'ALIAS_VARIATION'
+  | 'MISSPELLING'
+  | 'FRANCHISE_WORDING'
+  | 'ABBREVIATION'
+  | 'SHORT_QUERY'
+  | 'INCOMPLETE_QUERY'
+  | 'LIST_QUERY'
+  | 'COUNT_QUERY'
+  | 'RANKING_QUERY'
+  | 'SORTING_QUERY';
 
 export interface EvaluationRules {
   requireGrounding: boolean;
@@ -123,7 +177,6 @@ export interface EvaluationActual {
   factualClaims: number;
   memoryEntities: string[];
   resolvedPronouns: string[];
-  preferencesPreserved: boolean;
   cacheHit: boolean;
   latencyMs: number;
   plannerMs: number;
@@ -152,7 +205,6 @@ export interface MetricScores {
   pronounResolution: number;
   contextPreservation: number;
   followUpResolution: number;
-  preferencePersistence: number;
   precisionAtK: number;
   recallAtK: number;
   diversity: number;
@@ -188,8 +240,12 @@ export interface EvaluationCaseResult {
   cacheHit: boolean;
   telemetry: Pick<
     EvaluationActual,
-    | 'plannerBypassed' | 'plannerRetries' | 'plannerFallback'
-    | 'promptSize' | 'evidenceCount' | 'promptReductionPercent'
+    | 'plannerBypassed'
+    | 'plannerRetries'
+    | 'plannerFallback'
+    | 'promptSize'
+    | 'evidenceCount'
+    | 'promptReductionPercent'
   >;
 }
 

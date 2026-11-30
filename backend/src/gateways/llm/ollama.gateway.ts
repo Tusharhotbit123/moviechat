@@ -1,14 +1,7 @@
 import type { LLMGateway, LlmChatRequest } from '@/interfaces/llm';
 import { logger } from '@/logger';
-import {
-  estimatePromptTokens,
-  parseNdjson,
-  request,
-} from './http-client.js';
-import {
-  isProviderHttpError,
-  providerError,
-} from './gateway-errors.js';
+import { estimatePromptTokens, parseNdjson, request } from './http-client.js';
+import { isProviderHttpError, providerError } from './gateway-errors.js';
 
 interface OllamaOptions {
   model: string;
@@ -43,9 +36,11 @@ const endpoint = (baseUrl: string, path: string) =>
   `${baseUrl.replace(/\/+$/, '')}${path}`;
 
 const isUnavailable = (error: unknown): boolean =>
-  error instanceof TypeError
-  || (error instanceof Error
-    && /ECONNREFUSED|fetch failed|network/i.test(`${error.message} ${String(error.cause ?? '')}`));
+  error instanceof TypeError ||
+  (error instanceof Error &&
+    /ECONNREFUSED|fetch failed|network/i.test(
+      `${error.message} ${String(error.cause ?? '')}`,
+    ));
 
 const ollamaError = (
   operation: string,
@@ -56,23 +51,19 @@ const ollamaError = (
   isUnavailable(error)
     ? new Error(unavailableMessage)
     : providerError(
-      'ollama',
-      operation,
-      isProviderHttpError(error) && error.timedOut && timeoutMs
-        ? new Error(
-          `request timed out after ${timeoutMs}ms${
-            model ? `; model=${model}` : ''
-          }; verify Ollama capacity, model load time, and prompt size`,
-          { cause: error },
-        )
-        : error,
-    );
+        'ollama',
+        operation,
+        isProviderHttpError(error) && error.timedOut && timeoutMs
+          ? new Error(
+              `request timed out after ${timeoutMs}ms${
+                model ? `; model=${model}` : ''
+              }; verify Ollama capacity, model load time, and prompt size`,
+              { cause: error },
+            )
+          : error,
+      );
 
-const payload = (
-  options: OllamaOptions,
-  input: LlmChatRequest,
-  stream = false,
-) => ({
+const payload = (options: OllamaOptions, input: LlmChatRequest, stream = false) => ({
   model: options.model,
   messages: input.messages,
   stream,
@@ -91,20 +82,24 @@ const complete = async (
     timeoutMs: number;
   },
 ): Promise<OllamaResponse> => {
-  const response = await request(endpoint(options.baseUrl, '/api/chat'), {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(payload(options, input)),
-  }, configuration.timeoutMs, {
-    provider: 'ollama',
-    model: options.model,
-    operation: 'answer',
-    promptTokenEstimate: estimatePromptTokens(input.messages),
-    ...(input.maxTokens !== undefined
-      ? { completionTokenLimit: input.maxTokens } : {}),
-  });
+  const response = await request(
+    endpoint(options.baseUrl, '/api/chat'),
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(payload(options, input)),
+    },
+    configuration.timeoutMs,
+    {
+      provider: 'ollama',
+      model: options.model,
+      operation: 'answer',
+      promptTokenEstimate: estimatePromptTokens(input.messages),
+      ...(input.maxTokens !== undefined ? { completionTokenLimit: input.maxTokens } : {}),
+    },
+  );
 
-  const result = await response.json() as OllamaResponse;
+  const result = (await response.json()) as OllamaResponse;
   logger.info(
     {
       provider: 'ollama',
@@ -112,14 +107,22 @@ const complete = async (
       operation: 'answer',
       promptTokens: result.prompt_eval_count,
       completionTokens: result.eval_count,
-      totalDurationMs: result.total_duration === undefined
-        ? undefined : Math.round(result.total_duration / 1_000_000),
-      loadDurationMs: result.load_duration === undefined
-        ? undefined : Math.round(result.load_duration / 1_000_000),
-      promptEvaluationMs: result.prompt_eval_duration === undefined
-        ? undefined : Math.round(result.prompt_eval_duration / 1_000_000),
-      completionEvaluationMs: result.eval_duration === undefined
-        ? undefined : Math.round(result.eval_duration / 1_000_000),
+      totalDurationMs:
+        result.total_duration === undefined
+          ? undefined
+          : Math.round(result.total_duration / 1_000_000),
+      loadDurationMs:
+        result.load_duration === undefined
+          ? undefined
+          : Math.round(result.load_duration / 1_000_000),
+      promptEvaluationMs:
+        result.prompt_eval_duration === undefined
+          ? undefined
+          : Math.round(result.prompt_eval_duration / 1_000_000),
+      completionEvaluationMs:
+        result.eval_duration === undefined
+          ? undefined
+          : Math.round(result.eval_duration / 1_000_000),
     },
     'Ollama inference completed',
   );
@@ -134,16 +137,15 @@ export const createOllamaGateway = (options: OllamaOptions): LLMGateway => {
 
   const chat = async (input: LlmChatRequest) => {
     try {
-      return (await complete(options, input, {
-        timeoutMs: answerTimeoutMs,
-      })).message?.content?.trim() ?? '';
-    } catch (error) {
-      throw ollamaError(
-        'request',
-        error,
-        answerTimeoutMs,
-        options.model,
+      return (
+        (
+          await complete(options, input, {
+            timeoutMs: answerTimeoutMs,
+          })
+        ).message?.content?.trim() ?? ''
       );
+    } catch (error) {
+      throw ollamaError('request', error, answerTimeoutMs, options.model);
     }
   };
 
@@ -161,12 +163,15 @@ export const createOllamaGateway = (options: OllamaOptions): LLMGateway => {
           completionTokenLimit: 0,
         },
       );
-      const tags = await response.json() as OllamaTagsResponse;
+      const tags = (await response.json()) as OllamaTagsResponse;
       const available = (tags.models ?? []).some(({ name, model }) =>
-        [name, model].some((candidate) =>
-          candidate === options.model
-          || candidate === `${options.model}:latest`
-          || `${candidate ?? ''}:latest` === options.model));
+        [name, model].some(
+          (candidate) =>
+            candidate === options.model ||
+            candidate === `${options.model}:latest` ||
+            `${candidate ?? ''}:latest` === options.model,
+        ),
+      );
       if (!available)
         throw new Error(
           `Ollama model "${options.model}" is not installed. Install it using:\n\nollama pull ${options.model}`,
@@ -208,18 +213,24 @@ export const createOllamaGateway = (options: OllamaOptions): LLMGateway => {
     chat: (input) => chat(input),
     stream: async function* (input) {
       try {
-        const response = await request(endpoint(options.baseUrl, '/api/chat'), {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify(payload(options, input, true)),
-        }, answerTimeoutMs, {
-          provider: 'ollama',
-          model: options.model,
-          operation: 'answer',
-          promptTokenEstimate: estimatePromptTokens(input.messages),
-          ...(input.maxTokens !== undefined
-            ? { completionTokenLimit: input.maxTokens } : {}),
-        });
+        const response = await request(
+          endpoint(options.baseUrl, '/api/chat'),
+          {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(payload(options, input, true)),
+          },
+          answerTimeoutMs,
+          {
+            provider: 'ollama',
+            model: options.model,
+            operation: 'answer',
+            promptTokenEstimate: estimatePromptTokens(input.messages),
+            ...(input.maxTokens !== undefined
+              ? { completionTokenLimit: input.maxTokens }
+              : {}),
+          },
+        );
         for await (const value of parseNdjson(response)) {
           const event = value as OllamaResponse;
           const token = event.message?.content;

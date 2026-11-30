@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LocalEmbeddingService } from '@/services/knowledge/embeddings';
+import { CHUNK_FORMAT, LocalEmbeddingService } from '@/services/knowledge/embeddings';
 
 describe('native embedding dimensions', () => {
   it('returns the model output directly at the configured database width', async () => {
@@ -9,7 +9,7 @@ describe('native embedding dimensions', () => {
 
     expect(LocalEmbeddingService.dimensions).toBe(384);
     expect(LocalEmbeddingService.fingerprint).toBe(
-      'Xenova/all-MiniLM-L6-v2@384',
+      `Xenova/all-MiniLM-L6-v2@384+${CHUNK_FORMAT}`,
     );
     expect(vectors).toHaveLength(1);
     expect(vectors[0]).toHaveLength(384);

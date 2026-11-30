@@ -20,9 +20,9 @@ interface GeminiResponse {
 }
 
 const endpoint = (options: GeminiOptions, operation: string) =>
-  `https://generativelanguage.googleapis.com/v1beta/models/${
-    encodeURIComponent(options.model)
-  }:${operation}?key=${encodeURIComponent(options.apiKey)}`;
+  `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+    options.model,
+  )}:${operation}?key=${encodeURIComponent(options.apiKey)}`;
 
 const mapMessages = (messages: ChatMessage[]) => {
   const system = messages
@@ -51,9 +51,7 @@ const body = (input: LlmChatRequest) => ({
 });
 
 const rawContent = (response: GeminiResponse): string =>
-  response.candidates?.[0]?.content?.parts
-    ?.map(({ text }) => text ?? '')
-    .join('') ?? '';
+  response.candidates?.[0]?.content?.parts?.map(({ text }) => text ?? '').join('') ?? '';
 
 const content = (response: GeminiResponse): string => rawContent(response).trim();
 
@@ -61,18 +59,22 @@ const complete = async (
   options: GeminiOptions,
   input: LlmChatRequest,
 ): Promise<GeminiResponse> => {
-  const response = await request(endpoint(options, 'generateContent'), {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(body(input)),
-  }, undefined, {
-    provider: 'gemini',
-    model: options.model,
-    operation: 'answer',
-    promptTokenEstimate: estimatePromptTokens(input.messages),
-    ...(input.maxTokens !== undefined
-      ? { completionTokenLimit: input.maxTokens } : {}),
-  });
+  const response = await request(
+    endpoint(options, 'generateContent'),
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body(input)),
+    },
+    undefined,
+    {
+      provider: 'gemini',
+      model: options.model,
+      operation: 'answer',
+      promptTokenEstimate: estimatePromptTokens(input.messages),
+      ...(input.maxTokens !== undefined ? { completionTokenLimit: input.maxTokens } : {}),
+    },
+  );
 
   return response.json() as Promise<GeminiResponse>;
 };
@@ -107,7 +109,8 @@ export const createGeminiGateway = (options: GeminiOptions): LLMGateway => {
             operation: 'answer',
             promptTokenEstimate: estimatePromptTokens(input.messages),
             ...(input.maxTokens !== undefined
-              ? { completionTokenLimit: input.maxTokens } : {}),
+              ? { completionTokenLimit: input.maxTokens }
+              : {}),
           },
         );
         for await (const data of parseSse(response)) {

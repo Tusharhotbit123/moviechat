@@ -24,7 +24,7 @@ export function ChatPage() {
       let id = conversationId;
       if (!id) { id = (await api.createConversation(prompt.slice(0, 60))).id; setConversationId(id); }
       await api.streamChat(id, prompt, (eventName, data) => {
-        if (eventName === 'status') setStatus(data.stage === 'retrieving' ? 'Searching knowledge…' : 'Thinking…');
+        if (eventName === 'status') setStatus('Thinking…');
         if (eventName === 'sources') setStatus('Writing answer…');
         if (eventName === 'token' && typeof data.token === 'string') {
           const token = data.token;

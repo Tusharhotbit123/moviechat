@@ -1,0 +1,122 @@
+import { performance } from 'node:perf_hooks';
+import type {
+  CompactRetrievedChunk,
+  RetrievalEngineResult,
+  RetrievalReranker,
+  Retriever,
+} from '@/interfaces/retrieval';
+import type { QueryUnderstanding } from '@/interfaces/query-understanding';
+import type { RetrievalFilter } from '@/interfaces/rag';
+import type { CanonicalQuery } from '@/services/chat/preprocessing';
+import { processRetrievalResults } from './retrieval-components.js';
+import { defaultRetrievers } from './retrievers.js';
+
+const MIN_FILTERED_RESULTS = 3;
+/**
+ * Raw cosine similarity of the best chunk below which a query with no linked
+ * entity is treated as not about the catalog (greetings, thanks, chit-chat).
+ * Measured on the retrieval eval: small talk tops out near 0.32, the weakest
+ * real question (a loose plot paraphrase) starts at 0.33.
+ */
+export const RELEVANCE_FLOOR = 0.32;
+
+const isFiltered = (filter: RetrievalFilter): boolean =>
+  Boolean(filter.movieIds?.length) || Object.keys(filter.constraints ?? {}).length > 0;
+
+const linkedMovieIds = (understanding: QueryUnderstanding): string[] => [
+  ...new Set(
+    understanding.entities.flatMap(({ type, movieId }) =>
+      type === 'MOVIE' && movieId ? [movieId] : [],
+    ),
+  ),
+];
+
+/**
+ * Search is scoped to the movies the query names, so their own chunks fill
+ * the evidence (a director, the ending, the main cast). Other movies for
+ * "movies like X" come from the catalog's related movies, not from
+ * loosening this scope. Explicit constraints (genre, year…) filter too.
+ */
+export const retrievalFilter = (understanding: QueryUnderstanding): RetrievalFilter => ({
+  constraints: understanding.filters,
+  movieIds: linkedMovieIds(understanding),
+});
+
+/** True when the query names something in the catalog, now or via an earlier turn. */
+const hasLinkedEntity = (understanding: QueryUnderstanding): boolean =>
+  understanding.entities.some(({ source }) => source !== 'pattern');
+
+const bestScore = (chunks: readonly CompactRetrievedChunk[]): number =>
+  chunks.reduce((best, { score }) => Math.max(best, score), 0);
+
+export type ChatRetrievalServiceDependencies = Readonly<{
+  retrievers?: readonly Retriever[];
+  reranker?: RetrievalReranker;
+  topN?: number;
+  filter?: RetrievalFilter;
+}>;
+
+export class ChatRetrievalService {
+  static async retrieve(
+    query: CanonicalQuery,
+    understanding: QueryUnderstanding,
+    dependencies: ChatRetrievalServiceDependencies = {},
+  ): Promise<RetrievalEngineResult> {
+    const startedAt = performance.now();
+    const retrievers = dependencies.retrievers ?? defaultRetrievers;
+    const filter = dependencies.filter ?? retrievalFilter(understanding);
+    const search = (activeFilter: RetrievalFilter) =>
+      Promise.all(
+        retrievers.map((retriever) =>
+          retriever.retrieve(query, understanding, activeFilter),
+        ),
+      );
+    let resultSets = await search(filter);
+    // Filters come from pattern matching and can be wrong or too narrow; if
+    // they leave too little evidence, search once more without them.
+    const relaxed =
+      !dependencies.filter &&
+      isFiltered(filter) &&
+      new Set(resultSets.flat().map(({ id }) => id)).size < MIN_FILTERED_RESULTS;
+    if (relaxed)
+      resultSets = [...resultSets, ...(await search({ constraints: {}, movieIds: [] }))];
+    const names = retrievers.map(({ name }) => name);
+    const allNames = relaxed
+      ? [...names, ...names.map((name) => `${name}:relaxed`)]
+      : names;
+    const result = await processRetrievalResults(query, understanding, resultSets, {
+      ...dependencies,
+      names: allNames,
+    });
+    // Fused scores are rank-based (the best chunk always scores ~1), so
+    // relevance is judged on the raw semantic similarity instead.
+    const topSimilarity = Math.max(
+      0,
+      ...resultSets.map((chunks, index) =>
+        allNames[index]?.startsWith('pgvector') ? bestScore(chunks) : 0,
+      ),
+    );
+    const linked = hasLinkedEntity(understanding);
+
+    return {
+      strategy: 'HYBRID',
+      chunks: result.chunks,
+      retrievalTimeMs: performance.now() - startedAt,
+      totalChunks: result.chunks.length,
+      confidence: result.confidence,
+      topSimilarity,
+      relevant: linked || topSimilarity >= RELEVANCE_FLOOR,
+      diagnostics: {
+        retrieversUsed: names,
+        filtersRelaxed: relaxed,
+        retrieverResultCounts: Object.fromEntries(
+          names.map((name, index) => [name, resultSets[index]?.length ?? 0]),
+        ),
+        movieIds: filter.movieIds ?? [],
+        preRerankCount: result.preRerankCount,
+        postRerankCount: result.postRerankCount,
+        usableEvidenceCount: result.usableEvidenceCount,
+      },
+    };
+  }
+}

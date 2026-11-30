@@ -19,15 +19,22 @@ const minutes = (value?: string): number | null => {
   return match?.[1] ? Number(match[1]) : null;
 };
 
-const money = (value?: string): bigint | null => {
+/**
+ * A US-dollar amount from an infobox value. Uses the first "$" figure, so
+ * "₩377.3 billion ($258.1 million)" gives $258.1 million; a range keeps its
+ * unit ("$356–400 million" → $356 million); values with no dollar figure
+ * (other currencies only) give null.
+ */
+export const parseMoney = (value?: string): bigint | null => {
   const match = value
     ?.replace(/,/g, '')
-    .match(/(?:US)?\$?\s*([\d.]+)\s*(million|billion)?/i);
+    .match(/\$\s*(\d+(?:\.\d+)?)(?:\s*[–—-]\s*\$?\d+(?:\.\d+)?)?\s*(million|billion)?/i);
   if (!match?.[1]) return null;
   const multiplier =
     match[2]?.toLowerCase() === 'billion' ? 1_000_000_000 : match[2] ? 1_000_000 : 1;
+  const amount = Math.round(Number(match[1]) * multiplier);
 
-  return BigInt(Math.round(Number(match[1]) * multiplier));
+  return Number.isSafeInteger(amount) ? BigInt(amount) : null;
 };
 
 const date = (value?: string): Date | null => {
@@ -41,42 +48,170 @@ const date = (value?: string): Date | null => {
   return Number.isNaN(parsed.valueOf()) ? null : parsed;
 };
 
-const genresFrom = (infobox: Record<string, string>, lead: string | null): string[] => {
+/**
+ * Genre terms as Wikipedia uses them in a film's defining sentence
+ * ("Heat is a 1995 American epic crime film"). Multi-word terms come first so
+ * "science fiction" or "psychological thriller" are taken whole.
+ */
+const GENRE_TERMS = [
+  'science fiction',
+  'space opera',
+  'psychological thriller',
+  'psychological horror',
+  'psychological drama',
+  'crime thriller',
+  'action thriller',
+  'political thriller',
+  'erotic thriller',
+  'legal drama',
+  'courtroom drama',
+  'war drama',
+  'period drama',
+  'historical drama',
+  'romantic comedy',
+  'romantic drama',
+  'black comedy',
+  'dark comedy',
+  'comedy drama',
+  'coming of age',
+  'neo noir',
+  'film noir',
+  'martial arts',
+  'supernatural horror',
+  'body horror',
+  'folk horror',
+  'teen comedy',
+  'buddy cop',
+  'fairy tale',
+  'post apocalyptic',
+  'musical drama',
+  'musical comedy',
+  'epic',
+  'action',
+  'adventure',
+  'animated',
+  'anime',
+  'biographical',
+  'comedy',
+  'crime',
+  'documentary',
+  'drama',
+  'fantasy',
+  'historical',
+  'horror',
+  'musical',
+  'mystery',
+  'romance',
+  'romantic',
+  'thriller',
+  'war',
+  'western',
+  'superhero',
+  'gangster',
+  'heist',
+  'monster',
+  'kaiju',
+  'spy',
+  'sports',
+  'satirical',
+  'satire',
+  'slasher',
+  'supernatural',
+  'dystopian',
+  'apocalyptic',
+  'noir',
+  'silent',
+  'political',
+  'psychological',
+  'survival',
+  'family',
+  'teen',
+  'mockumentary',
+  'masala',
+  'wuxia',
+  'samurai',
+  'jidaigeki',
+  'period',
+  'legal',
+  'disaster',
+  'dance',
+].sort((left, right) => right.length - left.length);
+
+/** The descriptor words of the defining sentence: "is a 2010 science fiction action film" → "2010 science fiction action". */
+const definingPhrase = (lead: string | null): string =>
+  lead?.match(
+    /\b(?:is|was) an? ([^.]{0,240}?)\b(?:film|movie|motion picture)s?\b/iu,
+  )?.[1] ?? '';
+
+/** The original keyword scan: these genre words anywhere in the lead. */
+const LEAD_KEYWORDS = [
+  'action',
+  'adventure',
+  'animation',
+  'biographical',
+  'comedy',
+  'crime',
+  'documentary',
+  'drama',
+  'fantasy',
+  'historical',
+  'horror',
+  'musical',
+  'mystery',
+  'romance',
+  'science fiction',
+  'sci-fi',
+  'thriller',
+  'war',
+  'western',
+];
+
+const leadKeywordGenres = (lead: string | null): string[] =>
+  LEAD_KEYWORDS.filter((genre) =>
+    new RegExp(`\\b${genre.replace('-', '[- ]')}\\b`, 'iu').test(lead ?? ''),
+  ).map((genre) =>
+    genre === 'sci-fi' || genre === 'science fiction'
+      ? 'Science fiction'
+      : `${genre.charAt(0).toLocaleUpperCase()}${genre.slice(1)}`,
+  );
+
+/**
+ * Genres from Wikipedia only. An explicit infobox genre wins if present.
+ * Otherwise: the genre terms in the lead's defining sentence, in the order
+ * written and labelled as Wikipedia writes them ("Epic", "Science fiction",
+ * "Comedy-drama"), followed by genre keywords found anywhere in the lead. A
+ * movie can belong to several genres; the keyword scan can include passing
+ * mentions ("its musical score").
+ */
+export const parseGenres = (
+  infobox: Record<string, string>,
+  lead: string | null,
+): string[] => {
   const explicit = splitValues(infobox.genre ?? infobox.genres);
   if (explicit.length) return unique(explicit);
-  const known = [
-    'action',
-    'adventure',
-    'animation',
-    'biographical',
-    'comedy',
-    'crime',
-    'documentary',
-    'drama',
-    'fantasy',
-    'historical',
-    'horror',
-    'musical',
-    'mystery',
-    'romance',
-    'science fiction',
-    'sci-fi',
-    'thriller',
-    'war',
-    'western',
-  ];
+  let phrase = definingPhrase(lead).toLocaleLowerCase();
+  const found: Array<{ at: number; label: string }> = [];
+  // Hyphenated compounds bind tightest ("musical comedy-drama" → Musical + Comedy-drama),
+  // so match terms written with a hyphen first, then with spaces.
+  for (const joiner of ['-', ' '])
+    for (const term of GENRE_TERMS) {
+      if (joiner === '-' && !term.includes(' ')) continue;
+      const pattern = new RegExp(`\\b${term.replace(/ /gu, joiner)}\\b`, 'u');
+      const match = pattern.exec(phrase);
+      if (!match) continue;
+      found.push({ at: match.index, label: match[0] });
+      phrase = `${phrase.slice(0, match.index)}${' '.repeat(match[0].length)}${phrase.slice(match.index + match[0].length)}`;
+    }
 
-  return unique(
-    known
-      .filter((genre) =>
-        new RegExp(`\\b${genre.replace('-', '[- ]')}\\b`, 'i').test(lead ?? ''),
-      )
-      .map((genre) =>
-        genre === 'sci-fi' || genre === 'science fiction'
-          ? 'Science fiction'
-          : genre.replace(/\b\w/g, (character) => character.toUpperCase()),
-      ),
+  const defining = found
+    .sort((left, right) => left.at - right.at)
+    .map(({ label }) => `${label.charAt(0).toLocaleUpperCase()}${label.slice(1)}`);
+  // "Animated" (defining sentence) already covers the keyword "Animation".
+  const keywords = leadKeywordGenres(lead).filter(
+    (genre) => !(genre === 'Animation' && defining.includes('Animated')),
   );
+
+  return unique([...defining, ...keywords]);
 };
 
 const awardsFrom = (movie: ExtractedWikipediaMovie): WikipediaMovie['awards'] => {
@@ -129,13 +264,13 @@ export class WikipediaMovieMapper {
       country: splitValues(infobox.country)[0] ?? null,
       certification: infobox.rating ?? infobox.certification ?? null,
       collection: infobox.series ?? infobox.collection ?? null,
-      budget: money(infobox.budget),
-      boxOffice: money(infobox.gross ?? infobox.box_office),
+      budget: parseMoney(infobox.budget),
+      boxOffice: parseMoney(infobox.gross ?? infobox.box_office),
       wikipediaUrl: movie.page.sourceUrl,
       pageId: movie.page.pageId,
       revisionId: movie.page.revisionId,
       imdbId: movie.input.imdbId ?? null,
-      genres: genresFrom(infobox, lead),
+      genres: parseGenres(infobox, lead),
       people,
       awards: awardsFrom(movie),
       sections: movie.sections,

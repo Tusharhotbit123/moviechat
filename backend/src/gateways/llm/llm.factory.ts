@@ -3,14 +3,35 @@ import type { LLMGateway, LLMProvider } from '@/interfaces/llm';
 import { logger } from '@/logger';
 import { createGeminiGateway } from './gemini.gateway.js';
 import { createGroqGateway } from './groq.gateway.js';
+import { createCloudflareGateway } from './cloudflare.gateway.js';
+import { createMistralGateway } from './mistral.gateway.js';
 import { createOllamaGateway } from './ollama.gateway.js';
 import { createOpenRouterGateway } from './openrouter.gateway.js';
+import { createSarvamGateway } from './sarvam.gateway.js';
 
 export class LLMFactory {
   private static readonly gateways = new Map<string, LLMGateway>();
 
   static getAnswerGateway(): LLMGateway {
     return LLMFactory.getOrCreate(env.ANSWER_PROVIDER, env.ANSWER_MODEL);
+  }
+
+  /**
+   * The answer model, then the optional backup used when it fails or hits
+   * its rate limit (free tiers have small per-minute limits).
+   */
+  static getAnswerGateways(): LLMGateway[] {
+    return [
+      LLMFactory.getAnswerGateway(),
+      ...(env.ANSWER_FALLBACK_PROVIDER && env.ANSWER_FALLBACK_MODEL
+        ? [
+            LLMFactory.getOrCreate(
+              env.ANSWER_FALLBACK_PROVIDER,
+              env.ANSWER_FALLBACK_MODEL,
+            ),
+          ]
+        : []),
+    ];
   }
 
   static async initialize(): Promise<void> {
@@ -51,7 +72,8 @@ Answer Model     : ${answer.model}`,
           readinessTimeoutMs: env.OLLAMA_READINESS_TIMEOUT_MS,
           keepAlive: env.OLLAMA_KEEP_ALIVE,
           ...(env.OLLAMA_CONTEXT_LENGTH !== undefined
-            ? { contextLength: env.OLLAMA_CONTEXT_LENGTH } : {}),
+            ? { contextLength: env.OLLAMA_CONTEXT_LENGTH }
+            : {}),
         });
       case 'groq':
         return createGroqGateway({
@@ -63,6 +85,29 @@ Answer Model     : ${answer.model}`,
         return createGeminiGateway({
           model,
           apiKey: LLMFactory.required(env.GEMINI_API_KEY, 'GEMINI_API_KEY'),
+        });
+      case 'mistral':
+        return createMistralGateway({
+          model,
+          apiKey: LLMFactory.required(env.MISTRAL_API_KEY, 'MISTRAL_API_KEY'),
+          baseUrl: env.MISTRAL_BASE_URL,
+        });
+      case 'sarvam':
+        return createSarvamGateway({
+          model,
+          apiKey: LLMFactory.required(env.SARVAM_API_KEY, 'SARVAM_API_KEY'),
+          baseUrl: env.SARVAM_BASE_URL,
+          reasoningEffort: env.SARVAM_REASONING_EFFORT,
+        });
+      case 'cloudflare':
+        return createCloudflareGateway({
+          model,
+          apiToken: LLMFactory.required(env.CLOUDFLARE_API_TOKEN, 'CLOUDFLARE_API_TOKEN'),
+          accountId: LLMFactory.required(
+            env.CLOUDFLARE_ACCOUNT_ID,
+            'CLOUDFLARE_ACCOUNT_ID',
+          ),
+          baseUrl: env.CLOUDFLARE_BASE_URL,
         });
       case 'openrouter':
         return createOpenRouterGateway({

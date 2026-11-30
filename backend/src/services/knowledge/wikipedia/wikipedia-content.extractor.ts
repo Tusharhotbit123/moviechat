@@ -1,3 +1,4 @@
+import { EXCLUDED_SECTIONS } from './chunk-generator.service.js';
 import type { ExtractedSection } from './types.js';
 
 const entities: Record<string, string> = {
@@ -8,8 +9,6 @@ const entities: Record<string, string> = {
   gt: '>',
   nbsp: ' ',
 };
-const excluded =
-  /^(references|external links|see also|notes|bibliography|further reading|sources)$/i;
 
 const plainText = (value: string): string =>
   value
@@ -106,7 +105,7 @@ export class WikipediaContentExtractor {
       const start = (match.index ?? 0) + match[0].length;
       const end = matches[index + 1]?.index ?? html.length;
       const content = plainText(html.slice(start, end));
-      if (name && content && !excluded.test(name))
+      if (name && content && !EXCLUDED_SECTIONS.test(name))
         sections.push({ name, content, order: index + 1 });
     }
 
