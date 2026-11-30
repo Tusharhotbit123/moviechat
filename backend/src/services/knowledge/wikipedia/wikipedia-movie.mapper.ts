@@ -1,8 +1,4 @@
-import type {
-  ExtractedWikipediaMovie,
-  WikipediaMovie,
-  WikipediaPersonRole,
-} from './types.js';
+import type { ExtractedWikipediaMovie, WikipediaMovie, WikipediaPersonRole } from './types.js';
 
 const splitValues = (value?: string): string[] =>
   value
@@ -14,9 +10,11 @@ const unique = <T>(values: T[]): T[] => [...new Set(values)];
 const singleLine = (value: string): string => value.replace(/\s+/g, ' ').trim();
 
 const minutes = (value?: string): number | null => {
+
   const match = value?.match(/(\d{2,3})\s*(?:minutes?|mins?)/i);
 
   return match?.[1] ? Number(match[1]) : null;
+
 };
 
 /**
@@ -26,18 +24,20 @@ const minutes = (value?: string): number | null => {
  * (other currencies only) give null.
  */
 export const parseMoney = (value?: string): bigint | null => {
+
   const match = value
     ?.replace(/,/g, '')
     .match(/\$\s*(\d+(?:\.\d+)?)(?:\s*[–—-]\s*\$?\d+(?:\.\d+)?)?\s*(million|billion)?/i);
   if (!match?.[1]) return null;
-  const multiplier =
-    match[2]?.toLowerCase() === 'billion' ? 1_000_000_000 : match[2] ? 1_000_000 : 1;
+  const multiplier = match[2]?.toLowerCase() === 'billion' ? 1_000_000_000 : match[2] ? 1_000_000 : 1;
   const amount = Math.round(Number(match[1]) * multiplier);
 
   return Number.isSafeInteger(amount) ? BigInt(amount) : null;
+
 };
 
 const date = (value?: string): Date | null => {
+
   if (!value) return null;
   const iso = value.match(/\b\d{4}-\d{2}-\d{2}\b/)?.[0];
   const written = value.match(
@@ -46,6 +46,7 @@ const date = (value?: string): Date | null => {
   const parsed = new Date(iso ?? written ?? value);
 
   return Number.isNaN(parsed.valueOf()) ? null : parsed;
+
 };
 
 /**
@@ -139,9 +140,7 @@ const GENRE_TERMS = [
 
 /** The descriptor words of the defining sentence: "is a 2010 science fiction action film" → "2010 science fiction action". */
 const definingPhrase = (lead: string | null): string =>
-  lead?.match(
-    /\b(?:is|was) an? ([^.]{0,240}?)\b(?:film|movie|motion picture)s?\b/iu,
-  )?.[1] ?? '';
+  lead?.match(/\b(?:is|was) an? ([^.]{0,240}?)\b(?:film|movie|motion picture)s?\b/iu)?.[1] ?? '';
 
 /** The original keyword scan: these genre words anywhere in the lead. */
 const LEAD_KEYWORDS = [
@@ -167,12 +166,11 @@ const LEAD_KEYWORDS = [
 ];
 
 const leadKeywordGenres = (lead: string | null): string[] =>
-  LEAD_KEYWORDS.filter((genre) =>
-    new RegExp(`\\b${genre.replace('-', '[- ]')}\\b`, 'iu').test(lead ?? ''),
-  ).map((genre) =>
-    genre === 'sci-fi' || genre === 'science fiction'
-      ? 'Science fiction'
-      : `${genre.charAt(0).toLocaleUpperCase()}${genre.slice(1)}`,
+  LEAD_KEYWORDS.filter((genre) => new RegExp(`\\b${genre.replace('-', '[- ]')}\\b`, 'iu').test(lead ?? '')).map(
+    (genre) =>
+      genre === 'sci-fi' || genre === 'science fiction'
+        ? 'Science fiction'
+        : `${genre.charAt(0).toLocaleUpperCase()}${genre.slice(1)}`,
   );
 
 /**
@@ -183,10 +181,8 @@ const leadKeywordGenres = (lead: string | null): string[] =>
  * movie can belong to several genres; the keyword scan can include passing
  * mentions ("its musical score").
  */
-export const parseGenres = (
-  infobox: Record<string, string>,
-  lead: string | null,
-): string[] => {
+export const parseGenres = (infobox: Record<string, string>, lead: string | null): string[] => {
+
   const explicit = splitValues(infobox.genre ?? infobox.genres);
   if (explicit.length) return unique(explicit);
   let phrase = definingPhrase(lead).toLocaleLowerCase();
@@ -195,39 +191,40 @@ export const parseGenres = (
   // so match terms written with a hyphen first, then with spaces.
   for (const joiner of ['-', ' '])
     for (const term of GENRE_TERMS) {
+
       if (joiner === '-' && !term.includes(' ')) continue;
       const pattern = new RegExp(`\\b${term.replace(/ /gu, joiner)}\\b`, 'u');
       const match = pattern.exec(phrase);
       if (!match) continue;
       found.push({ at: match.index, label: match[0] });
       phrase = `${phrase.slice(0, match.index)}${' '.repeat(match[0].length)}${phrase.slice(match.index + match[0].length)}`;
+
     }
 
   const defining = found
     .sort((left, right) => left.at - right.at)
     .map(({ label }) => `${label.charAt(0).toLocaleUpperCase()}${label.slice(1)}`);
   // "Animated" (defining sentence) already covers the keyword "Animation".
-  const keywords = leadKeywordGenres(lead).filter(
-    (genre) => !(genre === 'Animation' && defining.includes('Animated')),
-  );
+  const keywords = leadKeywordGenres(lead).filter((genre) => !(genre === 'Animation' && defining.includes('Animated')));
 
   return unique([...defining, ...keywords]);
+
 };
 
 const awardsFrom = (movie: ExtractedWikipediaMovie): WikipediaMovie['awards'] => {
+
   const content = movie.sections
     .filter(({ name }) => /awards?|accolades?/i.test(name))
     .map(({ content: value }) => value)
     .join('\n');
-  const names = [...content.matchAll(/\b([A-Z][A-Za-z&' -]{2,60}\sAwards?)\b/g)].map(
-    (match) => match[1]!.trim(),
-  );
+  const names = [...content.matchAll(/\b([A-Z][A-Za-z&' -]{2,60}\sAwards?)\b/g)].map((match) => match[1]!.trim());
 
   return unique(names).map((name) => ({
     name,
     category: 'Unspecified',
     won: new RegExp(`(?:won|winner)[^.]{0,80}${name}`, 'i').test(content),
   }));
+
 };
 
 const peopleFields: Array<[WikipediaPersonRole, string[]]> = [
@@ -241,17 +238,17 @@ const peopleFields: Array<[WikipediaPersonRole, string[]]> = [
 ];
 
 export class WikipediaMovieMapper {
+
   static map(movie: ExtractedWikipediaMovie): WikipediaMovie {
+
     const { infobox } = movie;
     const released = date(infobox.released ?? infobox.release_date);
-    const lead =
-      movie.sections.find((section) => section.name === 'Lead')?.content ?? null;
+    const lead = movie.sections.find((section) => section.name === 'Lead')?.content ?? null;
     const people = peopleFields.flatMap(([role, fields]) =>
       unique(fields.flatMap((field) => splitValues(infobox[field]))).map((name) => ({
         name,
         role,
-      })),
-    );
+      })));
 
     return {
       title: singleLine(infobox.name || movie.input.title),
@@ -276,5 +273,7 @@ export class WikipediaMovieMapper {
       sections: movie.sections,
       infobox,
     };
+
   }
+
 }

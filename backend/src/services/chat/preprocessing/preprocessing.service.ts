@@ -10,6 +10,7 @@ import {
 } from './types.js';
 
 const configuredProcessors = (): QueryProcessor[] => {
+
   const disabled = new Set(
     env.PREPROCESSING_DISABLED_PROCESSORS.split(',')
       .map((name) => name.trim())
@@ -17,33 +18,36 @@ const configuredProcessors = (): QueryProcessor[] => {
   );
 
   return defaultProcessors().filter((processor) => !disabled.has(processor.name));
+
 };
 
 const execute = (
   query: string,
   processors: readonly QueryProcessor[],
 ): { result: CanonicalQuery; executionTimeMs: number } => {
+
   const startedAt = performance.now();
   let context: ProcessingContext = emptyContext(query);
 
-  for (const processor of processors)
-    context = { ...processor.process(context), originalQuery: context.originalQuery };
+  for (const processor of processors) context = { ...processor.process(context), originalQuery: context.originalQuery };
 
   return { result: context, executionTimeMs: performance.now() - startedAt };
+
 };
 
 export class QueryPreprocessingService {
-  static process(
-    query: string,
-    processors: readonly QueryProcessor[] = configuredProcessors(),
-  ): CanonicalQuery {
+
+  static process(query: string, processors: readonly QueryProcessor[] = configuredProcessors()): CanonicalQuery {
+
     return execute(query, processors).result;
+
   }
 
   static debug(
     query: string,
     processors: readonly QueryProcessor[] = configuredProcessors(),
   ): PreprocessingDebugResult {
+
     const { result, executionTimeMs } = execute(query, processors);
 
     return {
@@ -52,5 +56,7 @@ export class QueryPreprocessingService {
       stageCount: processors.length,
       executionTimeMs,
     };
+
   }
+
 }

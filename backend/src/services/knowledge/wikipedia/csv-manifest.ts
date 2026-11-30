@@ -27,13 +27,19 @@ const normalizeHeader = (value: string) =>
     .replace(/[\s_-]+/gu, '');
 
 const fail = (details: ManifestDiagnostic[]): never => {
+
   throw new ManifestValidationError(details);
+
 };
 
 export const decodeUtf8Csv = (input: Uint8Array): string => {
+
   try {
+
     return new TextDecoder('utf-8', { fatal: true }).decode(input);
+
   } catch {
+
     return fail([
       {
         row: 1,
@@ -44,11 +50,15 @@ export const decodeUtf8Csv = (input: Uint8Array): string => {
         message: 'file could not be decoded',
       },
     ]);
+
   }
+
 };
 
 const parseRecords = (csv: string): { record: string[] }[] => {
+
   try {
+
     return parse(csv, {
       bom: true,
       info: true,
@@ -56,7 +66,9 @@ const parseRecords = (csv: string): { record: string[] }[] => {
       skip_empty_lines: true,
       trim: true,
     }) as unknown as { record: string[] }[];
+
   } catch (error) {
+
     const details = error as { lines?: unknown; code?: unknown };
 
     return fail([
@@ -69,16 +81,17 @@ const parseRecords = (csv: string): { record: string[] }[] => {
         message: 'malformed CSV',
       },
     ]);
+
   }
+
 };
 
 const resolveColumns = (headers: string[], mapping: ManifestColumnMapping) => {
+
   const normalized = headers.map(normalizeHeader);
   const duplicates = normalized
     .map((value, index) => ({ value, index }))
-    .filter(
-      ({ value }, index, values) => values.findIndex((c) => c.value === value) !== index,
-    );
+    .filter(({ value }, index, values) => values.findIndex((c) => c.value === value) !== index);
   if (duplicates.length)
     fail(
       duplicates.map(({ index }) => ({
@@ -91,20 +104,16 @@ const resolveColumns = (headers: string[], mapping: ManifestColumnMapping) => {
       })),
     );
   const find = (requested: string | undefined, aliases: string[]) => {
+
     const target = requested ? normalizeHeader(requested) : undefined;
 
-    return target
-      ? normalized.indexOf(target)
-      : normalized.findIndex((value) => aliases.includes(value));
+    return target ? normalized.indexOf(target) : normalized.findIndex((value) => aliases.includes(value));
+
   };
   const title = find(mapping.title, ['title']);
   const year = find(mapping.year, ['year']);
   const imdbId = find(mapping.imdbId, ['imdbid', 'imdb']);
-  const missing = (
-    field: 'title' | 'year' | 'imdb_id',
-    expected: string,
-    message: string,
-  ) => ({
+  const missing = (field: 'title' | 'year' | 'imdb_id', expected: string, message: string) => ({
     row: 1,
     field,
     received: null,
@@ -113,30 +122,21 @@ const resolveColumns = (headers: string[], mapping: ManifestColumnMapping) => {
     message,
   });
   const details: ManifestDiagnostic[] = [
-    ...(title < 0
-      ? [missing('title', 'a title header', 'required header is missing')]
-      : []),
+    ...(title < 0 ? [missing('title', 'a title header', 'required header is missing')] : []),
     ...(year < 0 ? [missing('year', 'a year header', 'required header is missing')] : []),
     ...(mapping.imdbId && imdbId < 0
-      ? [
-          missing(
-            'imdb_id',
-            `header ${JSON.stringify(mapping.imdbId)}`,
-            'mapped optional header was not found',
-          ),
-        ]
+      ? [missing('imdb_id', `header ${JSON.stringify(mapping.imdbId)}`, 'mapped optional header was not found')]
       : []),
   ];
   if (details.length) fail(details);
 
   return { title, year, imdbId };
+
 };
 
 /** Parses and validates a movie CSV; throws ManifestValidationError listing every bad row. */
-export const parseMovieManifest = (
-  csv: string,
-  mapping: ManifestColumnMapping = {},
-): MovieManifestRow[] => {
+export const parseMovieManifest = (csv: string, mapping: ManifestColumnMapping = {}): MovieManifestRow[] => {
+
   const records = parseRecords(csv);
   if (records.length < 2)
     fail([
@@ -154,12 +154,12 @@ export const parseMovieManifest = (
   const seen = new Set<string>();
   const errors: ManifestDiagnostic[] = [];
   for (const [index, entry] of records.slice(1).entries()) {
+
     const rowNumber = index + 2;
     const title = entry.record[columns.title]?.trim() ?? '';
     const rawYear = entry.record[columns.year]?.trim() ?? '';
     const year = Number(rawYear);
-    const imdbId =
-      columns.imdbId >= 0 ? (entry.record[columns.imdbId]?.trim() ?? '') : '';
+    const imdbId = columns.imdbId >= 0 ? (entry.record[columns.imdbId]?.trim() ?? '') : '';
     const before = errors.length;
     if (!title)
       errors.push({
@@ -206,8 +206,10 @@ export const parseMovieManifest = (
       ...(imdbId ? { imdbId: imdbId.toLocaleLowerCase() } : {}),
       rowNumber,
     });
+
   }
   if (errors.length) fail(errors);
 
   return rows;
+
 };

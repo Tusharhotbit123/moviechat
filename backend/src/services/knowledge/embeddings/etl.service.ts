@@ -8,6 +8,7 @@ import {
 
 /** Entry point retained for queue compatibility. CSV movie manifests are the only ingestion input. */
 export class EtlService {
+
   static ingest(
     type: string,
     input: unknown,
@@ -16,9 +17,11 @@ export class EtlService {
     event?: (value: IngestionEvent) => Promise<void>,
     checkpoint?: () => Promise<IngestionCheckpointResult>,
   ): Promise<IngestionRunResult> {
-    if (type !== 'csv')
-      throw new BadRequestException('Only movie CSV ingestion is supported');
+
+    if (type !== 'csv') throw new BadRequestException('Only movie CSV ingestion is supported');
 
     return WikipediaService.ingest(input, progress, log, event, checkpoint);
+
   }
+
 }

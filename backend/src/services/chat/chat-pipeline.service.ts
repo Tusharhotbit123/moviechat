@@ -1,28 +1,16 @@
 import type { TurnOutcome } from '@/services/chat/turn-outcome.interface.js';
 import type { GenerationResult } from '@/services/chat/generation/generation-engine.interface.js';
-import type {
-  PromptAssemblyResult,
-  PromptMessage,
-} from '@/services/chat/prompt-assembly/prompt-assembly.interface.js';
+import type { PromptAssemblyResult, PromptMessage } from '@/services/chat/prompt-assembly/prompt-assembly.interface.js';
 import { PipelineTrace } from '@/config/logger';
 import {
   CatalogQueryRepository,
   MovieFactsRepository,
   type MovieMatch,
   MovieMatchRepository,
-} from '@/repositories/catalog';
-import {
-  GroundingService,
-  LLMGenerationEngine,
-  NOT_FOUND,
-  parseRetrieveRequest,
-} from './generation/index.js';
+} from '@/repositories/movie-metadata';
+import { GroundingService, LLMGenerationEngine, NOT_FOUND, parseRetrieveRequest } from './generation/index.js';
 import { extractDbOperation, renderDbResult } from './postprocessing/db-operation.js';
-import {
-  CitationMapper,
-  CitationNormalizer,
-  ResponsePostProcessingEngine,
-} from './postprocessing/index.js';
+import { CitationMapper, CitationNormalizer, ResponsePostProcessingEngine } from './postprocessing/index.js';
 import { QueryPreprocessingService } from './preprocessing/index.js';
 import { PromptAssemblyEngine } from './prompt-assembly/index.js';
 import { type RetrievalResult, RetrievalService } from './retrieval/retrieval.service.js';
@@ -48,11 +36,13 @@ const traced = async <T>(
   run: () => T | Promise<T>,
   fields: (result: T) => Record<string, unknown>,
 ): Promise<T> => {
+
   const startedAt = performance.now();
   const result = await run();
   PipelineTrace.stage(title, icon, fields(result), startedAt);
 
   return result;
+
 };
 
 /**
@@ -60,6 +50,7 @@ const traced = async <T>(
  * assists and verifies (see docs/message-response-cycle.md).
  */
 export class ChatPipeline {
+
   /**
    * The prompt for one turn: when retrieval is relevant, the retrieved chunks,
    * catalog facts (matched movies first, then the chunks' movies) and related
@@ -70,6 +61,7 @@ export class ChatPipeline {
     retrieval: RetrievalResult,
     history: readonly PromptMessage[],
   ): Promise<PromptAssemblyResult> {
+
     const movieIds = retrieval.relevant
       ? [
           ...new Set([
@@ -90,11 +82,14 @@ export class ChatPipeline {
       related,
       history,
     });
+
   }
 
   static async run(input: ChatPipelineInput): Promise<TurnOutcome> {
+
     const startedAt = performance.now();
     try {
+
       const { normalizedQuery } = await traced(
         'PREPROCESS',
         '🧹',
@@ -107,13 +102,10 @@ export class ChatPipeline {
       // (<retrieve movie="…"/>) or a whole section, e.g. the plot for an ending
       // (<retrieve movie="…" section="Plot"/>); fetch it and ask once more.
       const request = parseRetrieveRequest(turn.generation.response);
-      const requested = request
-        ? await MovieMatchRepository.byTitle(request.movie, request.year)
-        : null;
+      const requested = request ? await MovieMatchRepository.byTitle(request.movie, request.year) : null;
       if (
-        requested &&
-        (request?.section ||
-          !turn.retrieval.matched.some(({ movieId }) => movieId === requested.movieId))
+        requested
+        && (request?.section || !turn.retrieval.matched.some(({ movieId }) => movieId === requested.movieId))
       )
         turn = await ChatPipeline.answer(
           input,
@@ -129,11 +121,7 @@ export class ChatPipeline {
       const grounding = await traced(
         'GROUNDING',
         '🧷',
-        () =>
-          GroundingService.check(
-            CitationNormalizer.apply(extracted.text),
-            prompt.references,
-          ),
+        () => GroundingService.check(CitationNormalizer.apply(extracted.text), prompt.references),
         ({ grounded, rule }) => ({ grounded, rule }),
       );
       const operation = extracted.operation;
@@ -145,9 +133,7 @@ export class ChatPipeline {
             () =>
               CatalogQueryRepository.run(
                 operation,
-                retrieval.matched.length > 1 &&
-                  operation.op !== 'filmography' &&
-                  operation.op !== 'related'
+                retrieval.matched.length > 1 && operation.op !== 'filmography' && operation.op !== 'related'
                   ? retrieval.matched.map(({ movieId }) => movieId)
                   : [],
               ),
@@ -156,12 +142,8 @@ export class ChatPipeline {
         : null;
 
       // An invalid lookup is ignored: the model's own (grounded) text stands.
-      const lead =
-        grounding.grounded && grounding.answer !== NOT_FOUND ? grounding.answer : DB_LEAD;
-      const answer =
-        operation && dbResult
-          ? `${lead}\n${renderDbResult(operation, dbResult)}`
-          : grounding.answer;
+      const lead = grounding.grounded && grounding.answer !== NOT_FOUND ? grounding.answer : DB_LEAD;
+      const answer = operation && dbResult ? `${lead}\n${renderDbResult(operation, dbResult)}` : grounding.answer;
       const { message: cleaned } = ResponsePostProcessingEngine.process({
         generation: { ...generation, response: answer },
       });
@@ -170,9 +152,7 @@ export class ChatPipeline {
         ...cited.map((reference) => ({
           id: reference.kind === 'chunk' ? reference.id : `catalog:${reference.id}`,
           documentId: reference.id,
-          title: reference.section
-            ? `${reference.movieTitle} — ${reference.section}`
-            : reference.movieTitle,
+          title: reference.section ? `${reference.movieTitle} — ${reference.section}` : reference.movieTitle,
           content: reference.text,
           sourceUri: reference.sourceUri,
           score: 1,
@@ -194,12 +174,10 @@ export class ChatPipeline {
         { totalRequestTimeMs: Math.round((performance.now() - startedAt) * 100) / 100 },
         performance.now(),
       );
-      const emptyLookup =
-        operation !== null && operation.op !== 'count' && !dbResult?.rows.length;
+      const emptyLookup = operation !== null && operation.op !== 'count' && !dbResult?.rows.length;
 
       return {
-        status:
-          message === NOT_FOUND || emptyLookup ? 'INSUFFICIENT_EVIDENCE' : 'SUCCESS',
+        status: message === NOT_FOUND || emptyLookup ? 'INSUFFICIENT_EVIDENCE' : 'SUCCESS',
         answer: message,
         sources,
         metadata: {
@@ -215,14 +193,14 @@ export class ChatPipeline {
           retrievedChunks: retrieval.chunks.length,
           grounded: grounding.grounded,
           groundingRule: grounding.rule,
-          ...(operation
-            ? { dbOperation: operation, dbRows: dbResult?.rows.length ?? 0 }
-            : {}),
+          ...(operation ? { dbOperation: operation, dbRows: dbResult?.rows.length ?? 0 } : {}),
           ...(extracted.invalid ? { dbOperationInvalid: true } : {}),
         },
         generation,
       };
+
     } catch (error) {
+
       PipelineTrace.failure('PIPELINE', error, startedAt);
 
       return {
@@ -232,7 +210,9 @@ export class ChatPipeline {
         metadata: {},
         error: error instanceof Error ? error.message : String(error),
       };
+
     }
+
   }
 
   /** Retrieve (optionally for a movie or section the model asked for), build the prompt, call the model. */
@@ -247,6 +227,7 @@ export class ChatPipeline {
     prompt: PromptAssemblyResult;
     generation: GenerationResult;
   }> {
+
     const retrieval = await traced(
       stage,
       '🔍',
@@ -283,5 +264,7 @@ export class ChatPipeline {
     );
 
     return { retrieval, prompt, generation };
+
   }
+
 }

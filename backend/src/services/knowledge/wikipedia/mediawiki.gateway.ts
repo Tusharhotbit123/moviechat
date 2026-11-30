@@ -6,15 +6,19 @@ import { logger } from '@/config/logger';
 type ApiValue = Record<string, unknown>;
 
 export class MediaWikiGateway {
+
   private static tail: Promise<void> = Promise.resolve();
   private static readonly inFlight = new Map<string, Promise<ApiValue>>();
   private static logSink: ((message: string) => Promise<void>) | undefined;
 
   static setLogSink(sink?: (message: string) => Promise<void>): void {
+
     MediaWikiGateway.logSink = sink;
+
   }
 
   static get(params: Record<string, string | number>): Promise<ApiValue> {
+
     const url = new URL(env.MEDIAWIKI_API_URL);
     for (const [key, value] of Object.entries({
       action: 'query',
@@ -31,17 +35,23 @@ export class MediaWikiGateway {
     MediaWikiGateway.inFlight.set(key, request);
     void request.then(
       () => {
+
         MediaWikiGateway.inFlight.delete(key);
+
       },
       () => {
+
         MediaWikiGateway.inFlight.delete(key);
+
       },
     );
 
     return request;
+
   }
 
   private static enqueue<T>(operation: () => Promise<T>): Promise<T> {
+
     const result = MediaWikiGateway.tail.then(operation, operation);
     MediaWikiGateway.tail = result.then(
       () => undefined,
@@ -49,48 +59,46 @@ export class MediaWikiGateway {
     );
 
     return result;
+
   }
 
   private static async request(url: URL, cacheKey: string): Promise<ApiValue> {
+
     const cached = await prisma.mediaWikiApiCache.findUnique({
       where: { key: cacheKey },
     });
     if (cached && cached.expiresAt > new Date()) return cached.response as ApiValue;
     for (let attempt = 0; attempt <= env.MEDIAWIKI_MAX_RETRIES; attempt++) {
+
       try {
+
         const response = await fetch(url, {
           method: 'GET',
           headers: {
             'User-Agent': env.MEDIAWIKI_USER_AGENT,
-            Accept: 'application/json',
+            'Accept': 'application/json',
             'Accept-Encoding': 'gzip',
           },
           signal: AbortSignal.timeout(env.MEDIAWIKI_REQUEST_TIMEOUT_MS),
         });
         const retryAfter = response.headers.get('retry-after');
         if (response.status === 429 || response.status === 503) {
-          await MediaWikiGateway.logSink?.(
-            `MediaWiki HTTP ${response.status}; honoring Retry-After and retrying`,
-          );
-          if (attempt === env.MEDIAWIKI_MAX_RETRIES)
-            throw new Error(`MediaWiki returned HTTP ${response.status}`);
+
+          await MediaWikiGateway.logSink?.(`MediaWiki HTTP ${response.status}; honoring Retry-After and retrying`);
+          if (attempt === env.MEDIAWIKI_MAX_RETRIES) throw new Error(`MediaWiki returned HTTP ${response.status}`);
           await MediaWikiGateway.backoff(attempt, retryAfter);
           continue;
+
         }
         if (!response.ok) throw new Error(`MediaWiki returned HTTP ${response.status}`);
         const body = (await response.json()) as ApiValue;
-        if (
-          body.error &&
-          typeof body.error === 'object' &&
-          (body.error as ApiValue).code === 'maxlag'
-        ) {
-          await MediaWikiGateway.logSink?.(
-            'MediaWiki maxlag response; backing off before retry',
-          );
-          if (attempt === env.MEDIAWIKI_MAX_RETRIES)
-            throw new Error('MediaWiki remained lagged');
+        if (body.error && typeof body.error === 'object' && (body.error as ApiValue).code === 'maxlag') {
+
+          await MediaWikiGateway.logSink?.('MediaWiki maxlag response; backing off before retry');
+          if (attempt === env.MEDIAWIKI_MAX_RETRIES) throw new Error('MediaWiki remained lagged');
           await MediaWikiGateway.backoff(attempt, retryAfter);
           continue;
+
         }
         const cacheBody = body as Prisma.InputJsonObject;
         await prisma.mediaWikiApiCache.upsert({
@@ -107,32 +115,30 @@ export class MediaWikiGateway {
         });
 
         return body;
+
       } catch (error) {
+
         if (attempt === env.MEDIAWIKI_MAX_RETRIES) throw error;
-        logger.warn(
-          { attempt: attempt + 1, url: url.toString(), error },
-          'Retrying MediaWiki request',
-        );
+        logger.warn({ attempt: attempt + 1, url: url.toString(), error }, 'Retrying MediaWiki request');
         await MediaWikiGateway.logSink?.(
           `MediaWiki request failed (attempt ${attempt + 1}): ${error instanceof Error ? error.message : 'unknown error'}`,
         );
         await MediaWikiGateway.backoff(attempt);
+
       }
+
     }
     throw new Error('MediaWiki request failed');
+
   }
 
-  private static async backoff(
-    attempt: number,
-    retryAfter?: string | null,
-  ): Promise<void> {
-    const headerMs =
-      retryAfter && /^\d+$/.test(retryAfter) ? Number(retryAfter) * 1000 : 0;
-    const delay = Math.max(
-      headerMs,
-      env.MEDIAWIKI_BACKOFF_MS * 2 ** attempt + Math.random() * 250,
-    );
+  private static async backoff(attempt: number, retryAfter?: string | null): Promise<void> {
+
+    const headerMs = retryAfter && /^\d+$/.test(retryAfter) ? Number(retryAfter) * 1000 : 0;
+    const delay = Math.max(headerMs, env.MEDIAWIKI_BACKOFF_MS * 2 ** attempt + Math.random() * 250);
     logger.warn({ attempt: attempt + 1, delay }, 'MediaWiki backoff');
     await new Promise((resolve) => setTimeout(resolve, delay));
+
   }
+
 }

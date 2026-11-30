@@ -1,8 +1,5 @@
 import { env } from '@/config';
-import type {
-  GenerationOptions,
-  GenerationResult,
-} from '@/services/chat/generation/generation-engine.interface.js';
+import type { GenerationOptions, GenerationResult } from '@/services/chat/generation/generation-engine.interface.js';
 import type { PromptAssemblyResult } from '@/services/chat/prompt-assembly/prompt-assembly.interface.js';
 import { estimateTokens } from '@/services/chat/text.js';
 import { LlmClient } from '@/services/llm/llm.client.js';
@@ -12,10 +9,9 @@ import { LlmClient } from '@/services/llm/llm.client.js';
  * or returns nothing. The reply is plain text; cancellation is not retried.
  */
 export class LLMGenerationEngine {
-  static async generate(
-    prompt: PromptAssemblyResult,
-    options: GenerationOptions = {},
-  ): Promise<GenerationResult> {
+
+  static async generate(prompt: PromptAssemblyResult, options: GenerationOptions = {}): Promise<GenerationResult> {
+
     const startedAt = performance.now();
     const maxTokens = options.maxTokens ?? env.ANSWER_MAX_TOKENS;
     const messages = [
@@ -26,7 +22,9 @@ export class LLMGenerationEngine {
     let lastError: unknown = new Error('No LLM endpoint is configured');
 
     for (const endpoint of LlmClient.endpoints()) {
+
       try {
+
         const response = await LlmClient.chat(endpoint, {
           messages,
           temperature: options.temperature ?? 0.2,
@@ -44,12 +42,18 @@ export class LLMGenerationEngine {
           generationTimeMs: performance.now() - startedAt,
           finishReason: outputTokens >= maxTokens ? 'length' : 'stop',
         });
+
       } catch (error) {
+
         if (options.signal?.aborted) throw error;
         lastError = error;
+
       }
+
     }
 
     throw lastError;
+
   }
+
 }

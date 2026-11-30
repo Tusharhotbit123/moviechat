@@ -3,8 +3,8 @@ import type {
   PromptMessage,
   PromptReference,
 } from '@/services/chat/prompt-assembly/prompt-assembly.interface.js';
-import type { CompactRetrievedChunk } from '@/services/chat/retrieval/retrieval.types.js';
-import type { MovieFacts } from '@/repositories/catalog';
+import type { CompactRetrievedChunk } from '@/services/chat/retrieval/retrieval.service.js';
+import type { MovieFacts } from '@/repositories/movie-metadata';
 import { asRecord, estimateTokens } from '@/services/chat/text.js';
 import { SYSTEM_PROMPT } from './system-prompt.js';
 
@@ -45,9 +45,7 @@ export const factLine = (facts: MovieFacts): string =>
     facts.writers.length ? `written by ${facts.writers.join(', ')}` : null,
     facts.producers.length ? `produced by ${facts.producers.join(', ')}` : null,
     facts.composers.length ? `music by ${facts.composers.join(', ')}` : null,
-    facts.cinematographers.length
-      ? `cinematography by ${facts.cinematographers.join(', ')}`
-      : null,
+    facts.cinematographers.length ? `cinematography by ${facts.cinematographers.join(', ')}` : null,
     facts.editors.length ? `edited by ${facts.editors.join(', ')}` : null,
     facts.runtimeMinutes ? `runtime ${facts.runtimeMinutes} minutes` : null,
     facts.genres.length ? `genres: ${facts.genres.join(', ')}` : null,
@@ -60,36 +58,45 @@ export const factLine = (facts: MovieFacts): string =>
     .join('; ');
 
 const chunkYear = (chunk: CompactRetrievedChunk): string | undefined => {
+
   const year = asRecord(chunk.metadata).movieYear;
 
   return typeof year === 'number' && year > 0 ? String(year) : undefined;
+
 };
 
 /** The most recent messages that fit the history budget, oldest first. */
 const recentHistory = (history: readonly PromptMessage[]): PromptMessage[] => {
+
   const kept: PromptMessage[] = [];
   let used = 0;
   for (const message of [...history].reverse()) {
-    const content =
-      message.content.length > HISTORY_MESSAGE_CHARACTERS
+
+    const content
+      = message.content.length > HISTORY_MESSAGE_CHARACTERS
         ? `${message.content.slice(0, HISTORY_MESSAGE_CHARACTERS)}…`
         : message.content;
     const tokens = estimateTokens(content);
     if (used + tokens > HISTORY_TOKEN_BUDGET) break;
     kept.unshift({ role: message.role, content });
     used += tokens;
+
   }
   // A chat must not start with an assistant turn.
   while (kept[0]?.role === 'assistant') kept.shift();
 
   return kept;
+
 };
 
 export class PromptAssemblyEngine {
+
   static assemble(input: PromptAssemblyInput): PromptAssemblyResult {
+
     const references: PromptReference[] = [];
     const factBlock = (list: readonly MovieFacts[]) =>
       list.map((facts) => {
+
         const ref = `F${references.filter(({ kind }) => kind === 'fact').length + 1}`;
         const text = factLine(facts);
         references.push({
@@ -102,6 +109,7 @@ export class PromptAssemblyEngine {
         });
 
         return `[${ref}] ${safe(text)}`;
+
       });
     const facts = factBlock(input.facts);
     const related = factBlock(input.related);
@@ -111,6 +119,7 @@ export class PromptAssemblyEngine {
     const groups = new Map<string, Group>();
     let used = 0;
     for (const chunk of input.chunks) {
+
       const tokens = estimateTokens(chunk.text);
       if (used + tokens > SOURCE_TOKEN_BUDGET) continue;
       used += tokens;
@@ -131,6 +140,7 @@ export class PromptAssemblyEngine {
       };
       group.lines.push(`[${ref}] (${chunk.section ?? 'Article'}) ${safe(chunk.text)}`);
       groups.set(movieTitle, group);
+
     }
 
     const sections = [
@@ -140,11 +150,11 @@ export class PromptAssemblyEngine {
         : null,
       groups.size
         ? `<sources>\n${[...groups]
-            .map(
-              ([title, { year, lines }]) =>
-                `<movie title="${title.replace(/"/gu, "'")}"${year ? ` year="${year}"` : ''}>\n${lines.join('\n\n')}\n</movie>`,
-            )
-            .join('\n')}\n</sources>`
+          .map(
+            ([title, { year, lines }]) =>
+              `<movie title="${title.replace(/"/gu, '\'')}"${year ? ` year="${year}"` : ''}>\n${lines.join('\n\n')}\n</movie>`,
+          )
+          .join('\n')}\n</sources>`
         : null,
     ].filter(Boolean);
     const userPrompt = `${
@@ -158,9 +168,11 @@ export class PromptAssemblyEngine {
       history: Object.freeze(history),
       references: Object.freeze(references),
       estimatedTokens:
-        estimateTokens(SYSTEM_PROMPT) +
-        estimateTokens(userPrompt) +
-        history.reduce((sum, { content }) => sum + estimateTokens(content), 0),
+        estimateTokens(SYSTEM_PROMPT)
+        + estimateTokens(userPrompt)
+        + history.reduce((sum, { content }) => sum + estimateTokens(content), 0),
     });
+
   }
+
 }

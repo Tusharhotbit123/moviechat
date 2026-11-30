@@ -50,16 +50,16 @@ export const dbOperationSchema = z
   })
   .strict()
   .superRefine((value, context) => {
+
     const criteria = Object.keys(value.where).length;
-    if (value.op === 'related' && !value.movie)
-      context.addIssue({ code: 'custom', message: 'related needs a movie' });
-    if (value.op === 'top' && !value.sort)
-      context.addIssue({ code: 'custom', message: 'top needs a sort' });
+    if (value.op === 'related' && !value.movie) context.addIssue({ code: 'custom', message: 'related needs a movie' });
+    if (value.op === 'top' && !value.sort) context.addIssue({ code: 'custom', message: 'top needs a sort' });
     if ((value.op === 'filter' || value.op === 'filmography') && !criteria)
       context.addIssue({
         code: 'custom',
         message: `${value.op} needs at least one where field`,
       });
+
   });
 
 export type DbOperation = z.infer<typeof dbOperationSchema>;
@@ -84,18 +84,22 @@ const TAG = /<db>\s*([\s\S]*?)\s*<\/db>/iu;
 export const extractDbOperation = (
   reply: string,
 ): Readonly<{ text: string; operation: DbOperation | null; invalid: boolean }> => {
+
   const match = TAG.exec(reply);
   if (!match) return { text: reply, operation: null, invalid: false };
   const text = reply.replace(TAG, '').trim();
   try {
+
     const parsed = dbOperationSchema.safeParse(JSON.parse(match[1] ?? ''));
 
-    return parsed.success
-      ? { text, operation: parsed.data, invalid: false }
-      : { text, operation: null, invalid: true };
+    return parsed.success ? { text, operation: parsed.data, invalid: false } : { text, operation: null, invalid: true };
+
   } catch {
+
     return { text, operation: null, invalid: true };
+
   }
+
 };
 
 const money = (value: number): string =>
@@ -105,22 +109,24 @@ const money = (value: number): string =>
 
 /** The rows as list lines, showing the field the operation filtered or sorted on. */
 export const renderDbResult = (operation: DbOperation, result: DbResult): string => {
+
   if (operation.op === 'count') return `${result.count ?? 0} movies.`;
-  if (!result.rows.length)
-    return "I couldn't find any movies matching that in the knowledge base.";
-  const shown =
-    operation.sort?.field ?? (operation.where.runtime !== undefined ? 'runtime' : null);
+  if (!result.rows.length) return 'I couldn\'t find any movies matching that in the knowledge base.';
+  const shown = operation.sort?.field ?? (operation.where.runtime !== undefined ? 'runtime' : null);
 
   return result.rows
     .map(({ title, year, runtimeMinutes, boxOffice }) => {
-      const extra =
-        shown === 'runtime' && runtimeMinutes
+
+      const extra
+        = shown === 'runtime' && runtimeMinutes
           ? `, ${runtimeMinutes} min`
           : shown === 'box_office' && boxOffice
             ? `, ${money(boxOffice)}`
             : '';
 
       return `- ${title}${year ? ` (${year})` : ''}${extra}`;
+
     })
     .join('\n');
+
 };

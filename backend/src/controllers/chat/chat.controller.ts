@@ -1,8 +1,6 @@
 import type { Request, Response } from 'express';
-import { ValidationException } from '@/config/errors';
-import { chatRequestSchema } from '@/controllers/chat/chat-request.schema.js';
-import { success } from '@/controllers/api-response.js';
-import { ChatPipeline } from '@/services/chat/chat-pipeline.service.js';
+import { BadRequestException } from '@/config/errors';
+import { ChatPipeline, type ChatPipelineInput } from '@/services/chat/chat-pipeline.service.js';
 
 /**
  * The chat microservice's only endpoint: one question plus earlier messages
@@ -10,10 +8,14 @@ import { ChatPipeline } from '@/services/chat/chat-pipeline.service.js';
  * belong to the caller.
  */
 export class ChatController {
-  static async answer(req: Request, res: Response) {
-    const parsed = chatRequestSchema.safeParse(req.body);
-    if (!parsed.success) throw new ValidationException(parsed.error.flatten());
 
-    return success(res, await ChatPipeline.run(parsed.data));
+  static async answer(req: Request, res: Response): Promise<void> {
+
+    const { query, history } = (req.body ?? {}) as Partial<ChatPipelineInput>;
+    if (typeof query !== 'string' || !query.trim()) throw new BadRequestException('query is required');
+
+    res.json(await ChatPipeline.run({ query, history: Array.isArray(history) ? history : [] }));
+
   }
+
 }

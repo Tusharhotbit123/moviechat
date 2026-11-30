@@ -12,12 +12,13 @@ export type ManifestDiagnostic = Readonly<{
 
 /** A movie CSV that can't be ingested; the message lists every problem by row. */
 export class ManifestValidationError extends Error {
+
   readonly diagnostics: readonly ManifestDiagnostic[];
 
   constructor(diagnostics: readonly ManifestDiagnostic[]) {
+
     const byRow = new Map<number, ManifestDiagnostic[]>();
-    for (const item of diagnostics)
-      byRow.set(item.row, [...(byRow.get(item.row) ?? []), item]);
+    for (const item of diagnostics) byRow.set(item.row, [...(byRow.get(item.row) ?? []), item]);
     super(
       [...byRow.entries()]
         .map(([row, items]) =>
@@ -27,11 +28,12 @@ export class ManifestValidationError extends Error {
               (item) =>
                 `- ${item.field}: ${item.message} (received ${JSON.stringify(item.received)}; expected ${item.expected}; code ${item.code})`,
             ),
-          ].join('\n'),
-        )
+          ].join('\n'))
         .join('\n'),
     );
     this.name = 'ManifestValidationError';
     this.diagnostics = diagnostics;
+
   }
+
 }

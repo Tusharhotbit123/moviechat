@@ -1,9 +1,21 @@
-import type { RetrievedChunk } from '@/repositories/rag/retrieval.types.js';
-import type { CompactRetrievedChunk } from '@/services/chat/retrieval/retrieval.types.js';
-import { type MovieMatch, MovieMatchRepository } from '@/repositories/catalog';
-import { VectorRepository } from '@/repositories/rag';
+import type { MovieChunk } from '@/repositories/movie-chunks/movie-chunk.repository.js';
+import { type MovieMatch, MovieMatchRepository } from '@/repositories/movie-metadata';
+import { MovieChunkRepository } from '@/repositories/movie-chunks';
 import { LocalEmbeddingService } from '@/services/knowledge/embeddings';
 import { asRecord, STOP_WORDS } from '@/services/chat/text.js';
+
+/** A retrieved chunk as the pipeline uses it: text, where it came from, and its movie. */
+export type CompactRetrievedChunk = Readonly<{
+  id: string;
+  documentId?: string;
+  movieId?: string;
+  movieTitle?: string;
+  score: number;
+  source: string;
+  section?: string;
+  text: string;
+  metadata?: unknown;
+}>;
 
 /**
  * Retrieval: semantic search + entity match for candidates, BM25 to rerank.
@@ -74,9 +86,7 @@ const REFERENCE_WORDS = new Set([
 
 /** Light plural stemming: "sets" → "set", "themes" → "theme" (not "ss" words like "boss"). */
 const stem = (term: string): string =>
-  term.length > 3 && term.endsWith('s') && !term.endsWith('ss')
-    ? term.slice(0, -1)
-    : term;
+  term.length > 3 && term.endsWith('s') && !term.endsWith('ss') ? term.slice(0, -1) : term;
 
 export const terms = (text: string): string[] =>
   (text.toLocaleLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])
@@ -84,20 +94,19 @@ export const terms = (text: string): string[] =>
     .map(stem);
 
 const header = (chunk: CompactRetrievedChunk): string => {
+
   const value = asRecord(chunk.metadata).contextHeader;
 
-  return typeof value === 'string'
-    ? value
-    : `${chunk.movieTitle ?? ''} ${chunk.section ?? ''}`;
+  return typeof value === 'string' ? value : `${chunk.movieTitle ?? ''} ${chunk.section ?? ''}`;
+
 };
 
-const compact = (chunk: RetrievedChunk): CompactRetrievedChunk => {
+const compact = (chunk: MovieChunk): CompactRetrievedChunk => {
+
   const metadata = asRecord(chunk.metadata);
   const section = typeof metadata.section === 'string' ? metadata.section : undefined;
-  const movieTitle =
-    typeof metadata.movieTitle === 'string'
-      ? metadata.movieTitle
-      : chunk.title.replace(/\s+\(film\)$/iu, '');
+  const movieTitle
+    = typeof metadata.movieTitle === 'string' ? metadata.movieTitle : chunk.title.replace(/\s+\(film\)$/iu, '');
 
   return {
     id: chunk.id,
@@ -110,33 +119,29 @@ const compact = (chunk: RetrievedChunk): CompactRetrievedChunk => {
     text: chunk.content,
     metadata: chunk.metadata,
   };
+
 };
 
 /** BM25 scores of each chunk for the query, with IDF taken over the candidate pool. */
-export const bm25 = (
-  query: string,
-  chunks: readonly CompactRetrievedChunk[],
-): number[] => {
+export const bm25 = (query: string, chunks: readonly CompactRetrievedChunk[]): number[] => {
+
   const queryTerms = [...new Set(terms(query))];
   const docs = chunks.map((chunk) => terms(`${header(chunk)} ${chunk.text}`));
-  const average =
-    docs.reduce((sum, doc) => sum + doc.length, 0) / Math.max(1, docs.length);
-  const frequency = new Map(
-    queryTerms.map((term) => [term, docs.filter((doc) => doc.includes(term)).length]),
-  );
+  const average = docs.reduce((sum, doc) => sum + doc.length, 0) / Math.max(1, docs.length);
+  const frequency = new Map(queryTerms.map((term) => [term, docs.filter((doc) => doc.includes(term)).length]));
 
   return docs.map((doc) =>
     queryTerms.reduce((score, term) => {
+
       const tf = doc.filter((word) => word === term).length;
       if (!tf) return score;
       const df = frequency.get(term) ?? 0;
       const idf = Math.log(1 + (docs.length - df + 0.5) / (df + 0.5));
 
-      return (
-        score + (idf * tf * (K1 + 1)) / (tf + K1 * (1 - B + (B * doc.length) / average))
-      );
-    }, 0),
-  );
+      return score + (idf * tf * (K1 + 1)) / (tf + K1 * (1 - B + (B * doc.length) / average));
+
+    }, 0));
+
 };
 
 /**
@@ -150,6 +155,7 @@ export const rerank = (
   matchedIds: readonly string[],
   topN = TOP_N,
 ): CompactRetrievedChunk[] => {
+
   const scores = bm25(query, candidates);
   const byKeyword = candidates
     .map((chunk, index) => ({ chunk, score: scores[index] ?? 0 }))
@@ -159,30 +165,30 @@ export const rerank = (
   const bySemantic = [...candidates].sort((left, right) => right.score - left.score);
   const fused = new Map(candidates.map((chunk) => [chunk, 0]));
   for (const ranking of [byKeyword, bySemantic])
-    ranking.forEach((chunk, rank) =>
-      fused.set(chunk, (fused.get(chunk) ?? 0) + 1 / (RRF_K + rank + 1)),
-    );
-  const matched = (chunk: CompactRetrievedChunk) =>
-    matchedIds.includes(chunk.movieId ?? '') ? 1 : 0;
+    ranking.forEach((chunk, rank) => fused.set(chunk, (fused.get(chunk) ?? 0) + 1 / (RRF_K + rank + 1)));
+  const matched = (chunk: CompactRetrievedChunk) => (matchedIds.includes(chunk.movieId ?? '') ? 1 : 0);
   const ordered = [...candidates].sort(
-    (left, right) =>
-      matched(right) - matched(left) || (fused.get(right) ?? 0) - (fused.get(left) ?? 0),
+    (left, right) => matched(right) - matched(left) || (fused.get(right) ?? 0) - (fused.get(left) ?? 0),
   );
   const cap = matchedIds.length > 1 ? Math.ceil(topN / matchedIds.length) : topN;
   const taken = new Map<string, number>();
   const selected: CompactRetrievedChunk[] = [];
   for (const chunk of ordered) {
+
     if (selected.length >= topN) break;
     const movie = chunk.movieId ?? '';
     if (matchedIds.includes(movie) && (taken.get(movie) ?? 0) >= cap) continue;
     taken.set(movie, (taken.get(movie) ?? 0) + 1);
     selected.push(chunk);
+
   }
 
   return selected;
+
 };
 
 export class RetrievalService {
+
   /**
    * @param question the user's message as typed (entity match uses its capitals)
    * @param searchText the normalized message, used for embedding and BM25
@@ -195,15 +201,12 @@ export class RetrievalService {
     requested: readonly MovieMatch[] = [],
     section: string | null = null,
   ): Promise<RetrievalResult> {
+
     const [found, [embedding]] = await Promise.all([
       MovieMatchRepository.match(question),
       LocalEmbeddingService.embed([searchText]),
     ]);
-    const matched = [
-      ...new Map(
-        [...requested, ...found].map((movie) => [movie.movieId, movie]),
-      ).values(),
-    ].slice(0, 3);
+    const matched = [...new Map([...requested, ...found].map((movie) => [movie.movieId, movie])).values()].slice(0, 3);
     if (!embedding)
       return {
         chunks: [],
@@ -214,33 +217,19 @@ export class RetrievalService {
       };
 
     const sectionNames = section
-      ? [
-          ...new Set([
-            section,
-            section.charAt(0).toUpperCase() + section.slice(1).toLowerCase(),
-          ]),
-        ]
+      ? [...new Set([section, section.charAt(0).toUpperCase() + section.slice(1).toLowerCase()])]
       : [];
     const [requestedSection, global, ...scoped] = await Promise.all([
       sectionNames.length
         ? Promise.all(
-            requested.map(({ movieId, title }) =>
-              VectorRepository.exactEntitySearch([title], SECTION_CHUNKS, {
-                movieIds: [movieId],
-                sections: sectionNames,
-              }),
-            ),
+            requested.map(({ movieId }) => MovieChunkRepository.listByMovie(movieId, SECTION_CHUNKS, sectionNames)),
           ).then((rows) => rows.flat())
         : Promise.resolve([]),
-      VectorRepository.semanticSearch(embedding, GLOBAL_CANDIDATES),
-      ...matched.flatMap(({ movieId, title }) => [
-        VectorRepository.semanticSearch(embedding, PER_MOVIE_CANDIDATES, {
-          movieIds: [movieId],
-        }),
-        // Lowest chunk indexes: infobox and lead. Their semantic score is unknown, so 0.
-        VectorRepository.exactEntitySearch([title], LEAD_CHUNKS, {
-          movieIds: [movieId],
-        }).then((rows) => rows.map((row) => ({ ...row, score: 0 }))),
+      MovieChunkRepository.searchByEmbedding(embedding, GLOBAL_CANDIDATES),
+      ...matched.flatMap(({ movieId }) => [
+        MovieChunkRepository.searchByEmbedding(embedding, PER_MOVIE_CANDIDATES, movieId),
+        // Infobox and lead (first chunks); their score is 0, so ranking alone won't pick them.
+        MovieChunkRepository.listByMovie(movieId, LEAD_CHUNKS),
       ]),
     ]);
     const pool = new Map<string, CompactRetrievedChunk>();
@@ -256,13 +245,8 @@ export class RetrievalService {
           .map((chunk) => [chunk.id, pool.get(chunk.id) ?? chunk]),
       ).values(),
     ];
-    const candidates = [...pool.values()].filter(
-      ({ id }) => !pinned.some((chunk) => chunk.id === id),
-    );
-    const topSimilarity = (global ?? []).reduce(
-      (best, { score }) => Math.max(best, score),
-      0,
-    );
+    const candidates = [...pool.values()].filter(({ id }) => !pinned.some((chunk) => chunk.id === id));
+    const topSimilarity = (global ?? []).reduce((best, { score }) => Math.max(best, score), 0);
 
     // Every matched-movie chunk is already boosted, so the movie's own title
     // words only reward chunks that repeat it ("Dangal grossed…"); rank on the rest.
@@ -285,5 +269,7 @@ export class RetrievalService {
       relevant: matched.length > 0 || topSimilarity >= RELEVANCE_FLOOR,
       candidates: candidates.length + pinned.length,
     };
+
   }
+
 }

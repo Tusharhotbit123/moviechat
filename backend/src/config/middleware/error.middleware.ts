@@ -7,7 +7,9 @@ export const notFound: RequestHandler = (req, _res, next) =>
   next(new NotFoundException(`Route ${req.method} ${req.path} not found`));
 
 export const errorHandler: ErrorRequestHandler = (error: unknown, req, res, _next) => {
+
   if (error instanceof ZodError) {
+
     res.status(400).json({
       success: false,
       error: {
@@ -19,11 +21,11 @@ export const errorHandler: ErrorRequestHandler = (error: unknown, req, res, _nex
     });
 
     return;
+
   }
   const known = error instanceof HttpException;
   const status = known ? error.statusCode : 500;
-  if (status >= 500)
-    logger.error({ error, requestId: req.id, path: req.path }, 'Request failed');
+  if (status >= 500) logger.error({ error, requestId: req.id, path: req.path }, 'Request failed');
   res.status(status).json({
     success: false,
     error: {
@@ -33,4 +35,5 @@ export const errorHandler: ErrorRequestHandler = (error: unknown, req, res, _nex
       requestId: req.id,
     },
   });
+
 };

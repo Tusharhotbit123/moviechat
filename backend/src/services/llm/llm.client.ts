@@ -34,18 +34,22 @@ const TIMEOUT_MS = 120_000;
  * auth header and a couple of request fields, set from env below.
  */
 export class LlmClient {
+
   /** The answer model, then the optional fallback. */
   static endpoints(): LlmEndpoint[] {
+
     return [
       LlmClient.endpoint(env.ANSWER_PROVIDER, env.ANSWER_MODEL),
       ...(env.ANSWER_FALLBACK_PROVIDER && env.ANSWER_FALLBACK_MODEL
         ? [LlmClient.endpoint(env.ANSWER_FALLBACK_PROVIDER, env.ANSWER_FALLBACK_MODEL)]
         : []),
     ];
+
   }
 
   /** Sends one chat request; throws on an HTTP error or an empty reply, so the caller can fall back. */
   static async chat(endpoint: LlmEndpoint, request: LlmChatRequest): Promise<string> {
+
     const startedAt = performance.now();
     const response = await fetch(endpoint.url, {
       method: 'POST',
@@ -65,25 +69,23 @@ export class LlmClient {
     });
     const latencyMs = Math.round(performance.now() - startedAt);
     if (!response.ok) {
+
       const body = (await response.text()).slice(0, 500);
-      logger.warn(
-        { provider: endpoint.provider, status: response.status, latencyMs },
-        'LLM request failed',
-      );
+      logger.warn({ provider: endpoint.provider, status: response.status, latencyMs }, 'LLM request failed');
       throw new Error(`${endpoint.provider} returned HTTP ${response.status}: ${body}`);
+
     }
     const completion = (await response.json()) as Completion;
     const content = completion.choices?.[0]?.message?.content?.trim() ?? '';
-    logger.info(
-      { provider: endpoint.provider, model: endpoint.model, latencyMs },
-      'LLM request completed',
-    );
+    logger.info({ provider: endpoint.provider, model: endpoint.model, latencyMs }, 'LLM request completed');
     if (!content) throw new Error(`${endpoint.provider} returned an empty reply`);
 
     return content;
+
   }
 
   private static endpoint(provider: LlmEndpoint['provider'], model: string): LlmEndpoint {
+
     const url = (base: string) => `${base.replace(/\/+$/u, '')}/chat/completions`;
     switch (provider) {
       case 'cloudflare':
@@ -107,10 +109,7 @@ export class LlmClient {
           model,
           url: url(env.SARVAM_BASE_URL),
           headers: {
-            'api-subscription-key': LlmClient.required(
-              env.SARVAM_API_KEY,
-              'SARVAM_API_KEY',
-            ),
+            'api-subscription-key': LlmClient.required(env.SARVAM_API_KEY, 'SARVAM_API_KEY'),
           },
           extraBody: { reasoning_effort: env.SARVAM_REASONING_EFFORT },
         };
@@ -125,11 +124,15 @@ export class LlmClient {
           extraBody: {},
         };
     }
+
   }
 
   private static required(value: string | undefined, name: string): string {
+
     if (!value) throw new Error(`${name} is required for the configured LLM provider`);
 
     return value;
+
   }
+
 }

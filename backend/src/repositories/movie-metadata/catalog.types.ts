@@ -16,10 +16,8 @@ export type CatalogFilters = {
   award?: TextFilter;
   collection?: TextFilter;
 };
-export type CatalogGroupField =
-  'decade' | 'genre' | 'language' | 'year' | 'director' | 'country' | 'certification';
-export type CatalogSortField =
-  'rating' | 'release_date' | 'runtime' | 'popularity' | 'title';
+export type CatalogGroupField = 'decade' | 'genre' | 'language' | 'year' | 'director' | 'country' | 'certification';
+export type CatalogSortField = 'rating' | 'release_date' | 'runtime' | 'popularity' | 'title';
 export type CatalogSortDirection = 'asc' | 'desc';
 
 export interface CatalogRepository {
@@ -28,14 +26,7 @@ export interface CatalogRepository {
   countMovies(filters?: CatalogFilters): Promise<number>;
   filterMovies(filters: CatalogFilters): Promise<CatalogMovie[]>;
   listMovies(): Promise<CatalogMovie[]>;
-  groupMovies(
-    field: CatalogGroupField,
-    filters?: CatalogFilters,
-  ): Promise<Record<string, CatalogMovie[]>>;
-  sortMovies(
-    field: CatalogSortField,
-    direction: CatalogSortDirection,
-    movieIds?: string[],
-  ): Promise<CatalogMovie[]>;
+  groupMovies(field: CatalogGroupField, filters?: CatalogFilters): Promise<Record<string, CatalogMovie[]>>;
+  sortMovies(field: CatalogSortField, direction: CatalogSortDirection, movieIds?: string[]): Promise<CatalogMovie[]>;
   limitMovies(limit: number, movieIds?: string[]): Promise<CatalogMovie[]>;
 }

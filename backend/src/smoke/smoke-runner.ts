@@ -8,24 +8,26 @@ const normalize = (value: string): string =>
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
 
-const INSUFFICIENT_EVIDENCE_RESPONSE = "I couldn't find that in the knowledge base.";
+const INSUFFICIENT_EVIDENCE_RESPONSE = 'I couldn\'t find that in the knowledge base.';
 
 const includes = (values: string[], expected: string[]): boolean => {
+
   const normalized = values.map(normalize);
 
   return expected.every((item) => normalized.includes(normalize(item)));
+
 };
 
 const requireCheck = (condition: boolean, message: string): void => {
+
   if (!condition) throw new Error(message);
+
 };
 
 const validate = (expect: SmokeExpectation, turn: SmokeTurn): void => {
+
   if (expect.entities)
-    requireCheck(
-      includes(turn.resolvedMovies, expect.entities),
-      `expected entities ${expect.entities.join(', ')}`,
-    );
+    requireCheck(includes(turn.resolvedMovies, expect.entities), `expected entities ${expect.entities.join(', ')}`);
   if (expect.minimumChunks !== undefined)
     requireCheck(
       turn.retrievedChunks >= expect.minimumChunks,
@@ -64,35 +66,38 @@ const validate = (expect: SmokeExpectation, turn: SmokeTurn): void => {
     );
   if (expect.answerContainsAny)
     requireCheck(
-      expect.answerContainsAny.some((value) =>
-        normalize(turn.answer).includes(normalize(value)),
-      ),
+      expect.answerContainsAny.some((value) => normalize(turn.answer).includes(normalize(value))),
       `answer did not contain any of: ${expect.answerContainsAny.join(', ')}`,
     );
   if (expect.answerExcludes)
     requireCheck(
-      expect.answerExcludes.every(
-        (value) => !normalize(turn.answer).includes(normalize(value)),
-      ),
+      expect.answerExcludes.every((value) => !normalize(turn.answer).includes(normalize(value))),
       `answer repeated a forbidden unsupported claim`,
     );
+
 };
 
 export const runSmokeSuite = async (scenarios: SmokeScenario[]): Promise<void> => {
+
   for (const [index, scenario] of scenarios.entries()) {
+
     const session = new SmokeSession();
     let finalTurn: SmokeTurn | null = null;
     try {
+
       for (const query of scenario.turns) finalTurn = await session.turn(query);
       if (!finalTurn) throw new Error('scenario has no turns');
       validate(scenario.expect, finalTurn);
       process.stdout.write(`✓ ${index + 1}/${scenarios.length} ${scenario.id}\n`);
+
     } catch (error) {
-      process.stderr.write(
-        `✗ ${scenario.id}: ${error instanceof Error ? error.message : String(error)}\n`,
-      );
+
+      process.stderr.write(`✗ ${scenario.id}: ${error instanceof Error ? error.message : String(error)}\n`);
       throw error;
+
     }
+
   }
   process.stdout.write(`\n${scenarios.length} smoke scenarios passed\n`);
+
 };

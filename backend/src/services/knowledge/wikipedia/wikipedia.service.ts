@@ -16,8 +16,11 @@ import type {
 } from './types.js';
 
 export class WikipediaService {
+
   static parseManifest(csv: string, mapping: ManifestColumnMapping = {}): MovieCsvRow[] {
+
     return CsvIngestionService.parse(csv, mapping);
+
   }
 
   static ingest(
@@ -27,25 +30,33 @@ export class WikipediaService {
     event?: (value: IngestionEvent) => Promise<void>,
     checkpoint?: () => Promise<IngestionCheckpointResult>,
   ): Promise<IngestionRunResult> {
+
     return WikipediaIngestionService.ingest(input, progress, log, event, checkpoint);
+
   }
 
-  static resolve(
-    movie: MovieCsvRow,
-    onFetching?: () => Promise<void>,
-  ): Promise<WikipediaPage> {
+  static resolve(movie: MovieCsvRow, onFetching?: () => Promise<void>): Promise<WikipediaPage> {
+
     return WikipediaResolver.resolve(movie, onFetching);
+
   }
 
   static isUnchanged(pageId: number, revisionId: number): Promise<string | null> {
+
     return WikipediaPersistenceService.isUnchanged(pageId, revisionId);
+
   }
 
   static save(movie: WikipediaMovie, chunks: WikipediaChunk[]): Promise<string> {
+
     return WikipediaPersistenceService.save(movie, chunks);
+
   }
 
   static mapMovie(movie: ExtractedWikipediaMovie): WikipediaMovie {
+
     return WikipediaMovieMapper.map(movie);
+
   }
+
 }

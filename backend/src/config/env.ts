@@ -2,10 +2,7 @@ import 'dotenv/config';
 import { z } from 'zod';
 
 const providerSchema = z.enum(['cloudflare', 'sarvam', 'groq']);
-const optionalSecret = z.preprocess(
-  (value) => (value === '' ? undefined : value),
-  z.string().min(1).optional(),
-);
+const optionalSecret = z.preprocess((value) => (value === '' ? undefined : value), z.string().min(1).optional());
 
 export const environmentSchema = z
   .object({
@@ -43,9 +40,7 @@ export const environmentSchema = z
     CLOUDFLARE_API_TOKEN: optionalSecret,
     CLOUDFLARE_ACCOUNT_ID: optionalSecret,
     /** Workers AI OpenAI-compatible endpoint; {account_id} is filled from CLOUDFLARE_ACCOUNT_ID. */
-    CLOUDFLARE_BASE_URL: z
-      .string()
-      .default('https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1'),
+    CLOUDFLARE_BASE_URL: z.string().default('https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1'),
     LOCAL_EMBEDDING_MODEL: z.string().default('Xenova/all-MiniLM-L6-v2'),
     EMBEDDING_DIMENSIONS: z.coerce.number().int().positive().default(384),
     MEDIAWIKI_API_URL: z.string().url(),
@@ -54,31 +49,11 @@ export const environmentSchema = z
     MEDIAWIKI_MAX_RETRIES: z.coerce.number().int().min(0).max(10),
     MEDIAWIKI_BACKOFF_MS: z.coerce.number().int().min(100),
     MEDIAWIKI_CACHE_TTL_SECONDS: z.coerce.number().int().min(60),
-    MEDIAWIKI_REQUEST_TIMEOUT_MS: z.coerce
-      .number()
-      .int()
-      .min(1_000)
-      .max(300_000)
-      .default(30_000),
+    MEDIAWIKI_REQUEST_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(300_000).default(30_000),
     KB_TRANSFER_STORAGE_PATH: z.string().min(1).default('./storage/kb-transfers'),
-    KB_TRANSFER_MAX_BYTES: z.coerce
-      .number()
-      .int()
-      .min(1_048_576)
-      .max(10_737_418_240)
-      .default(2_147_483_648),
-    KB_TRANSFER_MAX_EXPANDED_BYTES: z.coerce
-      .number()
-      .int()
-      .min(1_048_576)
-      .max(68_719_476_736)
-      .default(4_294_967_296),
-    KB_TRANSFER_TOOL_TIMEOUT_MS: z.coerce
-      .number()
-      .int()
-      .min(10_000)
-      .max(86_400_000)
-      .default(1_800_000),
+    KB_TRANSFER_MAX_BYTES: z.coerce.number().int().min(1_048_576).max(10_737_418_240).default(2_147_483_648),
+    KB_TRANSFER_MAX_EXPANDED_BYTES: z.coerce.number().int().min(1_048_576).max(68_719_476_736).default(4_294_967_296),
+    KB_TRANSFER_TOOL_TIMEOUT_MS: z.coerce.number().int().min(10_000).max(86_400_000).default(1_800_000),
     KB_TRANSFER_USE_DOCKER_POSTGRES_TOOLS: z
       .enum(['true', 'false'])
       .default('true')
@@ -96,6 +71,7 @@ export const environmentSchema = z
     LOG_SERVICE_PORT: z.string().min(1).optional(),
   })
   .superRefine((value, context) => {
+
     if (value.ANSWER_PROVIDER === 'groq' && !value.GROQ_API_KEY)
       context.addIssue({
         code: z.ZodIssueCode.custom,
@@ -108,19 +84,17 @@ export const environmentSchema = z
         path: ['SARVAM_API_KEY'],
         message: 'SARVAM_API_KEY is required when answer provider is sarvam',
       });
-    if (
-      value.ANSWER_PROVIDER === 'cloudflare' &&
-      (!value.CLOUDFLARE_API_TOKEN || !value.CLOUDFLARE_ACCOUNT_ID)
-    )
+    if (value.ANSWER_PROVIDER === 'cloudflare' && (!value.CLOUDFLARE_API_TOKEN || !value.CLOUDFLARE_ACCOUNT_ID))
       context.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['CLOUDFLARE_API_TOKEN'],
-        message:
-          'CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are required when answer provider is cloudflare',
+        message: 'CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are required when answer provider is cloudflare',
       });
+
   });
 
 export const parseEnvironment = (value: NodeJS.ProcessEnv) => {
+
   const parsed = environmentSchema.safeParse(value);
   if (!parsed.success)
     throw new Error(
@@ -130,6 +104,7 @@ export const parseEnvironment = (value: NodeJS.ProcessEnv) => {
     );
 
   return parsed.data;
+
 };
 
 export const env = parseEnvironment(process.env);

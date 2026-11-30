@@ -3,18 +3,18 @@ import type {
   ResponsePostProcessingInput,
   ResponsePostProcessingResult,
 } from '@/services/chat/postprocessing/response-postprocessing.interface.js';
-import {
-  MarkdownValidator,
-  ResponseCleaner,
-  UnsafeMarkupFilter,
-} from './response-components.js';
+import { MarkdownValidator, ResponseCleaner, UnsafeMarkupFilter } from './response-components.js';
 
 export class ResponsePostProcessingEngine {
+
   static process(input: ResponsePostProcessingInput): ResponsePostProcessingResult {
+
     return ResponsePostProcessingEngine.debug(input).result;
+
   }
 
   static debug(input: ResponsePostProcessingInput): ResponsePostProcessingDiagnostics {
+
     const startedAt = performance.now();
     const cleaned = ResponseCleaner.clean(input.generation.response);
     const safe = UnsafeMarkupFilter.apply(cleaned);
@@ -36,5 +36,7 @@ export class ResponsePostProcessingEngine {
       responseLength: result.message.length,
       processingTimeMs: performance.now() - startedAt,
     });
+
   }
+
 }

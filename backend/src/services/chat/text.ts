@@ -101,5 +101,4 @@ export const asRecord = (value: unknown): Record<string, unknown> =>
   value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
 
 /** Rough token count (~4 characters per token), good enough for budgeting prompts. */
-export const estimateTokens = (value: string): number =>
-  value ? Math.ceil(value.length / 4) : 0;
+export const estimateTokens = (value: string): number => (value ? Math.ceil(value.length / 4) : 0);

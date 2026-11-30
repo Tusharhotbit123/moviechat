@@ -10,6 +10,7 @@ import { errorHandler, globalRateLimit, notFound, requestId } from '@/config/mid
 import { chatRoutes } from '@/routes/chat';
 
 export const createApp = () => {
+
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
@@ -26,26 +27,28 @@ export const createApp = () => {
       customProps: (req) => ({ requestId: req.id }),
       serializers: {
         req: (request: unknown) => {
+
           const value = request as { method?: unknown; url?: unknown };
 
           return {
             method: typeof value.method === 'string' ? value.method : undefined,
             url: typeof value.url === 'string' ? value.url : undefined,
           };
+
         },
         res: (response: unknown) => {
+
           const value = response as { statusCode?: unknown };
 
           return {
-            statusCode:
-              typeof value.statusCode === 'number' ? value.statusCode : undefined,
+            statusCode: typeof value.statusCode === 'number' ? value.statusCode : undefined,
           };
+
         },
       },
       customSuccessMessage: (req, res, responseTime) =>
         `${req.method} ${req.url} → ${res.statusCode} · ${Math.round(responseTime)}ms`,
-      customErrorMessage: (req, res) =>
-        `${req.method} ${req.url} → ${res.statusCode} · request failed`,
+      customErrorMessage: (req, res) => `${req.method} ${req.url} → ${res.statusCode} · request failed`,
     }),
   );
 
@@ -65,12 +68,18 @@ export const createApp = () => {
   app.use(globalRateLimit);
   app.get('/health/live', (_req, res) => res.json({ status: 'ok' }));
   app.get('/health/ready', async (_req, res) => {
+
     try {
+
       await prisma.$queryRaw`SELECT 1`;
       res.json({ status: 'ready' });
+
     } catch {
+
       res.status(503).json({ status: 'unavailable' });
+
     }
+
   });
 
   app.use('/api/v1/chat', chatRoutes());
@@ -80,4 +89,5 @@ export const createApp = () => {
   app.use(errorHandler);
 
   return app;
+
 };

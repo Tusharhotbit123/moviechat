@@ -27,14 +27,8 @@ export interface ExtractedWikipediaMovie {
   sections: ExtractedSection[];
 }
 
-export type WikipediaPersonRole =
-  | 'DIRECTOR'
-  | 'ACTOR'
-  | 'WRITER'
-  | 'PRODUCER'
-  | 'EDITOR'
-  | 'COMPOSER'
-  | 'CINEMATOGRAPHER';
+export type WikipediaPersonRole
+  = 'DIRECTOR' | 'ACTOR' | 'WRITER' | 'PRODUCER' | 'EDITOR' | 'COMPOSER' | 'CINEMATOGRAPHER';
 
 export interface WikipediaMovie {
   title: string;

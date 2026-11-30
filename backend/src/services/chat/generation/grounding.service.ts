@@ -9,7 +9,7 @@
  * Markers that point to no supplied label are dropped later by CitationMapper.
  */
 
-export const NOT_FOUND = "I couldn't find that in the knowledge base.";
+export const NOT_FOUND = 'I couldn\'t find that in the knowledge base.';
 
 export type GroundingResult = Readonly<{
   answer: string;
@@ -22,10 +22,9 @@ const MARKER = /\[(F?\d+)\]/gu;
 const FACT_LIKE = /\d|"[^"\n]{2,80}"|“[^”\n]{2,80}”|\*\*[^*\n]{2,80}\*\*/u;
 
 export class GroundingService {
-  static check(
-    reply: string,
-    references: readonly Readonly<{ ref: string }>[],
-  ): GroundingResult {
+
+  static check(reply: string, references: readonly Readonly<{ ref: string }>[]): GroundingResult {
+
     const known = new Set(references.map(({ ref }) => ref));
     const answer = reply.trim();
     const cites = [...answer.matchAll(MARKER)].some(([, ref]) => known.has(ref ?? ''));
@@ -33,5 +32,7 @@ export class GroundingService {
       return { answer: NOT_FOUND, grounded: false, rule: 'uncited-facts' };
 
     return { answer: answer || NOT_FOUND, grounded: true, rule: null };
+
   }
+
 }

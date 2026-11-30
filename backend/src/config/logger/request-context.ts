@@ -8,10 +8,7 @@ export type RequestLogContext = Readonly<{
 
 const requestLogStorage = new AsyncLocalStorage<RequestLogContext>();
 
-export const runWithRequestLogContext = <T>(
-  context: RequestLogContext,
-  callback: () => T,
-): T => requestLogStorage.run(context, callback);
+export const runWithRequestLogContext = <T>(context: RequestLogContext, callback: () => T): T =>
+  requestLogStorage.run(context, callback);
 
-export const getRequestLogContext = (): RequestLogContext | undefined =>
-  requestLogStorage.getStore();
+export const getRequestLogContext = (): RequestLogContext | undefined => requestLogStorage.getStore();

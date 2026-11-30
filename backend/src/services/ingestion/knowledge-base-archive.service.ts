@@ -46,15 +46,22 @@ type DatabaseConnection = {
 const activeChildren = new Set<ChildProcess>();
 
 export const terminateKnowledgeBaseTools = (): void => {
+
   for (const child of activeChildren) {
+
     child.kill('SIGTERM');
     setTimeout(() => {
+
       if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+
     }, 5_000).unref();
+
   }
+
 };
 
 const databaseConnection = (): DatabaseConnection => {
+
   const url = new URL(env.DATABASE_URL);
   const database = decodeURIComponent(url.pathname.replace(/^\//u, ''));
   if (!database) throw new Error('DATABASE_URL must contain a database name');
@@ -81,6 +88,7 @@ const databaseConnection = (): DatabaseConnection => {
       PGPASSWORD: decodeURIComponent(url.password),
     },
   };
+
 };
 
 const run = async (
@@ -89,14 +97,17 @@ const run = async (
   options: { environment?: NodeJS.ProcessEnv } = {},
 ): Promise<string> =>
   new Promise((resolve, reject) => {
+
     const child = spawn(command, args, {
       env: options.environment ?? process.env,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     activeChildren.add(child);
     const timeout = setTimeout(() => {
+
       child.kill('SIGTERM');
       setTimeout(() => child.kill('SIGKILL'), 5_000).unref();
+
     }, env.KB_TRANSFER_TOOL_TIMEOUT_MS);
     timeout.unref();
     let stdout = '';
@@ -104,27 +115,32 @@ const run = async (
     child.stdout.setEncoding('utf8');
     child.stderr.setEncoding('utf8');
     child.stdout.on('data', (chunk: string) => {
+
       if (stdout.length < 1_048_576) stdout += chunk;
+
     });
     child.stderr.on('data', (chunk: string) => {
+
       if (stderr.length < 65_536) stderr += chunk;
+
     });
     child.once('error', (error) => {
+
       activeChildren.delete(child);
       clearTimeout(timeout);
       reject(error);
+
     });
     child.once('close', (code) => {
+
       activeChildren.delete(child);
       clearTimeout(timeout);
       if (code === 0) return resolve(stdout);
       const detail = stderr.trim().slice(0, 4000);
-      reject(
-        new Error(
-          `${command} exited with code ${code ?? 'unknown'}${detail ? `: ${detail}` : ''}`,
-        ),
-      );
+      reject(new Error(`${command} exited with code ${code ?? 'unknown'}${detail ? `: ${detail}` : ''}`));
+
     });
+
   });
 
 const dockerComposeArguments = [
@@ -139,6 +155,7 @@ const dockerComposeArguments = [
 ] as const;
 
 const toolPath = (value: string): string => {
+
   if (!env.KB_TRANSFER_USE_DOCKER_POSTGRES_TOOLS) return value;
   const storageRoot = KnowledgeBaseTransferService.storageRoot();
   const resolved = path.resolve(value);
@@ -146,6 +163,7 @@ const toolPath = (value: string): string => {
   if (!resolved.startsWith(`${storageRoot}${path.sep}`)) return value;
 
   return `/moviechat-kb-transfers/${path.relative(storageRoot, resolved)}`;
+
 };
 
 const runPostgresTool = (
@@ -164,6 +182,7 @@ const restoreArchiveToScript = async (
   script: { prefix: string; suffix: string; schema: string },
   options: { environment?: NodeJS.ProcessEnv } = {},
 ): Promise<void> => {
+
   const executable = env.KB_TRANSFER_USE_DOCKER_POSTGRES_TOOLS ? 'docker' : command;
   const commandArgs = env.KB_TRANSFER_USE_DOCKER_POSTGRES_TOOLS
     ? [...dockerComposeArguments, command, ...args.map(toolPath)]
@@ -176,24 +195,32 @@ const restoreArchiveToScript = async (
   let stderr = '';
   child.stderr.setEncoding('utf8');
   child.stderr.on('data', (chunk: string) => {
+
     if (stderr.length < 65_536) stderr += chunk;
+
   });
   const output = createWriteStream(outputPath, {
     encoding: 'utf8',
     mode: env.KB_TRANSFER_USE_DOCKER_POSTGRES_TOOLS ? 0o644 : 0o600,
   });
   const timeout = setTimeout(() => {
+
     child.kill('SIGTERM');
     setTimeout(() => child.kill('SIGKILL'), 5_000).unref();
+
   }, env.KB_TRANSFER_TOOL_TIMEOUT_MS);
   timeout.unref();
   const completion = new Promise<void>((resolve, reject) => {
+
     child.once('error', (error) => {
+
       activeChildren.delete(child);
       clearTimeout(timeout);
       reject(error);
+
     });
     child.once('close', (code) => {
+
       activeChildren.delete(child);
       clearTimeout(timeout);
       if (code === 0) resolve();
@@ -205,17 +232,20 @@ const restoreArchiveToScript = async (
             }`,
           ),
         );
+
     });
+
   });
   let bytes = 0;
   const write = async (): Promise<void> => {
+
     const writePart = async (value: string): Promise<void> => {
+
       bytes += Buffer.byteLength(value);
       if (bytes > env.KB_TRANSFER_MAX_EXPANDED_BYTES)
-        throw new BadRequestException(
-          'The expanded knowledge-base archive exceeds the configured limit',
-        );
+        throw new BadRequestException('The expanded knowledge-base archive exceeds the configured limit');
       if (!output.write(value)) await once(output, 'drain');
+
     };
     await writePart(script.prefix);
     const input = readline.createInterface({
@@ -223,41 +253,48 @@ const restoreArchiveToScript = async (
       crlfDelay: Infinity,
     });
     for await (let line of input) {
+
       if (line.startsWith('COPY public.')) {
+
         for (const table of KNOWLEDGE_BASE_TABLES)
-          line = line.replace(
-            new RegExp(`^COPY public\\."?${table}"?\\b`, 'u'),
-            `COPY "${script.schema}"."${table}"`,
-          );
+          line = line.replace(new RegExp(`^COPY public\\."?${table}"?\\b`, 'u'), `COPY "${script.schema}"."${table}"`);
+
       }
       await writePart(`${line}\n`);
+
     }
     await writePart(script.suffix);
     output.end();
     await once(output, 'finish');
+
   };
   const writing = write();
   try {
+
     await Promise.all([writing, completion]);
+
   } catch (error) {
+
     child.kill('SIGTERM');
     output.destroy();
     await Promise.allSettled([writing, completion]);
     await fs.rm(outputPath, { force: true }).catch(() => undefined);
     throw error;
+
   }
+
 };
 
 const makeToolFileReadable = async (filePath: string): Promise<void> => {
+
   if (!env.KB_TRANSFER_USE_DOCKER_POSTGRES_TOOLS) return;
   await run('docker', [...dockerComposeArguments, 'chmod', '0644', toolPath(filePath)]);
+
 };
 
-const dumpTableArguments = () =>
-  KNOWLEDGE_BASE_TABLES.flatMap((table) => ['--table', `public.${table}`]);
+const dumpTableArguments = () => KNOWLEDGE_BASE_TABLES.flatMap((table) => ['--table', `public.${table}`]);
 
-const restoreTableArguments = () =>
-  KNOWLEDGE_BASE_TABLES.flatMap((table) => ['--table', table]);
+const restoreTableArguments = () => KNOWLEDGE_BASE_TABLES.flatMap((table) => ['--table', table]);
 
 const stagingPrefix = (schema: string) => `
 CREATE SCHEMA "${schema}";
@@ -398,18 +435,15 @@ DROP SCHEMA "${schema}" CASCADE;
 `;
 
 export class KnowledgeBaseArchiveService {
+
   static async export(transferJobId: string): Promise<boolean> {
+
     const job = await KnowledgeBaseTransferService.runtimeRecord(transferJobId);
     if (job.type !== 'EXPORT') throw new BadRequestException('Invalid export job');
 
     try {
-      if (
-        !(await KnowledgeBaseTransferService.markRunning(
-          transferJobId,
-          'preparing_export',
-        ))
-      )
-        return false;
+
+      if (!(await KnowledgeBaseTransferService.markRunning(transferJobId, 'preparing_export'))) return false;
       await fs.mkdir(path.dirname(job.archivePath), { recursive: true, mode: 0o750 });
       const connection = databaseConnection();
       await KnowledgeBaseTransferService.progress(transferJobId, 10, 'exporting_tables');
@@ -443,71 +477,75 @@ export class KnowledgeBaseArchiveService {
         throw new Error('Export job was no longer active during finalization');
 
       return true;
+
     } catch (error) {
+
       await fs.rm(job.archivePath, { force: true }).catch(() => undefined);
       await KnowledgeBaseTransferService.markFailed(transferJobId, error);
       throw error;
+
     }
+
   }
 
   static async import(transferJobId: string): Promise<boolean> {
+
     const job = await KnowledgeBaseTransferService.runtimeRecord(transferJobId);
-    if (job.type !== 'IMPORT' || !job.mode)
-      throw new BadRequestException('Invalid import job');
+    if (job.type !== 'IMPORT' || !job.mode) throw new BadRequestException('Invalid import job');
 
     let completed = false;
     try {
-      if (
-        !(await KnowledgeBaseTransferService.markRunning(
-          transferJobId,
-          'validating_archive',
-        ))
-      )
-        return false;
+
+      if (!(await KnowledgeBaseTransferService.markRunning(transferJobId, 'validating_archive'))) return false;
       await KnowledgeBaseArchiveService.validateArchive(job.archivePath);
       const checksum = await KnowledgeBaseTransferService.checksum(job.archivePath);
       await KnowledgeBaseTransferService.progress(transferJobId, 20, 'restoring_tables');
-      if (job.mode === 'REPLACE')
-        await KnowledgeBaseArchiveService.replace(job.archivePath);
+      if (job.mode === 'REPLACE') await KnowledgeBaseArchiveService.replace(job.archivePath);
       else await KnowledgeBaseArchiveService.merge(job.archivePath, transferJobId);
       await KnowledgeBaseTransferService.progress(transferJobId, 95, 'verifying_restore');
       await KnowledgeBaseArchiveService.analyzeTables();
       completed = await KnowledgeBaseTransferService.markCompleted(transferJobId, {
         checksum,
       });
-      if (!completed)
-        throw new Error('Import job was no longer active during finalization');
+      if (!completed) throw new Error('Import job was no longer active during finalization');
 
       return true;
+
     } catch (error) {
+
       await KnowledgeBaseTransferService.markFailed(transferJobId, error);
       throw error;
+
     } finally {
+
       if (completed) await fs.rm(job.archivePath, { force: true }).catch(() => undefined);
+
     }
+
   }
 
   private static async validateArchive(archivePath: string): Promise<void> {
+
     const stats = await fs.stat(archivePath);
-    if (!stats.isFile() || stats.size === 0)
-      throw new BadRequestException('The knowledge-base archive is empty');
+    if (!stats.isFile() || stats.size === 0) throw new BadRequestException('The knowledge-base archive is empty');
     const listing = await runPostgresTool('pg_restore', ['--list', archivePath]);
-    const missingTables = KNOWLEDGE_BASE_TABLES.filter(
-      (table) => !listing.includes(`TABLE DATA public ${table}`),
-    );
+    const missingTables = KNOWLEDGE_BASE_TABLES.filter((table) => !listing.includes(`TABLE DATA public ${table}`));
     if (missingTables.length)
       throw new BadRequestException(
         `The archive is incomplete or incompatible; missing tables: ${missingTables.join(', ')}`,
       );
+
   }
 
   private static async replace(archivePath: string): Promise<void> {
+
     const connection = databaseConnection();
     const directory = path.dirname(archivePath);
     const suffix = path.basename(archivePath).replaceAll(/[^a-z0-9]/giu, '');
     const replaceSqlPath = path.join(directory, `${suffix}.replace.sql`);
     const schema = `kb_replace_${suffix.slice(0, 40)}`;
     try {
+
       const replaceSuffix = `TRUNCATE TABLE ${[...KNOWLEDGE_BASE_TABLES]
         .reverse()
         .map((table) => `public."${table}"`)
@@ -516,13 +554,7 @@ export class KnowledgeBaseArchiveService {
       ).join('\n')}\nDROP SCHEMA "${schema}" CASCADE;\n`;
       await restoreArchiveToScript(
         'pg_restore',
-        [
-          '--data-only',
-          '--no-owner',
-          '--no-privileges',
-          ...restoreTableArguments(),
-          archivePath,
-        ],
+        ['--data-only', '--no-owner', '--no-privileges', ...restoreTableArguments(), archivePath],
         replaceSqlPath,
         {
           prefix: stagingPrefix(schema),
@@ -532,37 +564,30 @@ export class KnowledgeBaseArchiveService {
       );
       await runPostgresTool(
         'psql',
-        [
-          ...connection.args,
-          '--set',
-          'ON_ERROR_STOP=1',
-          '--single-transaction',
-          '--file',
-          replaceSqlPath,
-        ],
+        [...connection.args, '--set', 'ON_ERROR_STOP=1', '--single-transaction', '--file', replaceSqlPath],
         { environment: connection.environment },
       );
+
     } finally {
+
       await fs.rm(replaceSqlPath, { force: true });
+
     }
+
   }
 
   private static async merge(archivePath: string, transferJobId: string): Promise<void> {
+
     const connection = databaseConnection();
     const directory = path.dirname(archivePath);
     const mergedSqlPath = path.join(directory, `${transferJobId}.merge.sql`);
     const schema = `kb_import_${transferJobId.replaceAll('-', '')}`;
 
     try {
+
       await restoreArchiveToScript(
         'pg_restore',
-        [
-          '--data-only',
-          '--no-owner',
-          '--no-privileges',
-          ...restoreTableArguments(),
-          archivePath,
-        ],
+        ['--data-only', '--no-owner', '--no-privileges', ...restoreTableArguments(), archivePath],
         mergedSqlPath,
         {
           prefix: stagingPrefix(schema),
@@ -574,27 +599,25 @@ export class KnowledgeBaseArchiveService {
       await KnowledgeBaseTransferService.progress(transferJobId, 70, 'merging_records');
       await runPostgresTool(
         'psql',
-        [
-          ...connection.args,
-          '--set',
-          'ON_ERROR_STOP=1',
-          '--single-transaction',
-          '--file',
-          mergedSqlPath,
-        ],
+        [...connection.args, '--set', 'ON_ERROR_STOP=1', '--single-transaction', '--file', mergedSqlPath],
         { environment: connection.environment },
       );
+
     } finally {
+
       await fs.rm(mergedSqlPath, { force: true });
+
     }
+
   }
 
   private static async analyzeTables(): Promise<void> {
+
     const connection = databaseConnection();
-    await runPostgresTool(
-      'psql',
-      [...connection.args, '--set', 'ON_ERROR_STOP=1', '--command', 'ANALYZE;'],
-      { environment: connection.environment },
-    );
+    await runPostgresTool('psql', [...connection.args, '--set', 'ON_ERROR_STOP=1', '--command', 'ANALYZE;'], {
+      environment: connection.environment,
+    });
+
   }
+
 }

@@ -3,6 +3,11 @@ generator client {
   previewFeatures = ["postgresqlExtensions"]
 }
 
+generator drizzle {
+  provider = "drizzle-prisma-generator"
+  output   = "../src/generated/drizzle"
+}
+
 datasource db {
   provider   = "postgresql"
   url        = env("DATABASE_URL")
