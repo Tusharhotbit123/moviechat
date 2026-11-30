@@ -1,5 +1,5 @@
 import { prisma } from '../src/config/database.js';
-import { logger } from '../src/logger/index.js';
+import { logger } from '../src/config/logger/index.js';
 import { CatalogWriterRepository } from '../src/repositories/catalog/catalog-writer.repository.js';
 import { WikipediaService } from '../src/services/knowledge/wikipedia/index.js';
 

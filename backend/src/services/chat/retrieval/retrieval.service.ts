@@ -1,9 +1,9 @@
-import type { RetrievedChunk } from '@/interfaces/rag';
-import type { CompactRetrievedChunk } from '@/interfaces/retrieval';
+import type { RetrievedChunk } from '@/repositories/rag/retrieval.types.js';
+import type { CompactRetrievedChunk } from '@/services/chat/retrieval/retrieval.types.js';
 import { type MovieMatch, MovieMatchRepository } from '@/repositories/catalog';
 import { VectorRepository } from '@/repositories/rag';
 import { LocalEmbeddingService } from '@/services/knowledge/embeddings';
-import { asRecord, STOP_WORDS } from '@/utils/text.js';
+import { asRecord, STOP_WORDS } from '@/services/chat/text.js';
 
 /**
  * Retrieval: semantic search + entity match for candidates, BM25 to rerank.

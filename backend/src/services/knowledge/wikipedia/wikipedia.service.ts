@@ -1,4 +1,4 @@
-import type { ManifestColumnMapping } from '@moviechat/csv-manifest';
+import type { ManifestColumnMapping } from './csv-manifest.js';
 import { CsvIngestionService } from './csv-ingestion.service.js';
 import { WikipediaIngestionService } from './wikipedia-ingestion.service.js';
 import { WikipediaMovieMapper } from './wikipedia-movie.mapper.js';

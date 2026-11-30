@@ -11,9 +11,7 @@ x-backend-environment: &backend-environment
   PORT: 4000
   DATABASE_URL: >-
     postgresql://${POSTGRES_USER:-moviechat}:${POSTGRES_PASSWORD:-moviechat}@postgres:5432/${POSTGRES_DB:-moviechat}?schema=public
-  REDIS_URL: redis://redis:6379
   MODEL_ROOT: /app/backend/models
-  LOG_FILE_ENABLED: 'false'
   LOG_PRETTY: 'true'
   LOG_REQUEST_CYCLE_ONLY: 'true'
   DEBUG_PIPELINE: 'true'
@@ -73,8 +71,6 @@ services:
         condition: service_completed_successfully
       postgres:
         condition: service_healthy
-      redis:
-        condition: service_healthy
     healthcheck:
       test:
         [
@@ -87,28 +83,6 @@ services:
       timeout: 5s
       retries: 12
       start_period: 60s
-
-  worker:
-    <<: *backend
-    container_name: moviechat-worker
-    environment:
-      <<: *backend-environment
-      LOG_SERVICE_NAME: worker
-      LOG_SERVICE_PORT: no-host-port
-    command: ['node', 'dist/workers/bullmq/runner.js']
-    depends_on:
-      api:
-        condition: service_healthy
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    healthcheck:
-      test: ['CMD', 'node', 'dist/workers/bullmq/healthcheck.js']
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 20s
 
   postgres:
     image: pgvector/pgvector:pg17
@@ -129,22 +103,6 @@ services:
     networks:
       - backend
 
-  redis:
-    image: redis:7.4-alpine
-    container_name: moviechat-redis
-    command: ['redis-server', '--appendonly', 'yes']
-    volumes:
-      - redis_data:/data
-    healthcheck:
-      test: ['CMD', 'redis-cli', 'ping']
-      interval: 5s
-      timeout: 3s
-      retries: 20
-    logging: *container-logging
-    restart: unless-stopped
-    networks:
-      - backend
-
 networks:
   backend:
     name: moviechat-backend
@@ -152,5 +110,4 @@ networks:
 
 volumes:
   postgres_data:
-  redis_data:
   kb_transfers:

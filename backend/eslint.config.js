@@ -10,7 +10,7 @@ export default tseslint.config(
   {
     languageOptions: {
       parserOptions: {
-        projectService: { allowDefaultProject: ['scripts/*.mjs'] },
+        projectService: true,
         tsconfigRootDir: import.meta.dirname,
       },
     },
@@ -58,33 +58,6 @@ export default tseslint.config(
           selector: 'ThisExpression',
           message: 'Application classes must not use instance state.',
         },
-        {
-          selector:
-            'NewExpression[callee.name=/^(AuthRepository|ConversationRepository|VectorRepository|AuthService|TokenService|ChatService|OpenAiChatService|PromptService|ConversationService|OpenAiEmbeddingService|ChatRetrievalService|EtlService|WikipediaService|LiveMovieSyncService|CsvDocumentSource|JsonDocumentSource|MarkdownDocumentSource|TmdbDocumentSource|TmdbGateway)$/]',
-          message: 'Application-owned classes must only be used statically.',
-        },
-      ],
-    },
-  },
-  {
-    files: ['scripts/**/*.mjs'],
-    languageOptions: {
-      globals: {
-        process: 'readonly',
-        URL: 'readonly',
-      },
-    },
-    rules: {
-      '@typescript-eslint/no-unsafe-assignment': 'off',
-      '@typescript-eslint/no-unsafe-argument': 'off',
-      '@typescript-eslint/prefer-promise-reject-errors': 'off',
-    },
-  },
-  {
-    files: ['tests/**/*.ts'],
-    rules: {
-      'no-restricted-syntax': [
-        'error',
         {
           selector:
             'NewExpression[callee.name=/^(AuthRepository|ConversationRepository|VectorRepository|AuthService|TokenService|ChatService|OpenAiChatService|PromptService|ConversationService|OpenAiEmbeddingService|ChatRetrievalService|EtlService|WikipediaService|LiveMovieSyncService|CsvDocumentSource|JsonDocumentSource|MarkdownDocumentSource|TmdbDocumentSource|TmdbGateway)$/]',

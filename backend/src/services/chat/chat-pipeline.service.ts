@@ -1,7 +1,10 @@
-import type { TurnOutcome } from '@/interfaces/chat';
-import type { GenerationResult } from '@/interfaces/generation';
-import type { PromptAssemblyResult, PromptMessage } from '@/interfaces/prompt';
-import { PipelineTrace } from '@/logger';
+import type { TurnOutcome } from '@/services/chat/turn-outcome.interface.js';
+import type { GenerationResult } from '@/services/chat/generation/generation-engine.interface.js';
+import type {
+  PromptAssemblyResult,
+  PromptMessage,
+} from '@/services/chat/prompt-assembly/prompt-assembly.interface.js';
+import { PipelineTrace } from '@/config/logger';
 import {
   CatalogQueryRepository,
   MovieFactsRepository,

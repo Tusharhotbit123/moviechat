@@ -1,4 +1,4 @@
-import { BadRequestException } from '@/exceptions';
+import { BadRequestException } from '@/config/errors';
 import {
   WikipediaService,
   type IngestionCheckpointResult,

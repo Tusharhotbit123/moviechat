@@ -1,6 +1,6 @@
-import { logger } from '@/logger';
+import { logger } from '@/config/logger';
 import { prisma } from '@/config';
-import { MediaWikiGateway } from '@/gateways/wikipedia';
+import { MediaWikiGateway } from '@/services/knowledge/wikipedia/mediawiki.gateway.js';
 import { ChunkGenerator } from './chunk-generator.service.js';
 import { CsvIngestionService } from './csv-ingestion.service.js';
 import { WikipediaPersistenceService } from './persistence.service.js';

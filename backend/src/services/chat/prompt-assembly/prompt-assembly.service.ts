@@ -2,10 +2,10 @@ import type {
   PromptAssemblyResult,
   PromptMessage,
   PromptReference,
-} from '@/interfaces/prompt';
-import type { CompactRetrievedChunk } from '@/interfaces/retrieval';
+} from '@/services/chat/prompt-assembly/prompt-assembly.interface.js';
+import type { CompactRetrievedChunk } from '@/services/chat/retrieval/retrieval.types.js';
 import type { MovieFacts } from '@/repositories/catalog';
-import { asRecord, estimateTokens } from '@/utils/text.js';
+import { asRecord, estimateTokens } from '@/services/chat/text.js';
 import { SYSTEM_PROMPT } from './system-prompt.js';
 
 /** Evidence budget: room for the 8 retrieved chunks (~140 tokens each) with headroom. */
@@ -157,9 +157,6 @@ export class PromptAssemblyEngine {
       userPrompt,
       history: Object.freeze(history),
       references: Object.freeze(references),
-      evidenceIds: Object.freeze(
-        references.flatMap(({ kind, id }) => (kind === 'chunk' ? [id] : [])),
-      ),
       estimatedTokens:
         estimateTokens(SYSTEM_PROMPT) +
         estimateTokens(userPrompt) +

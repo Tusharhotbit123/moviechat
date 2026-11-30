@@ -5,7 +5,7 @@ import {
   type FeatureExtractionPipeline,
 } from '@huggingface/transformers';
 import { env } from '@/config/env.js';
-import { validateLocalModelDirectory } from '@/utils/local-model-files.js';
+import { validateLocalModelDirectory } from '@/services/knowledge/embeddings/local-model-files.js';
 
 const modelRoot = path.resolve(env.MODEL_ROOT);
 

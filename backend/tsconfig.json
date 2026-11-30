@@ -19,14 +19,11 @@
     "paths": {
       "@/*": ["src/*/index.ts", "src/*"]
     },
-    "types": ["node", "vitest/globals"]
+    "types": ["node"]
   },
   "include": [
     "src/**/*.ts",
-    "tests/**/*.ts",
-    "scripts/**/*.ts",
-    "prisma/**/*.ts",
-    "vitest.config.ts"
+    "prisma/**/*.ts"
   ],
   "exclude": ["dist", "node_modules"]
 }

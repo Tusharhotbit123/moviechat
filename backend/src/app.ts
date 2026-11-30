@@ -2,17 +2,12 @@ import compression from 'compression';
 import cors from 'cors';
 import express from 'express';
 import helmet from 'helmet';
-import passport from 'passport';
 import { pinoHttp } from 'pino-http';
-import swaggerUi from 'swagger-ui-express';
 import { env } from '@/config/env.js';
-import { prisma, redis } from '@/config';
-import { logger } from '@/logger';
-import { requestId } from '@/middleware';
-import { globalRateLimit } from '@/middleware';
-import { errorHandler, notFound } from '@/middleware';
-import { buildApiRouter } from '@/routes';
-import { openApiDocument } from '@/routes/openapi.js';
+import { prisma } from '@/config';
+import { logger } from '@/config/logger';
+import { errorHandler, globalRateLimit, notFound, requestId } from '@/config/middleware';
+import { chatRoutes } from '@/routes/chat';
 
 export const createApp = () => {
   const app = express();
@@ -68,19 +63,17 @@ export const createApp = () => {
   app.use(express.json({ limit: '1mb' }));
   app.use(express.urlencoded({ extended: false, limit: '1mb' }));
   app.use(globalRateLimit);
-  app.use(passport.initialize());
   app.get('/health/live', (_req, res) => res.json({ status: 'ok' }));
   app.get('/health/ready', async (_req, res) => {
     try {
-      await Promise.all([prisma.$queryRaw`SELECT 1`, redis.ping()]);
+      await prisma.$queryRaw`SELECT 1`;
       res.json({ status: 'ready' });
     } catch {
       res.status(503).json({ status: 'unavailable' });
     }
   });
-  app.use('/docs', swaggerUi.serve, swaggerUi.setup(openApiDocument));
 
-  app.use(buildApiRouter());
+  app.use('/api/v1/chat', chatRoutes());
 
   app.use(notFound);
 

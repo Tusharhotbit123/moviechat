@@ -1,6 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { prisma } from '@/config';
-import type { CatalogFilters } from '@/interfaces/catalog';
+import type { CatalogFilters } from '@/repositories/catalog/catalog.types.js';
 import type {
   DbOperation,
   DbResult,

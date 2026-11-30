@@ -1,4 +1,4 @@
-import { BadRequestException } from '@/exceptions';
+import { BadRequestException } from '@/config/errors';
 import type { ProcessingContext, QueryProcessor } from './types.js';
 
 const withText = (

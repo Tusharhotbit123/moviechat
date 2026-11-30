@@ -2,15 +2,21 @@ import { createServer } from 'node:http';
 import { createApp } from '@/app.js';
 import { env } from '@/config/env.js';
 import { connectDatabase, disconnectDatabase } from '@/config';
-import { redis } from '@/config';
-import { logger } from '@/logger';
+import { logger } from '@/config/logger';
 import { LocalEmbeddingService } from '@/services/knowledge/embeddings';
-import { LLMFactory } from '@/gateways/llm';
+import { LlmClient } from '@/services/llm/llm.client.js';
 
 await LocalEmbeddingService.validateConfiguration();
 await connectDatabase();
-await redis.ping();
-await LLMFactory.initialize();
+const [answer, fallback] = LlmClient.endpoints();
+logger.info(
+  {
+    answerProvider: answer?.provider,
+    answerModel: answer?.model,
+    fallback: fallback?.provider,
+  },
+  `Answer model: ${answer?.provider}:${answer?.model}${fallback ? ` (fallback ${fallback.provider}:${fallback.model})` : ''}`,
+);
 
 const server = createServer(createApp());
 
@@ -22,7 +28,7 @@ const shutdown = (signal: string) => {
   shuttingDown = true;
   logger.info({ signal }, 'Graceful shutdown');
   server.close(() => {
-    void Promise.all([disconnectDatabase(), redis.quit()]).finally(() => process.exit(0));
+    void disconnectDatabase().finally(() => process.exit(0));
   });
   setTimeout(() => process.exit(1), 10_000).unref();
 };

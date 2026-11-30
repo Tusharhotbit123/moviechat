@@ -23,26 +23,16 @@ FROM postgres:17-bookworm AS postgres-client
 FROM base AS dependencies
 
 COPY backend/package.json backend/pnpm-lock.yaml backend/pnpm-workspace.yaml ./
-COPY packages/csv-manifest/package.json ../packages/csv-manifest/package.json
-COPY packages/csv-manifest/index.js packages/csv-manifest/index.d.ts ../packages/csv-manifest/
 
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
   pnpm install --frozen-lockfile
-
-FROM dependencies AS models
-
-COPY backend/scripts/download-models.ts ./scripts/download-models.ts
-COPY backend/src/utils/local-model-files.ts \
-  ./src/utils/local-model-files.ts
-
-RUN pnpm download-models
 
 FROM dependencies AS build
 
 COPY backend/prisma ./prisma
 RUN pnpm prisma:generate
 
-COPY backend/tsconfig.json backend/tsconfig.build.json backend/tsconfig.seed.json ./
+COPY backend/tsconfig.json backend/tsconfig.build.json ./
 COPY backend/src ./src
 
 RUN pnpm build
@@ -61,14 +51,13 @@ FROM base AS runtime
 ARG VERSION=1.0.0
 
 LABEL org.opencontainers.image.title="MovieChat Backend" \
-  org.opencontainers.image.description="MovieChat API and background worker" \
+  org.opencontainers.image.description="MovieChat chat microservice" \
   org.opencontainers.image.version="${VERSION}" \
   org.opencontainers.image.source="https://github.com/Tusharhotbit123/moviechat"
 
 ENV NODE_ENV=production
 ENV PORT=4000
 ENV MODEL_ROOT=/app/backend/models
-ENV LOG_FILE_ENABLED=false
 
 WORKDIR /app/backend
 
@@ -91,17 +80,14 @@ COPY --from=production-dependencies --chown=node:node \
   /workspace/backend/node_modules ./node_modules
 COPY --from=build --chown=node:node /workspace/backend/dist ./dist
 COPY --from=build --chown=node:node /workspace/backend/prisma ./prisma
-COPY --from=models --chown=node:node /workspace/backend/models ./models
+# Local models (MiniLM embeddings + intent), not in git: present in backend/models at build time.
+COPY --chown=node:node backend/models ./models
 COPY --from=production-dependencies --chown=node:node \
   /workspace/backend/package.json ./package.json
-COPY --from=production-dependencies --chown=node:node \
-  /workspace/packages /app/packages
-COPY --chown=node:node --chmod=755 backend/docker-entrypoint.sh \
-  /usr/local/bin/moviechat-entrypoint
 
 USER node
 
 EXPOSE 4000
 
-ENTRYPOINT ["moviechat-entrypoint"]
-CMD ["node", "dist/server.js"]
+# RUN_MIGRATIONS=true applies pending Prisma migrations before the server starts.
+CMD ["sh", "-c", "if [ \"${RUN_MIGRATIONS:-false}\" = true ]; then ./node_modules/.bin/prisma migrate deploy; fi && exec node dist/server.js"]

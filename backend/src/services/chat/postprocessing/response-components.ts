@@ -1,4 +1,4 @@
-import type { ResponseSafetyFilter } from '@/interfaces/postprocessing';
+import type { ResponseSafetyFilter } from '@/services/chat/postprocessing/response-postprocessing.interface.js';
 
 const normalizeLine = (line: string): string => line.replace(/[ \t]+$/u, '');
 const removeControlCharacters = (value: string): string =>

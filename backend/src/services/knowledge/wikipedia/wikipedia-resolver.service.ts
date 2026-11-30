@@ -1,6 +1,6 @@
-import { logger } from '@/logger';
+import { logger } from '@/config/logger';
 import { env } from '@/config';
-import { MediaWikiGateway } from '@/gateways/wikipedia';
+import { MediaWikiGateway } from '@/services/knowledge/wikipedia/mediawiki.gateway.js';
 import type { MovieCsvRow, WikipediaPage } from './types.js';
 
 export class WikipediaResolver {

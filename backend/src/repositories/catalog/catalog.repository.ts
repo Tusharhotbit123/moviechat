@@ -7,7 +7,7 @@ import type {
   CatalogRepository as CatalogRepositoryContract,
   CatalogSortDirection,
   CatalogSortField,
-} from '@/interfaces/catalog';
+} from '@/repositories/catalog/catalog.types.js';
 
 const include = {
   genres: { include: { genre: true } },
