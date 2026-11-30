@@ -13,19 +13,30 @@ import { asRecord, STOP_WORDS } from '@/utils/text.js';
  *  2. Candidates: the nearest chunks overall, plus each matched movie's
  *     nearest chunks and its first chunks (infobox, lead).
  *  3. Rerank: BM25 over the candidates, on each chunk's header ("Title (Year)
- *     — Section") plus its text; chunks of matched movies are boosted ahead
- *     of other movies' (never filtered out); ties go to the semantic score.
+ *     — Section") plus its text, fused with the semantic rank; chunks of
+ *     matched movies are boosted ahead of other movies' (never filtered out).
+ *  4. Pinned ahead of the ranked chunks: each matched movie's infobox and
+ *     opening summary (they embed poorly and never name the question's
+ *     words, yet answer summaries, comparisons and credits), and the whole
+ *     section the answer model asked for (a plot never repeats the title, so
+ *     ranking can't find it).
  */
 
 const GLOBAL_CANDIDATES = 24;
 const PER_MOVIE_CANDIDATES = 32;
 /** A matched movie's first chunks (infobox, lead summary) are always candidates. */
 const LEAD_CHUNKS = 4;
+/** How many of those are pinned into the evidence: infobox + first lead chunk (1 each when 3 movies matched). */
+const PINNED_LEAD = 2;
+/** Most chunks of a requested section (a long plot is ~8). */
+const SECTION_CHUNKS = 12;
 const TOP_N = 8;
 /** Best semantic score below which an unmatched question is not about the catalog. */
 const RELEVANCE_FLOOR = 0.32;
 const K1 = 1.2;
 const B = 0.75;
+/** Reciprocal-rank-fusion constant: how much the top ranks dominate. */
+const RRF_K = 60;
 
 export type RetrievalResult = Readonly<{
   chunks: readonly CompactRetrievedChunk[];
@@ -128,7 +139,11 @@ export const bm25 = (
   );
 };
 
-/** Candidates ordered by BM25 (ties by semantic score), top N, each matched movie capped when several matched. */
+/**
+ * Candidates ordered by BM25 and semantic score together (reciprocal rank
+ * fusion; a chunk with no keyword hit gets no BM25 credit), matched movies
+ * first, top N, each matched movie capped when several matched.
+ */
 export const rerank = (
   query: string,
   candidates: readonly CompactRetrievedChunk[],
@@ -136,17 +151,23 @@ export const rerank = (
   topN = TOP_N,
 ): CompactRetrievedChunk[] => {
   const scores = bm25(query, candidates);
+  const byKeyword = candidates
+    .map((chunk, index) => ({ chunk, score: scores[index] ?? 0 }))
+    .filter(({ score }) => score > 0)
+    .sort((left, right) => right.score - left.score)
+    .map(({ chunk }) => chunk);
+  const bySemantic = [...candidates].sort((left, right) => right.score - left.score);
+  const fused = new Map(candidates.map((chunk) => [chunk, 0]));
+  for (const ranking of [byKeyword, bySemantic])
+    ranking.forEach((chunk, rank) =>
+      fused.set(chunk, (fused.get(chunk) ?? 0) + 1 / (RRF_K + rank + 1)),
+    );
   const matched = (chunk: CompactRetrievedChunk) =>
     matchedIds.includes(chunk.movieId ?? '') ? 1 : 0;
-  const ordered = candidates
-    .map((chunk, index) => ({ chunk, bm25: scores[index] ?? 0 }))
-    .sort(
-      (left, right) =>
-        matched(right.chunk) - matched(left.chunk) ||
-        right.bm25 - left.bm25 ||
-        right.chunk.score - left.chunk.score,
-    )
-    .map(({ chunk }) => chunk);
+  const ordered = [...candidates].sort(
+    (left, right) =>
+      matched(right) - matched(left) || (fused.get(right) ?? 0) - (fused.get(left) ?? 0),
+  );
   const cap = matchedIds.length > 1 ? Math.ceil(topN / matchedIds.length) : topN;
   const taken = new Map<string, number>();
   const selected: CompactRetrievedChunk[] = [];
@@ -165,14 +186,14 @@ export class RetrievalService {
   /**
    * @param question the user's message as typed (entity match uses its capitals)
    * @param searchText the normalized message, used for embedding and BM25
-   */
-  /**
    * @param requested movies the answer model asked for (a follow-up's "it"); matched ahead of the question's own
+   * @param section a section of the requested movies the model asked for in full ("Plot")
    */
   static async retrieve(
     question: string,
     searchText = question,
     requested: readonly MovieMatch[] = [],
+    section: string | null = null,
   ): Promise<RetrievalResult> {
     const [found, [embedding]] = await Promise.all([
       MovieMatchRepository.match(question),
@@ -192,7 +213,25 @@ export class RetrievalService {
         candidates: 0,
       };
 
-    const [global, ...scoped] = await Promise.all([
+    const sectionNames = section
+      ? [
+          ...new Set([
+            section,
+            section.charAt(0).toUpperCase() + section.slice(1).toLowerCase(),
+          ]),
+        ]
+      : [];
+    const [requestedSection, global, ...scoped] = await Promise.all([
+      sectionNames.length
+        ? Promise.all(
+            requested.map(({ movieId, title }) =>
+              VectorRepository.exactEntitySearch([title], SECTION_CHUNKS, {
+                movieIds: [movieId],
+                sections: sectionNames,
+              }),
+            ),
+          ).then((rows) => rows.flat())
+        : Promise.resolve([]),
       VectorRepository.semanticSearch(embedding, GLOBAL_CANDIDATES),
       ...matched.flatMap(({ movieId, title }) => [
         VectorRepository.semanticSearch(embedding, PER_MOVIE_CANDIDATES, {
@@ -207,22 +246,44 @@ export class RetrievalService {
     const pool = new Map<string, CompactRetrievedChunk>();
     for (const chunk of [global ?? [], ...scoped].flat().map(compact))
       if ((pool.get(chunk.id)?.score ?? -1) < chunk.score) pool.set(chunk.id, chunk);
-    const candidates = [...pool.values()];
+    const perMovie = matched.length > 2 ? 1 : PINNED_LEAD;
+    // scoped = [semantic, lead] per matched movie; the lead rows come in chunk order.
+    const leads = scoped.filter((_, index) => index % 2 === 1);
+    const pinned = [
+      ...new Map(
+        [...leads.flatMap((rows) => rows.slice(0, perMovie)), ...requestedSection]
+          .map(compact)
+          .map((chunk) => [chunk.id, pool.get(chunk.id) ?? chunk]),
+      ).values(),
+    ];
+    const candidates = [...pool.values()].filter(
+      ({ id }) => !pinned.some((chunk) => chunk.id === id),
+    );
     const topSimilarity = (global ?? []).reduce(
       (best, { score }) => Math.max(best, score),
       0,
     );
 
+    // Every matched-movie chunk is already boosted, so the movie's own title
+    // words only reward chunks that repeat it ("Dangal grossed…"); rank on the rest.
+    const titleTerms = new Set(matched.flatMap(({ title }) => terms(title)));
+    const keywordQuery = terms(searchText)
+      .filter((term) => !titleTerms.has(term))
+      .join(' ');
+
     return {
-      chunks: rerank(
-        searchText,
-        candidates,
-        matched.map(({ movieId }) => movieId),
-      ),
+      chunks: [
+        ...pinned,
+        ...rerank(
+          keywordQuery,
+          candidates,
+          matched.map(({ movieId }) => movieId),
+        ),
+      ],
       matched,
       topSimilarity,
       relevant: matched.length > 0 || topSimilarity >= RELEVANCE_FLOOR,
-      candidates: candidates.length,
+      candidates: candidates.length + pinned.length,
     };
   }
 }

@@ -27,9 +27,9 @@ const MAX_OVERLAP_CHARACTERS = 200;
  */
 export const MIN_CHUNK_CHARACTERS = 120;
 
-/** Reference lists and navigation: no facts about the movie, only noise for retrieval. */
+/** Reference lists, navigation and the table of contents: no facts about the movie, only noise for retrieval. */
 export const EXCLUDED_SECTIONS =
-  /^(?:citations?|references?|notes?|footnotes?|explanatory notes|works cited|external links|further reading|bibliography|sources|see also)$/iu;
+  /^(?:contents|citations?|references?|notes?|footnotes?|explanatory notes|works cited|external links|further reading|bibliography|sources|see also)$/iu;
 
 /** Infobox fields that describe the poster or page layout, not the movie. */
 const EXCLUDED_INFOBOX_FIELDS =
@@ -73,7 +73,8 @@ const CAPTION_LINE =
 
 /**
  * Removes leftovers of Wikipedia's HTML and of earlier chunking: "[ edit ]"
- * links, spaces before punctuation, photo captions, and decimals or file
+ * and "[ edit | edit source ]" links (a heading-only section becomes empty, so
+ * it makes no chunk), spaces before punctuation, photo captions, and decimals or file
  * names that an older sentence splitter broke apart ("$312. 9 million").
  */
 export const cleanSectionText = (text: string): string =>
@@ -81,7 +82,7 @@ export const cleanSectionText = (text: string): string =>
     .split('\n')
     .filter((line) => !CAPTION_LINE.test(line))
     .join('\n')
-    .replace(/\[\s*edit\s*\]/giu, '')
+    .replace(/\[\s*edit(?:\s*\|\s*edit source)?\s*\]/giu, '')
     .replace(/[ \t]+([.,;:!?])/gu, '$1')
     .replace(/(\d)\.\s+(\d+(?:\s*(?:million|billion|percent|%)))/giu, '$1.$2')
     .replace(/\.\s+(jpe?g|png|svg|gif|webp|tiff?)\b/giu, '.$1')

@@ -3,6 +3,7 @@ import type { LLMGateway, LLMProvider } from '@/interfaces/llm';
 import { logger } from '@/logger';
 import { createGeminiGateway } from './gemini.gateway.js';
 import { createGroqGateway } from './groq.gateway.js';
+import { createCloudflareGateway } from './cloudflare.gateway.js';
 import { createMistralGateway } from './mistral.gateway.js';
 import { createOllamaGateway } from './ollama.gateway.js';
 import { createOpenRouterGateway } from './openrouter.gateway.js';
@@ -97,6 +98,16 @@ Answer Model     : ${answer.model}`,
           apiKey: LLMFactory.required(env.SARVAM_API_KEY, 'SARVAM_API_KEY'),
           baseUrl: env.SARVAM_BASE_URL,
           reasoningEffort: env.SARVAM_REASONING_EFFORT,
+        });
+      case 'cloudflare':
+        return createCloudflareGateway({
+          model,
+          apiToken: LLMFactory.required(env.CLOUDFLARE_API_TOKEN, 'CLOUDFLARE_API_TOKEN'),
+          accountId: LLMFactory.required(
+            env.CLOUDFLARE_ACCOUNT_ID,
+            'CLOUDFLARE_ACCOUNT_ID',
+          ),
+          baseUrl: env.CLOUDFLARE_BASE_URL,
         });
       case 'openrouter':
         return createOpenRouterGateway({

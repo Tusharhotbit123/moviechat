@@ -3,7 +3,10 @@ import { estimatePromptTokens, parseSse, request } from './http-client.js';
 import { providerError } from './gateway-errors.js';
 
 interface OpenAiCompatibleOptions {
-  provider: Extract<LLMProvider, 'groq' | 'openrouter' | 'mistral' | 'sarvam'>;
+  provider: Extract<
+    LLMProvider,
+    'groq' | 'openrouter' | 'mistral' | 'sarvam' | 'cloudflare'
+  >;
   model: string;
   apiKey: string;
   baseUrl: string;
@@ -11,6 +14,8 @@ interface OpenAiCompatibleOptions {
   authHeader?: 'bearer' | 'api-subscription-key';
   /** Provider-specific request fields, e.g. a reasoning effort. */
   extraBody?: Readonly<Record<string, unknown>>;
+  /** HTTP timeout per attempt; defaults to the shared client's 30 s. */
+  timeoutMs?: number;
 }
 
 interface Completion {
@@ -35,7 +40,8 @@ const payload = (
   ...(input.maxTokens ? { max_tokens: input.maxTokens } : {}),
   // gpt-oss models reason before answering; low effort keeps that to tens of
   // tokens, which matters on free tiers with per-minute token limits.
-  ...(options.model.startsWith('openai/gpt-oss') ? { reasoning_effort: 'low' } : {}),
+  // ("openai/gpt-oss-120b" on Groq, "@cf/openai/gpt-oss-120b" on Cloudflare.)
+  ...(options.model.includes('openai/gpt-oss') ? { reasoning_effort: 'low' } : {}),
   ...options.extraBody,
   ...(stream ? { stream: true } : {}),
 });
@@ -73,7 +79,7 @@ const complete = async (
       headers: headers(options),
       body: JSON.stringify(payload(options, input)),
     },
-    undefined,
+    options.timeoutMs,
     {
       provider: options.provider,
       model: options.model,
@@ -113,7 +119,7 @@ export const createOpenAiCompatibleGateway = (
             headers: headers(options),
             body: JSON.stringify(payload(options, input, true)),
           },
-          undefined,
+          options.timeoutMs,
           {
             provider: options.provider,
             model: options.model,

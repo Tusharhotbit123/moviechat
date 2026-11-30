@@ -138,6 +138,8 @@ describe('chunk generator', () => {
     expect(cleanSectionText('[ edit ]\nNear Saturn . It ends , finally.')).toBe(
       'Near Saturn. It ends, finally.',
     );
+    expect(cleanSectionText('[ edit | edit source ] Near Saturn.')).toBe('Near Saturn.');
+    expect(packSection(cleanSectionText('[ edit | edit source ]'))).toEqual([]);
   });
 
   it('adds a title and section header for embedding only', () => {

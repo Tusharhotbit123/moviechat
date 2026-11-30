@@ -45,6 +45,9 @@ describe('CitationNormalizer', () => {
     expect(
       CitationNormalizer.apply('Nolan directed it [S1]. It made money [Source 2].'),
     ).toBe('Nolan directed it [1]. It made money [2].');
+    expect(CitationNormalizer.apply('Three Oscars【4】 and a sequel【F1†L2-L5】.')).toBe(
+      'Three Oscars[4] and a sequel[F1].',
+    );
     expect(CitationNormalizer.apply('Both films [1, 2] and facts [F1; 3].')).toBe(
       'Both films [1][2] and facts [F1][3].',
     );

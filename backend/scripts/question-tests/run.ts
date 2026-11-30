@@ -259,6 +259,22 @@ const MONTHS = [
   'december',
 ];
 
+const NUMBER_WORDS = [
+  'zero',
+  'one',
+  'two',
+  'three',
+  'four',
+  'five',
+  'six',
+  'seven',
+  'eight',
+  'nine',
+  'ten',
+  'eleven',
+  'twelve',
+];
+
 const moneyValues = (text: string): number[] => {
   const out: number[] = [];
   const re = /\$\s*(\d[\d,]*(?:\.\d+)?)\s*(million|billion|m\b|bn\b|b\b)?/gi;
@@ -309,10 +325,13 @@ const containsAnswer = (reply: string, answer: string, question = ''): boolean =
     const month = MONTHS[Number(mo) - 1]!;
     const day = String(Number(d));
 
+    // The year may be said apart from the day ("at the 2016 Cannes festival on May 13").
+    const dayMonth =
+      new RegExp(`\\b${day}(st|nd|rd|th)? ${month}\\b`).test(r) ||
+      new RegExp(`\\b${month} ${day}(st|nd|rd|th)?\\b`).test(r);
+
     return (
-      r.includes(`${y}-${mo}-${d}`) ||
-      new RegExp(`\\b${day}(st|nd|rd|th)? ${month},? ${y}\\b`).test(r) ||
-      new RegExp(`\\b${month} ${day}(st|nd|rd|th)?,? ${y}\\b`).test(r)
+      r.includes(`${y}-${mo}-${d}`) || (dayMonth && new RegExp(`\\b${y}\\b`).test(r))
     );
   }
 
@@ -323,10 +342,17 @@ const containsAnswer = (reply: string, answer: string, question = ''): boolean =
   }
 
   const numeric = a.replace(/,/g, '');
-  if (/^\d+(\.\d+)?$/.test(numeric))
-    return new RegExp(`(^|[^\\d.])${escape(numeric)}([^\\d]|$)`).test(
-      r.replace(/(\d),(\d)/g, '$1$2'),
+  if (/^\d+(\.\d+)?$/.test(numeric)) {
+    // Small counts are often written as words ("won three Academy Awards").
+    const word = NUMBER_WORDS[Number(numeric)];
+
+    return (
+      new RegExp(`(^|[^\\d.])${escape(numeric)}([^\\d]|$)`).test(
+        r.replace(/(\d),(\d)/g, '$1$2'),
+      ) ||
+      (word !== undefined && new RegExp(`\\b${word}\\b`).test(r))
     );
+  }
 
   if (new RegExp(`(^|[^a-z0-9])${escape(a)}([^a-z0-9]|$)`).test(r)) return true;
 

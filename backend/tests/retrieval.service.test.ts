@@ -1,6 +1,15 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { RetrievedChunk } from '@/interfaces/rag';
 import type { CompactRetrievedChunk } from '@/interfaces/retrieval';
-import { bm25, rerank, terms } from '@/services/chat/retrieval/retrieval.service.js';
+import { MovieMatchRepository } from '@/repositories/catalog';
+import { VectorRepository } from '@/repositories/rag';
+import { LocalEmbeddingService } from '@/services/knowledge/embeddings';
+import {
+  bm25,
+  RetrievalService,
+  rerank,
+  terms,
+} from '@/services/chat/retrieval/retrieval.service.js';
 
 const chunk = (
   id: string,
@@ -91,5 +100,60 @@ describe('retrieval rerank', () => {
 
     expect(ranked.filter(({ movieId }) => movieId === 'alpha')).toHaveLength(4);
     expect(ranked.filter(({ movieId }) => movieId === 'beta')).toHaveLength(4);
+  });
+});
+
+describe('retrieval pinning', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const row = (id: string, section: string, score: number): RetrievedChunk => ({
+    id,
+    documentId: 'doc',
+    movieId: 'dangal',
+    title: 'Dangal',
+    content: `${section} text`,
+    sourceUri: 'https://en.wikipedia.org/wiki/Dangal',
+    score,
+    metadata: {
+      section,
+      movieTitle: 'Dangal',
+      contextHeader: `Dangal (2016) — ${section}`,
+    },
+  });
+  const dangal = { movieId: 'dangal', title: 'Dangal', year: 2016, typo: false };
+
+  it('puts the infobox and opening summary first, and a requested section in full', async () => {
+    vi.spyOn(MovieMatchRepository, 'match').mockResolvedValue([dangal]);
+    vi.spyOn(LocalEmbeddingService, 'embed').mockResolvedValue([[0.1]]);
+    vi.spyOn(VectorRepository, 'semanticSearch').mockResolvedValue([
+      row('release', 'Release', 0.6),
+      row('reviews', 'Critical response', 0.55),
+    ]);
+    vi.spyOn(VectorRepository, 'exactEntitySearch').mockImplementation(
+      async (_titles, _topK, filter) =>
+        filter?.sections?.length
+          ? [row('plot-1', 'Plot', 1), row('plot-2', 'Plot', 1)]
+          : [
+              row('infobox', 'Infobox', 1),
+              row('lead-1', 'Lead', 1),
+              row('lead-2', 'Lead', 1),
+            ],
+    );
+
+    const plain = await RetrievalService.retrieve('How does Dangal end?');
+    expect(plain.chunks.map(({ id }) => id).slice(0, 2)).toEqual(['infobox', 'lead-1']);
+
+    const withPlot = await RetrievalService.retrieve(
+      'How does Dangal end?',
+      'how does dangal end',
+      [dangal],
+      'Plot',
+    );
+    expect(withPlot.chunks.map(({ id }) => id).slice(0, 4)).toEqual([
+      'infobox',
+      'lead-1',
+      'plot-1',
+      'plot-2',
+    ]);
   });
 });

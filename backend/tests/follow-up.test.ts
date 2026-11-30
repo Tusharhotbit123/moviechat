@@ -30,11 +30,16 @@ describe('parseRetrieveRequest', () => {
     expect(parseRetrieveRequest('<retrieve movie="Inception" year="2010"/>')).toEqual({
       movie: 'Inception',
       year: 2010,
+      section: null,
     });
     expect(parseRetrieveRequest('<retrieve movie="Dune"/>')).toEqual({
       movie: 'Dune',
       year: null,
+      section: null,
     });
+    expect(
+      parseRetrieveRequest('<retrieve movie="Dangal" year="2016" section="Plot"/>'),
+    ).toEqual({ movie: 'Dangal', year: 2016, section: 'Plot' });
     expect(parseRetrieveRequest('Nolan directed it [1].')).toBeNull();
     expect(parseRetrieveRequest('<retrieve year="2010"/>')).toBeNull();
   });
@@ -66,9 +71,35 @@ describe('model-decided follow-ups', () => {
       'Who directed it?',
       expect.stringContaining('Inception'),
       [inception],
+      null,
     );
     expect(result.answer).toBe('Inception was directed by Christopher Nolan.');
     expect(stage.mock.calls.map(([name]) => name)).toContain('RETRIEVAL_REQUESTED');
+  });
+
+  it('fetches a section the model asks for, even for a movie already retrieved', async () => {
+    vi.spyOn(MovieFactsRepository, 'facts').mockResolvedValue([]);
+    vi.spyOn(MovieFactsRepository, 'related').mockResolvedValue([]);
+    vi.spyOn(MovieMatchRepository, 'byTitle').mockResolvedValue(inception);
+    const retrieve = vi
+      .spyOn(RetrievalService, 'retrieve')
+      .mockResolvedValue(evidence([inception]));
+    vi.spyOn(LLMGenerationEngine, 'generate')
+      .mockResolvedValueOnce(reply('<retrieve movie="Inception" section="Plot"/>'))
+      .mockResolvedValueOnce(reply('Cobb spins the top [1].'));
+
+    const result = await ChatPipeline.run({
+      query: 'How does Inception end?',
+      history: [],
+    });
+
+    expect(retrieve).toHaveBeenLastCalledWith(
+      'How does Inception end?',
+      expect.stringContaining('Inception'),
+      [inception],
+      'Plot',
+    );
+    expect(result.answer).not.toContain('<retrieve');
   });
 
   it('does not ask again when the requested movie was already retrieved', async () => {

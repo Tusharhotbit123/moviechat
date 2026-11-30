@@ -100,21 +100,24 @@ export class ChatPipeline {
       );
 
       let turn = await ChatPipeline.answer(input, normalizedQuery, 'RETRIEVAL');
-      // The model decides follow-ups: if the evidence is about the wrong movie it asks
-      // for the right one (<retrieve movie="…"/>); fetch that movie and ask once more.
+      // The model decides what it is missing: the right movie for a follow-up
+      // (<retrieve movie="…"/>) or a whole section, e.g. the plot for an ending
+      // (<retrieve movie="…" section="Plot"/>); fetch it and ask once more.
       const request = parseRetrieveRequest(turn.generation.response);
       const requested = request
         ? await MovieMatchRepository.byTitle(request.movie, request.year)
         : null;
       if (
         requested &&
-        !turn.retrieval.matched.some(({ movieId }) => movieId === requested.movieId)
+        (request?.section ||
+          !turn.retrieval.matched.some(({ movieId }) => movieId === requested.movieId))
       )
         turn = await ChatPipeline.answer(
           input,
           normalizedQuery,
           'RETRIEVAL_REQUESTED',
           requested,
+          request?.section ?? null,
         );
       const { retrieval, prompt, generation } = turn;
 
@@ -229,12 +232,13 @@ export class ChatPipeline {
     }
   }
 
-  /** Retrieve (optionally for a movie the model asked for), build the prompt, call the model. */
+  /** Retrieve (optionally for a movie or section the model asked for), build the prompt, call the model. */
   private static async answer(
     input: ChatPipelineInput,
     normalizedQuery: string,
     stage: 'RETRIEVAL' | 'RETRIEVAL_REQUESTED',
     requested?: MovieMatch,
+    section: string | null = null,
   ): Promise<{
     retrieval: RetrievalResult;
     prompt: PromptAssemblyResult;
@@ -248,6 +252,7 @@ export class ChatPipeline {
           input.query,
           requested ? `${requested.title} ${normalizedQuery}` : normalizedQuery,
           requested ? [requested] : [],
+          section,
         ),
       ({ matched, candidates, chunks, topSimilarity, relevant }) => ({
         matchedMovies: matched.map(({ title, year }) => `${title} (${year ?? '?'})`),

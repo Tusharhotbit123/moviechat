@@ -10,7 +10,7 @@ export interface LlmChatRequest extends LlmGenerationOptions {
 }
 
 export type LLMProvider =
-  'ollama' | 'groq' | 'gemini' | 'openrouter' | 'mistral' | 'sarvam';
+  'ollama' | 'groq' | 'gemini' | 'openrouter' | 'mistral' | 'sarvam' | 'cloudflare';
 
 export const OPENROUTER_LLAMA_MODEL = 'meta-llama/llama-3.3-70b-instruct';
 

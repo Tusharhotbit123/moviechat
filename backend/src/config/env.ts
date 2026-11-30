@@ -9,6 +9,7 @@ const providerSchema = z.enum([
   'openrouter',
   'mistral',
   'sarvam',
+  'cloudflare',
 ]);
 const optionalSecret = z.preprocess(
   (value) => (value === '' ? undefined : value),
@@ -75,6 +76,12 @@ export const environmentSchema = z
      * returns an empty answer.
      */
     SARVAM_REASONING_EFFORT: z.enum(['none', 'low', 'medium', 'high']).default('none'),
+    CLOUDFLARE_API_TOKEN: optionalSecret,
+    CLOUDFLARE_ACCOUNT_ID: optionalSecret,
+    /** Workers AI OpenAI-compatible endpoint; {account_id} is filled from CLOUDFLARE_ACCOUNT_ID. */
+    CLOUDFLARE_BASE_URL: z
+      .string()
+      .default('https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1'),
     MISTRAL_API_KEY: optionalSecret,
     MISTRAL_BASE_URL: z.string().url().default('https://api.mistral.ai/v1'),
     OPENROUTER_API_KEY: optionalSecret,
@@ -180,6 +187,16 @@ export const environmentSchema = z
         code: z.ZodIssueCode.custom,
         path: ['SARVAM_API_KEY'],
         message: 'SARVAM_API_KEY is required when answer provider is sarvam',
+      });
+    if (
+      value.ANSWER_PROVIDER === 'cloudflare' &&
+      (!value.CLOUDFLARE_API_TOKEN || !value.CLOUDFLARE_ACCOUNT_ID)
+    )
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['CLOUDFLARE_API_TOKEN'],
+        message:
+          'CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are required when answer provider is cloudflare',
       });
     if (value.ANSWER_PROVIDER === 'mistral' && !value.MISTRAL_API_KEY)
       context.addIssue({
