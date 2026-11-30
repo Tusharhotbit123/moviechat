@@ -1,6 +1,6 @@
+import { ChatPipeline } from '../src/services/chat/chat-pipeline.service.js';
 import { prisma } from '../src/config/database.js';
 import { redis } from '../src/config/redis.js';
-import { ConversationService } from '../src/services/chat/conversation/conversation.service.js';
 import { LLMGenerationEngine } from '../src/services/chat/generation/llm-generation.service.js';
 import { LLMFactory } from '../src/gateways/llm/llm.factory.js';
 
@@ -33,18 +33,13 @@ const main = async (): Promise<void> => {
   const pipelineRuns = [];
   for (let index = 0; index < (generationOnly ? 0 : 2); index += 1) {
     const startedAt = performance.now();
-    const result = await ConversationService.runTurn({
+    const result = await ChatPipeline.run({
       query: 'Tell me about Interstellar.',
       history: [],
     });
-    const metadata = result.execution?.metadata;
     pipelineRuns.push({
       status: result.status,
       endToEndMs: performance.now() - startedAt,
-      retrievalMs:
-        typeof metadata?.retrievalLatencyMs === 'number'
-          ? metadata.retrievalLatencyMs
-          : null,
       generationMs: result.generation?.generationTimeMs ?? null,
       promptTokens: result.generation?.inputTokens ?? null,
       completionTokens: result.generation?.outputTokens ?? null,

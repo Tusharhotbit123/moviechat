@@ -9,5 +9,6 @@ Numbered in the order they were written. Each one traces every smoke-test failur
 | 03 | [After the retrieval rebuild](03-retrieval-rebuild-81pct.md) | entity match + semantic → BM25, DB facts and lookups | 76/94 (81%) | B1–B6 |
 | 04 | [Follow-ups and lookups](04-follow-ups-and-lookups-84pct.md) | + Wikipedia genres, scorer fixes | 79/94 (84%) | D1–D5 |
 | 05 | [Model instruction-following, with target services](05-model-instruction-following-89pct.md) | + model-decided follow-ups, typo guard, few-shots | 82/92 (89%) → 88/92 (96%) with reasoning on | E1–E5 |
+| 06 | [Conversation service vs chat pipeline](06-conversation-vs-pipeline-audit.md) | read-only code audit at `66fb3183` (stale and redundant code) | — | C1–C8, P1–P8 |
 
 Old copies of removed code are in [`archive/`](archive/).

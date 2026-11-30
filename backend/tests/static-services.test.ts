@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AuthService, TokenService } from '@/services/auth';
-import { ConversationService } from '@/services/chat/conversation';
+import { ConversationService } from '@/services/user';
 import { EtlService, LocalEmbeddingService } from '@/services/knowledge/embeddings';
 
 const expectStatic = (target: object, method: string) => {

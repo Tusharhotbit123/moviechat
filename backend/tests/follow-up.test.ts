@@ -1,7 +1,7 @@
+import { ChatPipeline } from '@/services/chat/chat-pipeline.service.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PipelineTrace } from '@/logger';
 import { MovieFactsRepository, MovieMatchRepository } from '@/repositories/catalog';
-import { ConversationService } from '@/services/chat/conversation/conversation.service.js';
 import { LLMGenerationEngine, parseRetrieveRequest } from '@/services/chat/generation';
 import { RetrievalService } from '@/services/chat/retrieval/retrieval.service.js';
 
@@ -54,7 +54,7 @@ describe('model-decided follow-ups', () => {
       .mockResolvedValueOnce(reply('Inception was directed by Christopher Nolan.'));
     const stage = vi.spyOn(PipelineTrace, 'stage');
 
-    const result = await ConversationService.runTurn({
+    const result = await ChatPipeline.run({
       query: 'Who directed it?',
       history: [
         { role: 'user', content: 'Tell me about Inception' },
@@ -82,7 +82,7 @@ describe('model-decided follow-ups', () => {
       .spyOn(LLMGenerationEngine, 'generate')
       .mockResolvedValue(reply('<retrieve movie="Inception"/>'));
 
-    const result = await ConversationService.runTurn({
+    const result = await ChatPipeline.run({
       query: 'Who directed Inception?',
       history: [],
     });

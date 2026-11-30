@@ -1,28 +1,15 @@
-import { randomUUID } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
-import { redis } from '@/config';
 import { ConflictException, NotFoundException } from '@/exceptions';
-import type { TurnOutcome } from '@/interfaces/chat';
+import type { PromptMessage } from '@/interfaces/prompt';
 import { logger } from '@/logger';
 import { ConversationRepository } from '@/repositories/conversations';
-import { ChatPipeline, type ChatPipelineInput } from '../chat-pipeline.service.js';
+import { ChatPipeline } from '@/services/chat/chat-pipeline.service.js';
+import { ConversationTurnLock } from './conversation-turn-lock.js';
 
-const LOCK_TTL_MS = 120_000;
-const WAIT_TIMEOUT_MS = 125_000;
-const POLL_MS = 50;
-const releaseScript = `
-if redis.call("get", KEYS[1]) == ARGV[1] then
-  return redis.call("del", KEYS[1])
-end
-return 0`;
-const renewScript = `
-if redis.call("get", KEYS[1]) == ARGV[1] then
-  return redis.call("pexpire", KEYS[1], ARGV[2])
-end
-return 0`;
+/** Earlier messages handed to the model with each turn. */
+const HISTORY_MESSAGES = 12;
 
-export type ConversationTurnInput = ChatPipelineInput;
-
+/** A user's conversations, and one chat turn in them: history in, answer saved and streamed out. */
 export class ConversationService {
   static create(userId: string, title: string) {
     return ConversationRepository.create(userId, title);
@@ -53,43 +40,36 @@ export class ConversationService {
       throw new NotFoundException('Conversation not found');
   }
 
-  static runTurn(input: ConversationTurnInput): Promise<TurnOutcome> {
-    return ChatPipeline.run(input);
-  }
-
   static async *respond(
     userId: string,
     conversationId: string,
     query: string,
   ): AsyncIterable<{ event: string; data: unknown }> {
-    const releaseTurn = await ConversationService.acquireTurn(conversationId);
+    const releaseTurn = await ConversationTurnLock.acquire(conversationId);
     try {
       const startedAt = performance.now();
       const conversation = await ConversationRepository.findOwned(conversationId, userId);
       if (!conversation) throw new NotFoundException('Conversation not found');
       if (conversation.status && conversation.status !== 'ACTIVE')
         throw new ConflictException('Conversation is not active');
-      const messages = conversation.messages;
 
-      yield { event: 'status', data: { stage: 'classifying' } };
-      const result = await ConversationService.runTurn({
-        query,
-        history: [...messages]
-          .reverse()
-          .slice(-12)
-          .map(({ role, content }) => ({
-            role: role.toLocaleLowerCase(),
-            content,
-          })),
-      });
-      if (result.execution) yield { event: 'status', data: { stage: 'retrieving' } };
+      yield { event: 'status', data: { stage: 'thinking' } };
+      // Messages come newest first; the model gets the most recent ones, oldest first.
+      const history = conversation.messages
+        .slice(0, HISTORY_MESSAGES)
+        .reverse()
+        .flatMap(({ role, content }): PromptMessage[] =>
+          role === 'USER' || role === 'ASSISTANT'
+            ? [{ role: role === 'USER' ? 'user' : 'assistant', content }]
+            : [],
+        );
+      const result = await ChatPipeline.run({ query, history });
       yield {
         event: 'sources',
         data: result.sources.map(({ content: _content, ...source }) => source),
       };
 
       const latencyMs = Math.round(performance.now() - startedAt);
-
       const stored = await ConversationRepository.commitTurn(
         conversationId,
         query,
@@ -97,7 +77,7 @@ export class ConversationService {
         {
           model: result.generation
             ? `${result.generation.provider}:${result.generation.model}`
-            : `turn-outcome:${result.status.toLocaleLowerCase()}`,
+            : null,
           sources: result.sources.map((source) => ({
             id: source.id,
             title: source.title,
@@ -110,18 +90,17 @@ export class ConversationService {
             ...(result.error ? { generationError: result.error } : {}),
             ...(result.generation
               ? {
-                  provider: result.generation.provider,
-                  model: result.generation.model,
                   inputTokens: result.generation.inputTokens,
                   outputTokens: result.generation.outputTokens,
                   generationTimeMs: result.generation.generationTimeMs,
                 }
               : {}),
-            ...(result.execution ? result.execution.metadata : {}),
+            ...result.metadata,
           } as Prisma.InputJsonValue,
         },
       );
 
+      // Feeds the human-readable chat log (logger/chat-request-log-stream.ts).
       logger.info(
         {
           chatConversation: true,
@@ -138,49 +117,5 @@ export class ConversationService {
     } finally {
       await releaseTurn();
     }
-  }
-
-  private static async acquireTurn(conversationId: string): Promise<() => Promise<void>> {
-    if (process.env.NODE_ENV === 'test') return async () => undefined;
-
-    const key = `conversation-turn:${conversationId}`;
-    const token = randomUUID();
-    const deadline = Date.now() + WAIT_TIMEOUT_MS;
-
-    while (Date.now() < deadline) {
-      const acquired = await redis.set(key, token, 'PX', LOCK_TTL_MS, 'NX');
-      if (acquired === 'OK') {
-        const heartbeat = setInterval(() => {
-          void redis
-            .eval(renewScript, 1, key, token, String(LOCK_TTL_MS))
-            .then((renewed) => {
-              if (renewed !== 1)
-                logger.error({ conversationId }, 'Conversation turn lock was lost');
-            })
-            .catch((error: unknown) => {
-              logger.error(
-                { error, conversationId },
-                'Conversation turn lock renewal failed',
-              );
-            });
-        }, LOCK_TTL_MS / 3);
-
-        heartbeat.unref();
-
-        return async () => {
-          clearInterval(heartbeat);
-          try {
-            await redis.eval(releaseScript, 1, key, token);
-          } catch (error) {
-            logger.warn(
-              { error, conversationId },
-              'Conversation turn lock release failed',
-            );
-          }
-        };
-      }
-      await new Promise<void>((resolve) => setTimeout(resolve, POLL_MS));
-    }
-    throw new Error('Conversation already has an active turn');
   }
 }

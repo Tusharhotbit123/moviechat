@@ -52,7 +52,7 @@ export class ConversationRepository {
     extra: {
       sources?: Prisma.InputJsonValue;
       metadata?: Prisma.InputJsonValue;
-      model?: string;
+      model?: string | null;
     } = {},
   ) {
     return prisma.$transaction(async (tx) => {

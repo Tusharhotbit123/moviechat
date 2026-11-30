@@ -1,6 +1,6 @@
+import { ChatPipeline } from '@/services/chat/chat-pipeline.service.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CatalogQueryRepository, MovieFactsRepository } from '@/repositories/catalog';
-import { ConversationService } from '@/services/chat/conversation/conversation.service.js';
 import { LLMGenerationEngine, NOT_FOUND } from '@/services/chat/generation';
 import {
   dbOperationSchema,
@@ -146,7 +146,7 @@ describe('pipeline with a DB operation', () => {
       count: null,
     });
 
-    const result = await ConversationService.runTurn({
+    const result = await ChatPipeline.run({
       query: 'Movies under 90 minutes',
       history: [],
     });
@@ -164,7 +164,7 @@ describe('pipeline with a DB operation', () => {
     reply('Hello! Ask me about movies. <db>{"op":"filter","where":{"rating":9}}</db>');
     const run = vi.spyOn(CatalogQueryRepository, 'run');
 
-    const result = await ConversationService.runTurn({ query: 'hi', history: [] });
+    const result = await ChatPipeline.run({ query: 'hi', history: [] });
 
     expect(run).not.toHaveBeenCalled();
     expect(result.answer).toBe('Hello! Ask me about movies.');
@@ -174,7 +174,7 @@ describe('pipeline with a DB operation', () => {
     noEvidence();
     reply('<db>{"op":"filter","where":{"rating":9}}</db>');
 
-    const result = await ConversationService.runTurn({
+    const result = await ChatPipeline.run({
       query: 'Best rated movies',
       history: [],
     });
@@ -203,7 +203,7 @@ describe('pipeline with a DB operation', () => {
       count: null,
     });
 
-    const result = await ConversationService.runTurn({
+    const result = await ChatPipeline.run({
       query: 'Which is longer, 12 Angry Men or Contact?',
       history: [],
     });

@@ -2,13 +2,42 @@
 
 How one chat message becomes a reply, **as the code stands**. Update this file with every change to the chat pipeline.
 
-**Last updated:** 2026-11-27 · **Branch:** `refactor/simplify-chat-pipeline`
+**Last updated:** 2026-11-30 (commit `66fb3183`) · **Branch:** `refactor/simplify-chat-pipeline`
 
-Contents: current flow (as the code runs today) → stages → SSE → outcomes → what exists for retrieval → removed → **final architecture (target)**.
+Contents: **services in order** → current flow → stages → SSE → outcomes → what exists for retrieval → removed → final architecture (target).
 
-> **Status (2026-11-30): smoke 88/92 (95.7%)**, run `2026-11-29T19-14-03-434Z`, with Sarvam reasoning `low` and `ANSWER_MAX_TOKENS=8000` (82/92 with reasoning off; Step 3 76/94; old pipeline 67/94; empty-retrieval baseline 14/99). 0 empty replies, 0 leaked tags. Latency per turn: p50 6.1 s, p95 28 s, max 42 s (reasoning off: p50 0.5 s, p95 1.8 s). 197/197 unit tests, typecheck and lint clean. Known design gap, to be handled separately: retrieval doesn't use the chat history. Remaining failures: `docs/bugs/05-model-instruction-following-89pct.md`.
+> **Status (2026-11-30): smoke 88/92 (95.7%)**, run `2026-11-29T19-14-03-434Z`, with Sarvam reasoning `low` and `ANSWER_MAX_TOKENS=8000` (82/92 with reasoning off; Step 3 76/94; old pipeline 67/94; empty-retrieval baseline 14/99). 0 empty replies, 0 leaked tags. Latency per turn: p50 6.1 s, p95 28 s, max 42 s (reasoning off: p50 0.5 s, p95 1.8 s). 197/197 unit tests, typecheck and lint clean. Known design gap, to be handled separately: retrieval doesn't use the chat history. Remaining failures: `docs/bugs/05-model-instruction-following-89pct.md`. Since then (uncommitted → this commit): conversation service moved to `services/user/` and cleaned up (report 06 C1–C5, C8); chat pipeline cleaned up (P1–P8): one linear `run()`, `TurnOutcome` = `{ status, answer, sources, metadata }`, failure stage `PIPELINE`. Latest smoke 82/92: 6 turns lost to the 30 s HTTP timeout on slow Sarvam reasoning turns (82/86 otherwise).
 >
 > Previous status: runs, but answers nothing factual. Retrieval was deleted to be rewritten. `src/services/chat/retrieval/retrieval.service.ts` is an **empty file** and the pipeline has no retrieval stage, so the prompt carries no evidence: factual questions get "I couldn't find that in the knowledge base."; small talk still works. `src/` and `scripts/` type-check and lint cleanly. 9 test files fail, all of them already failing before this refactor.
+
+## Services in order
+
+How a question becomes an answer, step by step:
+
+```
+You ask a question
+   ↓
+1. Clean up the question            (QueryPreprocessingService)
+   ↓
+2. Spot movie names in it           (MovieMatchRepository)
+   ↓
+3. Find matching Wikipedia text     (RetrievalService)
+   ↓
+4. Add movie facts from the DB      (MovieFactsRepository)
+   ↓
+5. Build the prompt                 (PromptAssemblyEngine)
+   ↓
+6. Sarvam writes the answer         (LLMGenerationEngine)
+   │   ↳ needs another movie? → back to step 3 for that movie, then ask again
+   ↓
+7. Check the answer has sources     (GroundingService)
+   ↓
+8. Run any list lookup in the DB    (CatalogQueryRepository)
+   ↓
+9. Tidy up and number the sources   (Post-processing)
+   ↓
+Answer saved and sent to you        (ConversationService, services/user/)
+```
 
 ## Flow (current)
 
@@ -43,8 +72,8 @@ SSE events → client:  status → sources → token → done
 
 | # | Stage | Code | What it does |
 |---|---|---|---|
-| 1 | Turn lock | `conversation/conversation.service.ts` `acquireTurn` | One turn per conversation at a time (Redis lock, 120 s TTL with heartbeat). |
-| 2 | History | `conversation/conversation.service.ts` `respond` | The 12 most recent messages, oldest first. This is the **only** conversation memory: the model resolves "it", "that director", "the other one" from it. No entity memory is stored. |
+| 1 | Turn lock | `services/user/conversation-turn-lock.ts` `ConversationTurnLock.acquire` | One turn per conversation at a time (Redis lock, 120 s TTL with heartbeat). |
+| 2 | History | `services/user/conversation.service.ts` `respond` | The 12 most recent messages, oldest first. This is the **only** conversation memory: the model resolves "it", "that director", "the other one" from it. No entity memory is stored. |
 | 3 | Preprocess | `preprocessing/` `QueryPreprocessingService` | Normalizes the **current message only** and builds search tokens. History goes to the prompt as raw text. Still runs and is traced, but nothing consumes the result until the new retrieval service exists. |
 | — | Retrieval | `retrieval/retrieval.service.ts`, `repositories/catalog/movie-match.repository.ts` | Entity match + semantic candidates → BM25 rerank → top 8 (details in **Final architecture** 4a–4c). |
 | 4 | Prompt | `chat-pipeline.service.ts` `buildPrompt`, `prompt-assembly/` | System prompt, history (≤ 1,500 tokens), then `<sources>none</sources>` and the question. The assembler still supports `<facts>` (full credits per movie), `<related_movies>` and `<sources>` (≤ 3,000 tokens) for when retrieval returns. |
@@ -53,13 +82,13 @@ SSE events → client:  status → sources → token → done
 | 7 | Post-process | `postprocessing/` | Clean whitespace and duplicate paragraphs, strip unsafe markup, close an open code fence. `CitationMapper` renumbers refs to `[1]`, `[2]`…, collapses repeats and returns only the cited sources. |
 | 8 | Save | `conversation.repository.ts` `commitTurn` | Stores the question and the answer with the model, the cited sources and metadata (outcome, latency, token counts, `grounded`, `groundingRule`). |
 
-Trace stages: PREPROCESS → RETRIEVAL → PROMPT → GENERATION → GROUNDING → DB_OPERATION (only when the model declares a lookup) → RESPONSE.
+Trace stages: PREPROCESS → RETRIEVAL → PROMPT → GENERATION → (RETRIEVAL_REQUESTED → PROMPT → GENERATION, only when the model asks for a movie) → GROUNDING → DB_OPERATION (only when the model declares a lookup) → RESPONSE; a failure anywhere is traced as PIPELINE.
 
 ## SSE events
 
 | Event | Data |
 |---|---|
-| `status` | `{ stage: 'classifying' }` (and `'retrieving'` when a turn produces an execution result) |
+| `status` | `{ stage: 'thinking' }`, sent once before the turn runs |
 | `sources` | The cited sources (title, section, URL); empty while retrieval is gone |
 | `token` | The **whole answer in one event** (not streamed token by token) |
 | `done` | `{ messageId, latencyMs }` |
@@ -71,7 +100,7 @@ Trace stages: PREPROCESS → RETRIEVAL → PROMPT → GENERATION → GROUNDING �
 |---|---|
 | `SUCCESS` | The answer passed grounding. |
 | `INSUFFICIENT_EVIDENCE` | The answer is `NOT_FOUND`. |
-| `GENERATION_FAILURE` | The prompt, the LLM call or post-processing threw; the reply says the answer service is unavailable. |
+| `GENERATION_FAILURE` | Any stage threw (trace stage `PIPELINE`); the reply is "The answer service is temporarily unavailable. Please try again." |
 
 ## What still exists for the new retrieval to use
 

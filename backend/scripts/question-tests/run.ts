@@ -6,6 +6,8 @@
  *                                          [--concurrency=3] [--api=http://localhost:4000] [--pool-db] [--resume=<dir>]
  *
  * --set=smoke runs docs/test-cases/smoke.jsonl (one case per category, every variant and expect type).
+ * --batch=N runs benchmark batch N (docs/test-cases/batches/batch-NN.jsonl, ~755 cases, 30-40 min).
+ * --report combines the latest run of every batch into evaluation-output/question-tests/benchmark-summary.json.
  * --sample=N takes N cases per category (spread evenly); omit both for the full suite.
  * --pool-db says the knowledge base holds exactly the 100 test movies; without it, pool-only facts
  * (counts, first/latest/longest film) are run but skipped in the score.
@@ -59,6 +61,8 @@ type ResultRow = {
   reply?: string;
   sources?: string[];
   error?: string | null;
+  latencyMs?: number;
+  outputTokens?: number;
 };
 const parseRow = (line: string): ResultRow => JSON.parse(line) as ResultRow;
 type Reply = {
@@ -66,6 +70,10 @@ type Reply = {
   sources: Source[];
   model: string | null;
   error: string | null;
+  /** Wall time for all turns of the case. */
+  latencyMs?: number;
+  /** Output tokens of the answer model, summed over the case's turns. */
+  outputTokens?: number;
 };
 type Verdict = { pass: boolean; reason: string; heuristic?: boolean; skipped?: boolean };
 
@@ -89,8 +97,14 @@ const loadCases = (): Case[] => {
   const groups = args.groups?.split(',');
   const ids = args.ids ? new Set(args.ids.split(',')) : null;
 
-  if (args.set === 'smoke')
-    return readFileSync(join(ROOT, 'docs/test-cases/smoke.jsonl'), 'utf8')
+  const setFile =
+    args.set === 'smoke'
+      ? 'docs/test-cases/smoke.jsonl'
+      : args.batch
+        ? `docs/test-cases/batches/batch-${args.batch.padStart(2, '0')}.jsonl`
+        : null;
+  if (setFile)
+    return readFileSync(join(ROOT, setFile), 'utf8')
       .split('\n')
       .filter(Boolean)
       .map((l) => JSON.parse(l) as Case)
@@ -179,6 +193,7 @@ const runCase = async (c: Case): Promise<Reply> => {
     throw new Error(`could not create conversation: ${JSON.stringify(conv)}`);
 
   let last: Omit<Reply, 'model'> = { text: '', sources: [], error: null };
+  const startedAt = Date.now();
   for (const turn of c.turns) {
     const res = await call(`${API}/api/v1/chat/${conversationId}/stream`, {
       method: 'POST',
@@ -195,16 +210,24 @@ const runCase = async (c: Case): Promise<Reply> => {
     (r) =>
       r.json() as Promise<{
         data?: {
-          messages?: { model?: string }[];
+          messages?: { model?: string; metadata?: { outputTokens?: number } }[];
           conversation?: { messages?: { model?: string }[] };
         };
       }>,
   );
-  const messages: { role?: string; model?: string }[] =
-    detail?.data?.messages ?? detail?.data?.conversation?.messages ?? [];
+  const latencyMs = Date.now() - startedAt;
+  const messages: {
+    role?: string;
+    model?: string;
+    metadata?: { outputTokens?: number };
+  }[] = detail?.data?.messages ?? detail?.data?.conversation?.messages ?? [];
   const model = [...messages].reverse().find((m) => m.model)?.model ?? null;
+  const outputTokens = messages.reduce(
+    (sum, m) => sum + (m.metadata?.outputTokens ?? 0),
+    0,
+  );
 
-  return { ...last, model };
+  return { ...last, model, latencyMs, outputTokens };
 };
 
 // ---------- scoring ----------
@@ -562,6 +585,71 @@ const score = (c: Case, r: Reply): Verdict => {
 // ---------- main ----------
 
 const main = async () => {
+  if (args.report) {
+    // Combine the latest run of every benchmark batch into one summary; no API calls.
+    const runsDir = join(ROOT, 'backend/evaluation-output/question-tests');
+    const latest = new Map<string, string>();
+    for (const name of readdirSync(runsDir).sort()) {
+      const batch = /^batch-(\d{2})-/u.exec(name)?.[1];
+      if (batch && existsSync(join(runsDir, name, 'results.jsonl')))
+        latest.set(batch, name);
+    }
+    const rows = [...latest.values()].flatMap((name) =>
+      readFileSync(join(runsDir, name, 'results.jsonl'), 'utf8')
+        .split('\n')
+        .filter(Boolean)
+        .map(parseRow),
+    );
+    const scoredRows = rows.filter((r) => !r.skipped);
+    const passedRows = scoredRows.filter((r) => r.pass).length;
+    const times = rows
+      .flatMap((r) => (r.latencyMs === undefined ? [] : [r.latencyMs]))
+      .sort((a, b) => a - b);
+    const at = (q: number) =>
+      times[Math.min(times.length - 1, Math.floor(q * times.length))] ?? null;
+    const groups: Record<string, { total: number; passed: number; rate?: number }> = {};
+    for (const r of scoredRows) {
+      const group = r.category.replace(/\d+$/u, '');
+      groups[group] ??= { total: 0, passed: 0 };
+      groups[group].total++;
+      if (r.pass) groups[group].passed++;
+    }
+    for (const value of Object.values(groups))
+      value.rate = Math.round((1000 * value.passed) / value.total) / 10;
+    const report = {
+      batchesRun: [...latest.keys()].sort(),
+      batchesTotal: readdirSync(join(ROOT, 'docs/test-cases/batches')).filter((f) =>
+        f.endsWith('.jsonl'),
+      ).length,
+      cases: rows.length,
+      scored: scoredRows.length,
+      passed: passedRows,
+      rate: scoredRows.length
+        ? Math.round((1000 * passedRows) / scoredRows.length) / 10
+        : null,
+      emptyReplies: rows.filter((r) => !(r.reply ?? '').trim()).length,
+      errors: rows.filter((r) => r.reason.startsWith('stream error')).length,
+      latencyMs: { p50: at(0.5), p95: at(0.95), max: times.at(-1) ?? null },
+      models: Object.fromEntries(
+        [...new Set(rows.map((r) => r.model ?? 'none'))].map((m) => [
+          m,
+          rows.filter((r) => (r.model ?? 'none') === m).length,
+        ]),
+      ),
+      byGroup: Object.fromEntries(
+        Object.entries(groups).sort(([a], [b]) => a.localeCompare(b)),
+      ),
+      runs: Object.fromEntries([...latest].sort()),
+    };
+    writeFileSync(
+      join(runsDir, 'benchmark-summary.json'),
+      JSON.stringify(report, null, 2),
+    );
+    console.log(JSON.stringify(report, null, 2));
+
+    return;
+  }
+
   // --resume=<run dir> keeps that run's finished cases and only runs the rest.
   const existing = args.resume ?? args.rescore;
   const outDir = existing
@@ -569,17 +657,37 @@ const main = async () => {
     : join(
         ROOT,
         'backend/evaluation-output/question-tests',
-        new Date().toISOString().replace(/[:.]/g, '-'),
+        `${args.batch ? `batch-${args.batch.padStart(2, '0')}-` : ''}${new Date().toISOString().replace(/[:.]/g, '-')}`,
       );
   mkdirSync(outDir, { recursive: true });
   const resultsFile = join(outDir, 'results.jsonl');
-  const results: (Verdict & { id: string; category: string; model: string | null })[] =
-    existsSync(resultsFile)
-      ? readFileSync(resultsFile, 'utf8')
-          .split('\n')
-          .filter(Boolean)
-          .map(parseRow)
-          .map(({ id, category, model, pass, reason, heuristic, skipped }) => ({
+  const results: Array<
+    Verdict & {
+      id: string;
+      category: string;
+      model: string | null;
+      latencyMs?: number;
+      outputTokens?: number;
+      empty?: boolean;
+    }
+  > = existsSync(resultsFile)
+    ? readFileSync(resultsFile, 'utf8')
+        .split('\n')
+        .filter(Boolean)
+        .map(parseRow)
+        .map(
+          ({
+            id,
+            category,
+            model,
+            pass,
+            reason,
+            heuristic,
+            skipped,
+            latencyMs,
+            outputTokens,
+            reply,
+          }) => ({
             id,
             category,
             model,
@@ -587,8 +695,12 @@ const main = async () => {
             reason,
             ...(heuristic === undefined ? {} : { heuristic }),
             ...(skipped === undefined ? {} : { skipped }),
-          }))
-      : [];
+            ...(latencyMs === undefined ? {} : { latencyMs }),
+            ...(outputTokens === undefined ? {} : { outputTokens }),
+            empty: !(reply ?? '').trim(),
+          }),
+        )
+    : [];
   const done = new Set(results.map((r) => r.id));
   const all = loadCases();
   if (args.rescore) {
@@ -653,7 +765,15 @@ const main = async () => {
           reason: `scoring error: ${err instanceof Error ? err.message : String(err)}`,
         };
       }
-      const row = { id: c.id, category: c.category, model: reply.model, ...verdict };
+      const row = {
+        id: c.id,
+        category: c.category,
+        model: reply.model,
+        ...verdict,
+        ...(reply.latencyMs === undefined ? {} : { latencyMs: reply.latencyMs }),
+        ...(reply.outputTokens === undefined ? {} : { outputTokens: reply.outputTokens }),
+        empty: !reply.text.trim(),
+      };
       results.push(row);
       appendFileSync(
         resultsFile,
@@ -713,6 +833,30 @@ const main = async () => {
         : null;
     })(),
     errors: results.filter((r) => r.reason.startsWith('stream error')).length,
+    emptyReplies: results.filter((r) => r.empty).length,
+    latencyMs: (() => {
+      const times = results
+        .flatMap((r) => (r.latencyMs === undefined ? [] : [r.latencyMs]))
+        .sort((a, b) => a - b);
+      const at = (q: number) =>
+        times[Math.min(times.length - 1, Math.floor(q * times.length))] ?? null;
+
+      return {
+        p50: at(0.5),
+        p95: at(0.95),
+        max: times.at(-1) ?? null,
+        cases: times.length,
+      };
+    })(),
+    avgOutputTokens: (() => {
+      const tokens = results.flatMap((r) =>
+        r.outputTokens === undefined ? [] : [r.outputTokens],
+      );
+
+      return tokens.length
+        ? Math.round(tokens.reduce((a, b) => a + b, 0) / tokens.length)
+        : null;
+    })(),
     models: summarize((r) => r.model ?? 'none'),
     byGroup: summarize((r) => r.category.replace(/\d+$/, '')),
     byCategory: summarize((r) => r.category),
@@ -728,6 +872,9 @@ const main = async () => {
         rate: summary.rate,
         heuristicRate: summary.heuristicRate,
         errors: summary.errors,
+        emptyReplies: summary.emptyReplies,
+        latencyMs: summary.latencyMs,
+        avgOutputTokens: summary.avgOutputTokens,
         models: summary.models,
         byGroup: summary.byGroup,
       },

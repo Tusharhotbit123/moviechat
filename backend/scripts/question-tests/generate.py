@@ -498,6 +498,8 @@ def generate(truth):
 
 
 SMOKE_EXCLUDED = {"R8", "D5"}
+# Benchmark batches: ~800 cases each, about 30-40 minutes with reasoning on (~2.9 s per case).
+BATCH_SIZE = 800
 
 
 def write(truth):
@@ -543,7 +545,32 @@ def write(truth):
     with open(OUT / "smoke.jsonl", "w") as handle:
         for item in smoke:
             handle.write(json.dumps(item, ensure_ascii=False) + "\n")
-    summary = {"total": len(cases), "smoke": len(smoke), "by_category": dict(sorted(counters.items())), "by_group": {g: len(v) for g, v in sorted(groups.items())}}
+    # Benchmark batches: every eligible case (same exclusions as the smoke set), dealt
+    # round-robin across categories so each batch is a representative mix on its own.
+    eligible = [case for case in cases
+                if not (case["expect"].get("scope") == "pool" and case["expect"]["type"] == "fact")
+                and case["category"] not in SMOKE_EXCLUDED]
+    by_category = defaultdict(list)
+    for case in eligible:
+        by_category[case["category"]].append(case)
+    interleaved = []
+    for index in range(max(len(items) for items in by_category.values())):
+        for category in sorted(by_category):
+            if index < len(by_category[category]):
+                interleaved.append(by_category[category][index])
+    batch_count = -(-len(interleaved) // BATCH_SIZE)
+    batches = [interleaved[start::batch_count] for start in range(batch_count)]
+    batch_dir = OUT / "batches"
+    batch_dir.mkdir(parents=True, exist_ok=True)
+    for old in batch_dir.glob("*.jsonl"):
+        old.unlink()
+    for number, batch in enumerate(batches, start=1):
+        with open(batch_dir / f"batch-{number:02d}.jsonl", "w") as handle:
+            for item in batch:
+                handle.write(json.dumps(item, ensure_ascii=False) + "\n")
+    summary = {"total": len(cases), "smoke": len(smoke),
+               "benchmark": {"eligible": len(interleaved), "batches": batch_count,
+                             "sizes": [len(batch) for batch in batches]}, "by_category": dict(sorted(counters.items())), "by_group": {g: len(v) for g, v in sorted(groups.items())}}
     (OUT / "summary.json").write_text(json.dumps(summary, indent=1))
     return summary
 

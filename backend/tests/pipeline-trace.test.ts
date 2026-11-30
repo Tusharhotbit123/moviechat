@@ -1,7 +1,7 @@
+import { ChatPipeline } from '@/services/chat/chat-pipeline.service.js';
 import { setTimeout as delay } from 'node:timers/promises';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PipelineTrace, getRequestLogContext, runWithRequestLogContext } from '@/logger';
-import { ConversationService } from '@/services/chat/conversation/conversation.service.js';
 import { LLMGenerationEngine } from '@/services/chat/generation';
 import { RetrievalService } from '@/services/chat/retrieval/retrieval.service.js';
 
@@ -50,7 +50,7 @@ describe('request-scoped pipeline tracing', () => {
     noEvidence();
     vi.spyOn(LLMGenerationEngine, 'generate').mockResolvedValue(generation);
     const stage = vi.spyOn(PipelineTrace, 'stage');
-    const result = await ConversationService.runTurn(input);
+    const result = await ChatPipeline.run(input);
 
     expect(result.status).toBe('SUCCESS');
     expect(result.answer).toBe('Hello! Ask me anything about movies.');
@@ -70,11 +70,11 @@ describe('request-scoped pipeline tracing', () => {
       new Error('provider unavailable'),
     );
     const failure = vi.spyOn(PipelineTrace, 'failure');
-    const result = await ConversationService.runTurn(input);
+    const result = await ChatPipeline.run(input);
 
     expect(result.status).toBe('GENERATION_FAILURE');
     expect(failure).toHaveBeenCalledWith(
-      'CONTEXT_PROMPT_GENERATION_OR_RESPONSE',
+      'PIPELINE',
       expect.objectContaining({ message: 'provider unavailable' }),
       expect.any(Number),
     );

@@ -1,49 +1,24 @@
-import type { RetrievedChunk } from '@/interfaces/rag';
-import { ConversationService } from '@/services/chat/conversation/conversation.service.js';
+import { ChatPipeline } from '@/services/chat/chat-pipeline.service.js';
 import type { SmokeTurn } from './smoke.types.js';
 
-const movieTitles = (
-  structuredData: Record<string, unknown>,
-  sources: RetrievedChunk[],
-): string[] => {
-  const rows = Array.isArray(structuredData.movies)
-    ? (structuredData.movies as Array<Record<string, unknown>>)
-    : [];
-
-  return [
-    ...new Set(
-      [
-        ...rows.map(({ title }) => (typeof title === 'string' ? title : '')),
-        ...sources.map(({ title }) => title.replace(/\s+\(film\)$/i, '').trim()),
-      ].filter(Boolean),
-    ),
-  ];
-};
-
+/** A smoke-test conversation: runs turns through the pipeline and keeps the history. */
 export class SmokeSession {
   private readonly history: Array<{ role: 'user' | 'assistant'; content: string }> = [];
 
   async turn(query: string): Promise<SmokeTurn> {
-    const result = await ConversationService.runTurn({
-      query,
-      history: this.history,
-    });
+    const result = await ChatPipeline.run({ query, history: this.history });
     this.history.push(
       { role: 'user', content: query },
       { role: 'assistant', content: result.answer },
     );
-    const evidence =
-      result.execution?.context?.evidence ?? result.execution?.evidence?.items ?? [];
+    // Source titles read "Movie — Section" (chunks) or "Movie" (catalog facts and lookup rows).
+    const titles = result.sources.map(({ title }) => title.split(' — '));
 
     return {
       query,
-      resolvedMovies: movieTitles(result.execution?.structuredData ?? {}, result.sources),
+      resolvedMovies: [...new Set(titles.map(([movie]) => movie!.trim()))],
       evidenceSections: [
-        ...new Set(
-          evidence
-            .map(({ section }) => section)
-            .filter((section): section is string => Boolean(section)),
-        ),
+        ...new Set(titles.flatMap(([, section]) => (section ? [section] : []))),
       ],
       retrievedChunks: result.sources.length,
       answer: result.answer,

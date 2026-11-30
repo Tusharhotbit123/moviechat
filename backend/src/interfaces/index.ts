@@ -4,8 +4,6 @@ export * from './rag/index.js';
 export * from './llm/index.js';
 export * from './query-understanding/index.js';
 export * from './catalog/index.js';
-export * from './execution/index.js';
-export * from './evidence/index.js';
 export * from './retrieval/index.js';
 export * from './prompt/index.js';
 export * from './generation/index.js';
