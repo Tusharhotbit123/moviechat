@@ -1,4 +1,4 @@
-import { ChatPipeline } from '@/services/chat/chat-pipeline.service.js';
+import { ChatService } from '@/services/chat/chat.service.js';
 import type { SmokeTurn } from './smoke.types.js';
 
 /** A smoke-test conversation: runs turns through the pipeline and keeps the history. */
@@ -8,7 +8,7 @@ export class SmokeSession {
 
   async turn(query: string): Promise<SmokeTurn> {
 
-    const result = await ChatPipeline.run({ query, history: this.history });
+    const result = await ChatService.run({ query, history: this.history });
     this.history.push({ role: 'user', content: query }, { role: 'assistant', content: result.answer });
     // Source titles read "Movie — Section" (chunks) or "Movie" (catalog facts and lookup rows).
     const titles = result.sources.map(({ title }) => title.split(' — '));

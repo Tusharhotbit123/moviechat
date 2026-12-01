@@ -2,7 +2,6 @@ import type { MovieChunk } from '@/repositories/movie-chunks/movie-chunk.reposit
 import { type MovieMatch, MovieMetadataRepository } from '@/repositories/movie-metadata';
 import { MovieChunkRepository } from '@/repositories/movie-chunks';
 import { LocalEmbeddingService } from '@/services/ingestion/local-embedding.service.js';
-import { asRecord, STOP_WORDS } from '@/services/chat/text.js';
 
 /** A retrieved chunk as the pipeline uses it: text, where it came from, and its movie. */
 export type CompactRetrievedChunk = Readonly<{
@@ -14,8 +13,107 @@ export type CompactRetrievedChunk = Readonly<{
   source: string;
   section?: string;
   text: string;
-  metadata?: unknown;
+  metadata?: Record<string, unknown>;
 }>;
+
+/** Words that carry no meaning for matching: function words and generic movie words. */
+export const STOP_WORDS: ReadonlySet<string> = new Set([
+  'a',
+  'about',
+  'after',
+  'all',
+  'also',
+  'am',
+  'an',
+  'and',
+  'any',
+  'are',
+  'as',
+  'at',
+  'be',
+  'been',
+  'before',
+  'but',
+  'by',
+  'can',
+  'could',
+  'describe',
+  'did',
+  'do',
+  'does',
+  'explain',
+  'film',
+  'films',
+  'for',
+  'from',
+  'get',
+  'give',
+  'had',
+  'has',
+  'have',
+  'he',
+  'her',
+  'him',
+  'his',
+  'how',
+  'i',
+  'if',
+  'in',
+  'into',
+  'is',
+  'it',
+  'its',
+  'just',
+  'know',
+  'like',
+  'many',
+  'me',
+  'more',
+  'most',
+  'movie',
+  'movies',
+  'much',
+  'my',
+  'of',
+  'on',
+  'one',
+  'or',
+  'other',
+  'please',
+  'recommend',
+  'she',
+  'show',
+  'so',
+  'some',
+  'tell',
+  'than',
+  'that',
+  'the',
+  'their',
+  'them',
+  'then',
+  'there',
+  'these',
+  'they',
+  'this',
+  'those',
+  'to',
+  'was',
+  'we',
+  'were',
+  'what',
+  'when',
+  'where',
+  'which',
+  'who',
+  'whom',
+  'why',
+  'will',
+  'with',
+  'would',
+  'you',
+  'your',
+]);
 
 /**
  * Retrieval: semantic search + entity match for candidates, BM25 to rerank.
@@ -95,7 +193,7 @@ export const terms = (text: string): string[] =>
 
 const header = (chunk: CompactRetrievedChunk): string => {
 
-  const value = asRecord(chunk.metadata).contextHeader;
+  const value = chunk.metadata?.contextHeader;
 
   return typeof value === 'string' ? value : `${chunk.movieTitle ?? ''} ${chunk.section ?? ''}`;
 
@@ -103,7 +201,7 @@ const header = (chunk: CompactRetrievedChunk): string => {
 
 const compact = (chunk: MovieChunk): CompactRetrievedChunk => {
 
-  const metadata = asRecord(chunk.metadata);
+  const { metadata } = chunk;
   const section = typeof metadata.section === 'string' ? metadata.section : undefined;
   const movieTitle
     = typeof metadata.movieTitle === 'string' ? metadata.movieTitle : chunk.title.replace(/\s+\(film\)$/iu, '');

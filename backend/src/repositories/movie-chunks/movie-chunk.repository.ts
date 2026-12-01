@@ -11,7 +11,7 @@ export type MovieChunk = Readonly<{
   content: string;
   sourceUri: string;
   score: number;
-  metadata: unknown;
+  metadata: Record<string, unknown>;
 }>;
 
 export class MovieChunkRepository {

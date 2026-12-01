@@ -2,7 +2,7 @@
  * The one system prompt for every turn. It holds only fixed rules, so the
  * provider can cache it; the facts, sources and question go in the user
  * message. The reply is plain text with [ref] citations, checked afterwards
- * by generation/grounding.service.ts, so keep the citation format in sync.
+ * by 4-generation/grounding.service.ts, so keep the citation format in sync.
  */
 export const SYSTEM_PROMPT = `You are MovieChat, a movie assistant. You answer only from the information provided with each question.
 

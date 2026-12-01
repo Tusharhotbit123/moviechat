@@ -15,10 +15,9 @@ export const logger = pino(
     base: null,
     serializers: { error: pino.stdSerializers.err },
     hooks: {
-      logMethod(args, method, level) {
+      logMethod(args, method) {
 
-        const fields = (typeof args[0] === 'object' && args[0] !== null ? args[0] : {}) as { pipelineTrace?: unknown; error?: unknown };
-        if (env.LOG_REQUEST_CYCLE_ONLY && level < 50 && !fields.pipelineTrace) return;
+        const fields = (typeof args[0] === 'object' && args[0] !== null ? args[0] : {}) as { error?: unknown };
         if (pretty && fields.error instanceof Error && typeof args[1] === 'string') args[1] = `${args[1]}\n${fields.error.stack}`;
         method.apply(this, args);
 

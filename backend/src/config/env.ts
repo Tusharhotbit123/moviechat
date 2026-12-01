@@ -14,7 +14,6 @@ const parsed = z.object({
   CORS_ORIGINS: z.string().default('http://localhost:3000'),
   MODEL_ROOT: z.string().default('./models'),
   PREPROCESSING_DISABLED_PROCESSORS: z.string().default(''),
-  DEBUG_PIPELINE: flag,
 
   // Answer model, optional fallback, and the reply budget (reasoning tokens count against it).
   ANSWER_PROVIDER: provider,
@@ -45,7 +44,6 @@ const parsed = z.object({
 
   LOG_LEVEL: z.string().default('info'),
   LOG_PRETTY: flag,
-  LOG_REQUEST_CYCLE_ONLY: flag,
 }).safeParse(process.env);
 
 if (!parsed.success)

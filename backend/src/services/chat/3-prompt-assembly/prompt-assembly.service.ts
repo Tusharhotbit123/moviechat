@@ -2,10 +2,9 @@ import type {
   PromptAssemblyResult,
   PromptMessage,
   PromptReference,
-} from '@/services/chat/prompt-assembly/prompt-assembly.interface.js';
-import type { CompactRetrievedChunk } from '@/services/chat/retrieval/retrieval.service.js';
+} from '@/services/chat/3-prompt-assembly/prompt-assembly.interface.js';
+import type { CompactRetrievedChunk } from '@/services/chat/2-retrieval/retrieval.service.js';
 import type { GraphNode } from '@/repositories/movie-metadata';
-import { asRecord, estimateTokens } from '@/services/chat/text.js';
 import { SYSTEM_PROMPT } from './system-prompt.js';
 
 /** Evidence budget: room for the 8 retrieved chunks (~140 tokens each) with headroom. */
@@ -36,6 +35,9 @@ const money = (value: number): string =>
     : `$${(value / 1e6).toFixed(1).replace(/\.0$/u, '')} million`;
 
 /** One catalog movie as a single line of verified fields. */
+/** Rough token count (~4 characters per token), good enough for budgeting prompts. */
+export const estimateTokens = (value: string): number => (value ? Math.ceil(value.length / 4) : 0);
+
 export const factLine = (node: GraphNode): string =>
   [
     `${node.name}${node.year ? ` (${node.year})` : ''}`,
@@ -61,7 +63,7 @@ export const factLine = (node: GraphNode): string =>
 
 const chunkYear = (chunk: CompactRetrievedChunk): string | undefined => {
 
-  const year = asRecord(chunk.metadata).movieYear;
+  const year = chunk.metadata?.movieYear;
 
   return typeof year === 'number' && year > 0 ? String(year) : undefined;
 

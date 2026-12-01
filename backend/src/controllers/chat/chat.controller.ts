@@ -1,9 +1,8 @@
 import type { Request, Response } from 'express';
 import createError from 'http-errors';
-import { ChatPipeline, type ChatPipelineInput } from '@/services/chat/chat-pipeline.service.js';
-import type { TurnOutcome } from '@/services/chat/turn-outcome.interface.js';
+import { ChatService, type ChatInput, type TurnOutcome } from '@/services/chat/chat.service.js';
 
-type ChatRequest = Request<object, TurnOutcome, Partial<ChatPipelineInput> | undefined>;
+type ChatRequest = Request<object, TurnOutcome, Partial<ChatInput> | undefined>;
 
 /**
  * The chat microservice's only endpoint: one question plus earlier messages in, one answer out. Stateless:
@@ -21,7 +20,7 @@ export class ChatController {
       ? history.filter((m) => typeof m?.content === 'string' && ['user', 'assistant'].includes(String(m.role)))
       : [];
 
-    const outcome = await ChatPipeline.run({ query, history: messages });
+    const outcome = await ChatService.run({ query, history: messages });
 
     const status = outcome.status === 'GENERATION_FAILURE' ? 503 : 200;
 

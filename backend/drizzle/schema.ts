@@ -151,7 +151,7 @@ export const KnowledgeChunk = pgTable('knowledge_chunks', {
   chunkIndex: integer('chunk_index').notNull(),
   content: text('content').notNull(),
   tokenCount: integer('token_count').notNull(),
-  metadata: jsonb('metadata').notNull().default({}),
+  metadata: jsonb('metadata').$type<Record<string, unknown>>().notNull().default({}),
   embedding: vector('embedding', { dimensions: 384 }).notNull(),
   searchVector: tsvector('search_vector'),
   createdAt: createdAt(),

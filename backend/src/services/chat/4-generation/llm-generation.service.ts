@@ -1,9 +1,9 @@
 import { env } from '@/config';
 import { LlmClient } from '@/config/llm/llm.client.js';
 import { logger } from '@/config/logger';
-import type { GenerationResult } from '@/services/chat/generation/generation-engine.interface.js';
-import type { PromptAssemblyResult } from '@/services/chat/prompt-assembly/prompt-assembly.interface.js';
-import { estimateTokens } from '@/services/chat/text.js';
+import type { GenerationResult } from '@/services/chat/4-generation/generation-engine.interface.js';
+import type { PromptAssemblyResult } from '@/services/chat/3-prompt-assembly/prompt-assembly.interface.js';
+import { estimateTokens } from '@/services/chat/3-prompt-assembly/index.js';
 
 /** One model call per turn: the answer model, then the fallback if it fails or returns nothing. */
 export class LLMGenerationEngine {
