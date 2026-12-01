@@ -3,7 +3,7 @@
 **Branch:** `refactor/next-and-firebase` · **Goal:** `backend/` becomes the **chat microservice** only. Anything a general Firebase service (or plain Next.js) can cover leaves. **Status (2026-11-30): done.**
 - Every controller and route except chat is deleted. `POST /api/v1/chat { query, history }` is the only endpoint, and it is stateless.
 - Auth, conversations, movies, search, admin, debug, Redis, BullMQ, the worker and the reranker are removed.
-- Ingestion (`services/ingestion`, `services/knowledge`) is kept with no routes. It runs async in the API process on the same database.
+- Ingestion (`services/ingestion`, merged with the former `services/knowledge`) is kept with no routes. It runs async in the API process on the same database. The embedder lives in `services/ingestion/` too. The knowledge-base export/import feature was deleted.
 - `evaluation/` and `smoke/` are still in place, undecided.
 
 API details for everything that leaves are in [`api-reference.md`](api-reference.md).

@@ -4,7 +4,7 @@ import type {
   PromptReference,
 } from '@/services/chat/prompt-assembly/prompt-assembly.interface.js';
 import type { CompactRetrievedChunk } from '@/services/chat/retrieval/retrieval.service.js';
-import type { MovieFacts } from '@/repositories/movie-metadata';
+import type { GraphNode } from '@/repositories/movie-metadata';
 import { asRecord, estimateTokens } from '@/services/chat/text.js';
 import { SYSTEM_PROMPT } from './system-prompt.js';
 
@@ -19,9 +19,9 @@ export type PromptAssemblyInput = Readonly<{
   question: string;
   chunks: readonly CompactRetrievedChunk[];
   /** Catalog facts for the movies the retrieved chunks come from. */
-  facts: readonly MovieFacts[];
+  facts: readonly GraphNode[];
   /** Catalog movies related to those (shared director or genres): recommendation candidates. */
-  related: readonly MovieFacts[];
+  related: readonly GraphNode[];
   /** Earlier messages, oldest first. */
   history: readonly PromptMessage[];
 }>;
@@ -36,23 +36,25 @@ const money = (value: number): string =>
     : `$${(value / 1e6).toFixed(1).replace(/\.0$/u, '')} million`;
 
 /** One catalog movie as a single line of verified fields. */
-export const factLine = (facts: MovieFacts): string =>
+export const factLine = (node: GraphNode): string =>
   [
-    `${facts.title}${facts.year ? ` (${facts.year})` : ''}`,
-    facts.releaseDate ? `released ${facts.releaseDate}` : null,
-    facts.directors.length ? `directed by ${facts.directors.join(', ')}` : null,
-    facts.cast.length ? `cast: ${facts.cast.join(', ')}` : null,
-    facts.writers.length ? `written by ${facts.writers.join(', ')}` : null,
-    facts.producers.length ? `produced by ${facts.producers.join(', ')}` : null,
-    facts.composers.length ? `music by ${facts.composers.join(', ')}` : null,
-    facts.cinematographers.length ? `cinematography by ${facts.cinematographers.join(', ')}` : null,
-    facts.editors.length ? `edited by ${facts.editors.join(', ')}` : null,
-    facts.runtimeMinutes ? `runtime ${facts.runtimeMinutes} minutes` : null,
-    facts.genres.length ? `genres: ${facts.genres.join(', ')}` : null,
-    facts.language ? `language: ${facts.language}` : null,
-    facts.country ? `country: ${facts.country}` : null,
-    facts.budget ? `budget ${money(facts.budget)}` : null,
-    facts.boxOffice ? `box office ${money(facts.boxOffice)}` : null,
+    `${node.name}${node.year ? ` (${node.year})` : ''}`,
+    node.releaseDate ? `released ${node.releaseDate}` : null,
+    node.directors?.length ? `directed by ${node.directors.map(({ name }) => name).join(', ')}` : null,
+    node.cast?.length ? `cast: ${node.cast.map(({ name }) => name).join(', ')}` : null,
+    node.writers?.length ? `written by ${node.writers.map(({ name }) => name).join(', ')}` : null,
+    node.producers?.length ? `produced by ${node.producers.map(({ name }) => name).join(', ')}` : null,
+    node.composers?.length ? `music by ${node.composers.map(({ name }) => name).join(', ')}` : null,
+    node.cinematographers?.length
+      ? `cinematography by ${node.cinematographers.map(({ name }) => name).join(', ')}`
+      : null,
+    node.editors?.length ? `edited by ${node.editors.map(({ name }) => name).join(', ')}` : null,
+    node.runtimeMinutes ? `runtime ${node.runtimeMinutes} minutes` : null,
+    node.genres?.length ? `genres: ${node.genres.map(({ name }) => name).join(', ')}` : null,
+    node.language ? `language: ${node.language}` : null,
+    node.country ? `country: ${node.country}` : null,
+    node.budget ? `budget ${money(node.budget)}` : null,
+    node.boxOffice ? `box office ${money(node.boxOffice)}` : null,
   ]
     .filter(Boolean)
     .join('; ');
@@ -94,7 +96,7 @@ export class PromptAssemblyEngine {
   static assemble(input: PromptAssemblyInput): PromptAssemblyResult {
 
     const references: PromptReference[] = [];
-    const factBlock = (list: readonly MovieFacts[]) =>
+    const factBlock = (list: readonly GraphNode[]) =>
       list.map((facts) => {
 
         const ref = `F${references.filter(({ kind }) => kind === 'fact').length + 1}`;
@@ -102,9 +104,9 @@ export class PromptAssemblyEngine {
         references.push({
           ref,
           kind: 'fact',
-          id: facts.movieId,
-          movieTitle: facts.title,
-          sourceUri: facts.wikipediaUrl,
+          id: facts.id.slice('movie:'.length),
+          movieTitle: facts.name,
+          sourceUri: facts.wikipediaUrl ?? '',
           text,
         });
 

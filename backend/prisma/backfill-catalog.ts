@@ -1,7 +1,6 @@
 import { prisma } from '../src/config/database.js';
 import { logger } from '../src/config/logger/index.js';
-import { CatalogWriterRepository } from '../src/repositories/movie-metadata/catalog-writer.repository.js';
-import { WikipediaService } from '../src/services/knowledge/wikipedia/index.js';
+import { WikipediaMovieMapper, WikipediaPersistenceService } from '../src/services/ingestion/index.js';
 
 const documents = await prisma.knowledgeDocument.findMany({
   where: { sourceType: 'wikipedia', status: 'READY' },
@@ -37,7 +36,7 @@ for (const document of documents) {
     continue;
 
   }
-  const wikipediaMovie = WikipediaService.mapMovie({
+  const wikipediaMovie = WikipediaMovieMapper.map({
     input: {
       title: String(metadata.movieTitle ?? document.title),
       year,
@@ -58,7 +57,7 @@ for (const document of documents) {
   });
   await prisma.$transaction(async (tx) => {
 
-    const movieId = await CatalogWriterRepository.upsert(wikipediaMovie, tx);
+    const movieId = await WikipediaPersistenceService.saveMovie(wikipediaMovie, tx);
     await tx.knowledgeDocument.update({ where: { id: document.id }, data: { movieId } });
 
   });

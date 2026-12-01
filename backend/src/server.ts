@@ -3,8 +3,8 @@ import { createApp } from '@/app.js';
 import { env } from '@/config/env.js';
 import { connectDatabase, disconnectDatabase } from '@/config';
 import { logger } from '@/config/logger';
-import { LocalEmbeddingService } from '@/services/knowledge/embeddings';
-import { LlmClient } from '@/services/llm/llm.client.js';
+import { LocalEmbeddingService } from '@/services/ingestion/local-embedding.service.js';
+import { LlmClient } from '@/config/llm/llm.client.js';
 
 await LocalEmbeddingService.validateConfiguration();
 await connectDatabase();

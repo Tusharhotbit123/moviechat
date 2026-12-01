@@ -1,40 +1,26 @@
 import { logger } from '@/config/logger';
 import { prisma } from '@/config';
-import { MediaWikiGateway } from '@/services/knowledge/wikipedia/mediawiki.gateway.js';
 import { ChunkGenerator } from './chunk-generator.service.js';
-import { CsvIngestionService } from './csv-ingestion.service.js';
+import { MediaWikiGateway } from './mediawiki.gateway.js';
 import { WikipediaPersistenceService } from './persistence.service.js';
 import { WikipediaContentExtractor } from './wikipedia-content.extractor.js';
 import { WikipediaMovieMapper } from './wikipedia-movie.mapper.js';
-import type {
-  IngestionCheckpointResult,
-  IngestionEvent,
-  IngestionRunResult,
-  ExtractedWikipediaMovie,
-} from './types.js';
+import type { ExtractedWikipediaMovie, IngestionCheckpointResult, IngestionEvent, IngestionRunResult, MovieCsvRow } from './types.js';
 import { WikipediaResolver } from './wikipedia-resolver.service.js';
 
 export class WikipediaIngestionService {
 
   static async ingest(
-    input: unknown,
+    movies: MovieCsvRow[],
     progress?: (processed: number, total: number) => Promise<void>,
     log?: (message: string) => Promise<void>,
     event?: (value: IngestionEvent) => Promise<void>,
     checkpoint?: () => Promise<IngestionCheckpointResult>,
   ): Promise<IngestionRunResult> {
 
-    if (!input || typeof input !== 'object' || typeof (input as { csv?: unknown }).csv !== 'string')
-      throw new Error('Wikipedia ingestion requires CSV input');
-    const manifest = input as {
-      csv: string;
-      mapping?: { title?: string; year?: string; imdbId?: string };
-    };
-    const movies = CsvIngestionService.parse(manifest.csv, manifest.mapping);
     MediaWikiGateway.setLogSink(log);
     const ids: string[] = [];
     let cancelled = false;
-    let interrupted = false;
     try {
 
       for (const [index, row] of movies.entries()) {
@@ -42,10 +28,9 @@ export class WikipediaIngestionService {
         if (checkpoint) {
 
           const control = await checkpoint();
-          if (control !== 'continue') {
+          if (control === 'cancel') {
 
-            cancelled = control === 'cancel';
-            interrupted = control === 'shutdown';
+            cancelled = true;
             break;
 
           }
@@ -154,7 +139,7 @@ export class WikipediaIngestionService {
 
     }
 
-    if (cancelled || interrupted) return { documentIds: ids, cancelled, interrupted };
+    if (cancelled) return { documentIds: ids, cancelled };
     if (!ids.length) throw new Error('All movies failed ingestion; review the per-movie errors and worker logs');
 
     const [movieCount, genreCount, personRelationshipCount, chunkCount, mappedChunkCount] = await Promise.all([
@@ -179,7 +164,7 @@ export class WikipediaIngestionService {
     if (chunkCount !== mappedChunkCount)
       throw new Error('Catalog synchronization failed: one or more chunks have no movie mapping');
 
-    return { documentIds: ids, cancelled: false, interrupted: false };
+    return { documentIds: ids, cancelled: false };
 
   }
 

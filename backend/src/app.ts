@@ -82,7 +82,7 @@ export const createApp = () => {
 
   });
 
-  app.use('/api/v1/chat', chatRoutes());
+  app.use('/api/chat', chatRoutes());
 
   app.use(notFound);
 

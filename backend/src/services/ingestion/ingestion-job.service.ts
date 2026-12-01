@@ -1,27 +1,15 @@
 import type { IngestionJob, IngestionJobLog, IngestionJobStatus, IngestionLogLevel, Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { prisma } from '@/config';
-import { BadRequestException, ConflictException, ManifestValidationError, NotFoundException } from '@/config/errors';
+import { BadRequestException, ConflictException, NotFoundException } from '@/config/errors';
 import { logger } from '@/config/logger';
-import { EtlService } from '@/services/knowledge/embeddings';
-import { decodeUtf8Csv, type IngestionEvent, WikipediaService } from '@/services/knowledge/wikipedia';
-
-const ACTIVE_STATUSES: IngestionJobStatus[] = ['PENDING', 'RUNNING', 'PAUSED'];
-const TERMINAL_STATUSES: IngestionJobStatus[] = ['COMPLETED', 'FAILED', 'CANCELLED'];
+import { CsvManifest } from './csv-manifest.js';
+import type { CsvMapping, IngestionEvent, MovieCsvRow } from './types.js';
+import { WikipediaIngestionService } from './wikipedia-ingestion.service.js';
 
 type JobWithLogs = IngestionJob & { logs?: IngestionJobLog[] };
-/** Which CSV columns hold the title, year and IMDb ID. */
-export type CsvMapping = Readonly<{ title?: string; year?: string; imdbId?: string }>;
 /** An uploaded CSV file (no HTTP framework types: routing is rebuilt separately). */
 export type CsvUpload = Readonly<{ originalname: string; size: number; buffer: Buffer }>;
-
-const errorMessage = (error: unknown): string => (error instanceof Error ? error.message : 'Unknown error');
-
-const isUniqueConstraint = (error: unknown): boolean =>
-  typeof error === 'object' && error !== null && 'code' in error && error.code === 'P2002';
-
-const isRecordNotFound = (error: unknown): boolean =>
-  typeof error === 'object' && error !== null && 'code' in error && error.code === 'P2025';
 
 /**
  * Wikipedia ingestion jobs: a CSV of movies is fetched, chunked, embedded and
@@ -33,6 +21,8 @@ export class IngestionJobService {
 
   /** Jobs running in this process; an active record not in here was cut off by a restart. */
   private static readonly running = new Set<string>();
+  private static readonly active: IngestionJobStatus[] = ['PENDING', 'RUNNING', 'PAUSED'];
+  private static readonly terminal: IngestionJobStatus[] = ['COMPLETED', 'FAILED', 'CANCELLED'];
 
   private static present(job: JobWithLogs) {
 
@@ -42,7 +32,7 @@ export class IngestionJobService {
     const elapsedTimeMs = startedAtMs ? Math.max(0, (finishedAtMs ?? now) - startedAtMs) : 0;
     const remaining = Math.max(0, job.totalDocuments - job.processedDocuments);
     const etaMs
-      = job.processedDocuments > 0 && ACTIVE_STATUSES.includes(job.status)
+      = job.processedDocuments > 0 && IngestionJobService.active.includes(job.status)
         ? Math.round((elapsedTimeMs / job.processedDocuments) * remaining)
         : null;
     const percentage = job.totalDocuments
@@ -126,70 +116,41 @@ export class IngestionJobService {
 
   static async start(file: CsvUpload, mapping: CsvMapping, createdById: string) {
 
-    let csv: string;
-    try {
-
-      csv = decodeUtf8Csv(file.buffer);
-
-    } catch (error) {
-
-      if (error instanceof ManifestValidationError)
-        throw new BadRequestException(error.message, {
-          diagnostics: error.diagnostics,
-        });
-      throw error;
-
-    }
-    const movies = WikipediaService.parseManifest(csv, mapping);
+    const movies = CsvManifest.parse(file.buffer, mapping);
     await IngestionJobService.reconcileActiveJobs();
     const id = randomUUID();
     let record: IngestionJob;
     try {
 
-      record = await prisma.$transaction(async (transaction) => {
-
-        await transaction.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('moviechat:knowledge-write'))`;
-        const activeImport = await transaction.knowledgeBaseTransferJob.findFirst({
-          where: {
-            type: 'IMPORT',
-            status: { in: ['PENDING', 'RUNNING'] },
+      record = await prisma.ingestionJob.create({
+        data: {
+          id,
+          totalDocuments: movies.length,
+          currentStage: 'queued',
+          createdById,
+          payload: {
+            fileName: file.originalname,
+            size: file.size,
+            mapping,
           },
-          select: { id: true },
-        });
-        if (activeImport)
-          throw new ConflictException('Wait for the active knowledge-base import to finish before starting ingestion');
-
-        return transaction.ingestionJob.create({
-          data: {
-            id,
-            totalDocuments: movies.length,
-            currentStage: 'queued',
-            createdById,
-            payload: {
-              fileName: file.originalname,
-              size: file.size,
-              mapping,
-            },
-            logs: {
-              create: {
-                stage: 'queued',
-                message: `Queued ${movies.length.toLocaleString()} documents for ingestion.`,
-              },
+          logs: {
+            create: {
+              stage: 'queued',
+              message: `Queued ${movies.length.toLocaleString()} documents for ingestion.`,
             },
           },
-        });
-
+        },
       });
 
     } catch (error) {
 
-      if (isUniqueConstraint(error)) throw new ConflictException('Another ingestion job is already active');
+      if (IngestionJobService.prismaCode(error) === 'P2002') throw new ConflictException('Another ingestion job is already active');
       throw error;
 
     }
 
     IngestionJobService.running.add(record.id);
-    void IngestionJobService.run(record.id, { csv, fileName: file.originalname, mapping })
+    void IngestionJobService.run(record.id, movies)
       .catch((error: unknown) => logger.error({ error, ingestionJobId: record.id }, 'Ingestion run failed'))
       .finally(() => IngestionJobService.running.delete(record.id));
 
@@ -225,7 +186,7 @@ export class IngestionJobService {
 
     } catch (error) {
 
-      if (!isRecordNotFound(error)) throw error;
+      if (IngestionJobService.prismaCode(error) !== 'P2025') throw error;
       const latest = await prisma.ingestionJob.findUnique({ where: { id } });
       if (!latest) throw new NotFoundException('Ingestion job not found');
       if (latest.status === 'PAUSED' && latest.paused) return IngestionJobService.present(latest);
@@ -269,7 +230,7 @@ export class IngestionJobService {
 
     } catch (error) {
 
-      if (!isRecordNotFound(error)) throw error;
+      if (IngestionJobService.prismaCode(error) !== 'P2025') throw error;
       const latest = await prisma.ingestionJob.findUnique({ where: { id } });
       if (!latest) throw new NotFoundException('Ingestion job not found');
       if (latest.status === 'RUNNING' && !latest.paused) return IngestionJobService.present(latest);
@@ -283,7 +244,7 @@ export class IngestionJobService {
 
     const job = await prisma.ingestionJob.findUnique({ where: { id } });
     if (!job) throw new NotFoundException('Ingestion job not found');
-    if (TERMINAL_STATUSES.includes(job.status)) return IngestionJobService.present(job);
+    if (IngestionJobService.terminal.includes(job.status)) return IngestionJobService.present(job);
     if (job.cancelRequested) {
 
       await IngestionJobService.cancelIfNotRunning(id);
@@ -297,7 +258,7 @@ export class IngestionJobService {
       const updated = await prisma.ingestionJob.update({
         where: {
           id,
-          status: { in: ACTIVE_STATUSES },
+          status: { in: IngestionJobService.active },
           cancelRequested: false,
         },
         data: {
@@ -321,7 +282,7 @@ export class IngestionJobService {
 
     } catch (error) {
 
-      if (!isRecordNotFound(error)) throw error;
+      if (IngestionJobService.prismaCode(error) !== 'P2025') throw error;
       const latest = await prisma.ingestionJob.findUnique({ where: { id } });
       if (!latest) throw new NotFoundException('Ingestion job not found');
       if (latest.cancelRequested) {
@@ -331,7 +292,7 @@ export class IngestionJobService {
         return IngestionJobService.get(id, false);
 
       }
-      if (TERMINAL_STATUSES.includes(latest.status)) return IngestionJobService.present(latest);
+      if (IngestionJobService.terminal.includes(latest.status)) return IngestionJobService.present(latest);
       throw new BadRequestException('The ingestion cannot be cancelled');
 
     }
@@ -342,7 +303,7 @@ export class IngestionJobService {
 
     const job = await prisma.ingestionJob.findUnique({ where: { id } });
     if (!job) return { id, deleted: true };
-    if (!TERMINAL_STATUSES.includes(job.status))
+    if (!IngestionJobService.terminal.includes(job.status))
       throw new BadRequestException('Only completed, failed, or cancelled ingestion jobs can be deleted');
     if (IngestionJobService.running.has(id)) throw new BadRequestException('An active ingestion job cannot be deleted');
     await prisma.ingestionJob.delete({ where: { id } });
@@ -417,7 +378,7 @@ export class IngestionJobService {
 
     } catch (error) {
 
-      if (!isRecordNotFound(error)) throw error;
+      if (IngestionJobService.prismaCode(error) !== 'P2025') throw error;
 
     }
 
@@ -430,7 +391,7 @@ export class IngestionJobService {
     try {
 
       await prisma.ingestionJob.update({
-        where: { id, status: { in: ACTIVE_STATUSES } },
+        where: { id, status: { in: IngestionJobService.active } },
         data: {
           status: 'CANCELLED',
           cancelRequested: false,
@@ -450,7 +411,7 @@ export class IngestionJobService {
 
     } catch (error) {
 
-      if (!isRecordNotFound(error)) throw error;
+      if (IngestionJobService.prismaCode(error) !== 'P2025') throw error;
 
     }
 
@@ -463,7 +424,7 @@ export class IngestionJobService {
       await prisma.ingestionJob.update({
         where: {
           id,
-          status: { in: ACTIVE_STATUSES },
+          status: { in: IngestionJobService.active },
           cancelRequested: false,
         },
         data: {
@@ -487,7 +448,7 @@ export class IngestionJobService {
 
     } catch (error) {
 
-      if (isRecordNotFound(error)) return false;
+      if (IngestionJobService.prismaCode(error) === 'P2025') return false;
       throw error;
 
     }
@@ -496,13 +457,13 @@ export class IngestionJobService {
 
   static async markFailed(id: string, error: unknown): Promise<boolean> {
 
-    const message = errorMessage(error);
+    const message = error instanceof Error ? error.message : 'Unknown error';
     try {
 
       await prisma.ingestionJob.update({
         where: {
           id,
-          status: { in: ACTIVE_STATUSES },
+          status: { in: IngestionJobService.active },
           cancelRequested: false,
         },
         data: {
@@ -527,7 +488,7 @@ export class IngestionJobService {
 
     } catch (failure) {
 
-      if (isRecordNotFound(failure)) return false;
+      if (IngestionJobService.prismaCode(failure) === 'P2025') return false;
       throw failure;
 
     }
@@ -538,7 +499,7 @@ export class IngestionJobService {
   static async reconcileActiveJobs() {
 
     const jobs = await prisma.ingestionJob.findMany({
-      where: { status: { in: ACTIVE_STATUSES } },
+      where: { status: { in: IngestionJobService.active } },
       select: { id: true, cancelRequested: true },
     });
     const orphaned = jobs.filter(({ id }) => !IngestionJobService.running.has(id));
@@ -567,7 +528,7 @@ export class IngestionJobService {
    */
   private static async run(
     id: string,
-    input: Readonly<{ csv: string; fileName: string; mapping: CsvMapping }>,
+    rows: MovieCsvRow[],
   ): Promise<void> {
 
     if (!(await IngestionJobService.markRunning(id))) return;
@@ -610,9 +571,8 @@ export class IngestionJobService {
 
     try {
 
-      const run = await EtlService.ingest(
-        'csv',
-        input,
+      const run = await WikipediaIngestionService.ingest(
+        rows,
         async (processed, total) => {
 
           const progress = total ? (processed / total) * 100 : 0;
@@ -706,6 +666,12 @@ export class IngestionJobService {
       throw error;
 
     }
+
+  }
+
+  private static prismaCode(error: unknown): unknown {
+
+    return typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined;
 
   }
 

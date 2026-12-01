@@ -1,9 +1,8 @@
 import { createHash } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/config';
-import { CatalogWriterRepository } from '@/repositories/movie-metadata';
-import { LocalEmbeddingService } from '@/services/knowledge/embeddings/local-embedding.service.js';
-import { embeddingText } from './chunk-generator.service.js';
+import { LocalEmbeddingService } from './local-embedding.service.js';
+import { ChunkGenerator } from './chunk-generator.service.js';
 import type { WikipediaChunk, WikipediaMovie } from './types.js';
 
 export class WikipediaPersistenceService {
@@ -49,7 +48,7 @@ export class WikipediaPersistenceService {
       .digest('hex');
     const embeddings = await LocalEmbeddingService.embed(
       chunks.map((chunk) =>
-        embeddingText(
+        ChunkGenerator.embeddingText(
           typeof chunk.metadata.contextHeader === 'string' ? chunk.metadata.contextHeader : undefined,
           chunk.content,
         )),
@@ -57,7 +56,7 @@ export class WikipediaPersistenceService {
 
     return prisma.$transaction(async (transaction) => {
 
-      const movieId = await CatalogWriterRepository.upsert(movie, transaction);
+      const movieId = await WikipediaPersistenceService.saveMovie(movie, transaction);
       const document = await transaction.knowledgeDocument.upsert({
         where: {
           sourceType_sourceUri: {
@@ -107,6 +106,58 @@ export class WikipediaPersistenceService {
       return document.id;
 
     });
+
+  }
+
+  /** Writes one ingested movie and its genres, people and awards (inside the caller's transaction). */
+  static async saveMovie(movie: WikipediaMovie, transaction: Prisma.TransactionClient): Promise<string> {
+
+    const fields = {
+      title: movie.title,
+      originalTitle: movie.originalTitle,
+      overview: movie.overview,
+      releaseDate: movie.releaseDate,
+      releaseYear: movie.releaseYear,
+      runtimeMinutes: movie.runtimeMinutes,
+      language: movie.language,
+      country: movie.country,
+      certification: movie.certification,
+      collection: movie.collection,
+      budget: movie.budget,
+      boxOffice: movie.boxOffice,
+    };
+    const stored = await transaction.movie.upsert({
+      where: { wikipediaUrl: movie.wikipediaUrl },
+      create: { ...fields, wikipediaUrl: movie.wikipediaUrl },
+      update: fields,
+    });
+    await Promise.all([
+      transaction.movieGenre.deleteMany({ where: { movieId: stored.id } }),
+      transaction.moviePerson.deleteMany({ where: { movieId: stored.id } }),
+      transaction.movieAward.deleteMany({ where: { movieId: stored.id } }),
+    ]);
+    for (const name of movie.genres) {
+
+      const genre = await transaction.genre.upsert({ where: { name }, create: { name }, update: {} });
+      await transaction.movieGenre.create({ data: { movieId: stored.id, genreId: genre.id } });
+
+    }
+
+    for (const { name, role } of movie.people) {
+
+      const person = await transaction.person.upsert({ where: { name }, create: { name }, update: {} });
+      await transaction.moviePerson.create({ data: { movieId: stored.id, personId: person.id, role } });
+
+    }
+
+    for (const { name, category, won } of movie.awards) {
+
+      const award = await transaction.award.upsert({ where: { name }, create: { name }, update: {} });
+      await transaction.movieAward.create({ data: { movieId: stored.id, awardId: award.id, category, won } });
+
+    }
+
+    return stored.id;
 
   }
 

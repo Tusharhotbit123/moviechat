@@ -1,7 +1,7 @@
 import type { MovieChunk } from '@/repositories/movie-chunks/movie-chunk.repository.js';
-import { type MovieMatch, MovieMatchRepository } from '@/repositories/movie-metadata';
+import { type MovieMatch, MovieMetadataRepository } from '@/repositories/movie-metadata';
 import { MovieChunkRepository } from '@/repositories/movie-chunks';
-import { LocalEmbeddingService } from '@/services/knowledge/embeddings';
+import { LocalEmbeddingService } from '@/services/ingestion/local-embedding.service.js';
 import { asRecord, STOP_WORDS } from '@/services/chat/text.js';
 
 /** A retrieved chunk as the pipeline uses it: text, where it came from, and its movie. */
@@ -203,7 +203,7 @@ export class RetrievalService {
   ): Promise<RetrievalResult> {
 
     const [found, [embedding]] = await Promise.all([
-      MovieMatchRepository.match(question),
+      MovieMetadataRepository.lookup({ kind: 'match', text: question }),
       LocalEmbeddingService.embed([searchText]),
     ]);
     const matched = [...new Map([...requested, ...found].map((movie) => [movie.movieId, movie])).values()].slice(0, 3);

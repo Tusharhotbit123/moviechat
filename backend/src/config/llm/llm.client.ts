@@ -23,15 +23,15 @@ export type LlmChatRequest = Readonly<{
   signal?: AbortSignal;
 }>;
 
-type Completion = { choices?: Array<{ message?: { content?: string | null } }> };
+type Completion = { choices?: Array<{ message?: { content?: string | null }; finish_reason?: string | null }> };
 
 /** Reasoning models can think for well over a minute before answering. */
 const TIMEOUT_MS = 120_000;
 
 /**
- * The only LLM code in the service. Cloudflare Workers AI, Sarvam and Groq
- * all speak the OpenAI chat-completions protocol; they differ only in URL,
- * auth header and a couple of request fields, set from env below.
+ * The only LLM code in the service. Every provider speaks the OpenAI chat-completions protocol; everything that differs
+ * lives in `profile` (URL, auth, request fields) and `standardize` (reply quirks), so the pipeline always sends the
+ * same request and gets back the same plain text whichever provider is configured.
  */
 export class LlmClient {
 
@@ -39,9 +39,9 @@ export class LlmClient {
   static endpoints(): LlmEndpoint[] {
 
     return [
-      LlmClient.endpoint(env.ANSWER_PROVIDER, env.ANSWER_MODEL),
+      LlmClient.profile(env.ANSWER_PROVIDER, env.ANSWER_MODEL),
       ...(env.ANSWER_FALLBACK_PROVIDER && env.ANSWER_FALLBACK_MODEL
-        ? [LlmClient.endpoint(env.ANSWER_FALLBACK_PROVIDER, env.ANSWER_FALLBACK_MODEL)]
+        ? [LlmClient.profile(env.ANSWER_FALLBACK_PROVIDER, env.ANSWER_FALLBACK_MODEL)]
         : []),
     ];
 
@@ -59,8 +59,6 @@ export class LlmClient {
         messages: request.messages,
         temperature: request.temperature,
         max_tokens: request.maxTokens,
-        // gpt-oss models reason first; low effort keeps that short.
-        ...(endpoint.model.includes('openai/gpt-oss') ? { reasoning_effort: 'low' } : {}),
         ...endpoint.extraBody,
       }),
       signal: request.signal
@@ -75,18 +73,36 @@ export class LlmClient {
       throw new Error(`${endpoint.provider} returned HTTP ${response.status}: ${body}`);
 
     }
-    const completion = (await response.json()) as Completion;
-    const content = completion.choices?.[0]?.message?.content?.trim() ?? '';
-    logger.info({ provider: endpoint.provider, model: endpoint.model, latencyMs }, 'LLM request completed');
-    if (!content) throw new Error(`${endpoint.provider} returned an empty reply`);
+    const [choice] = ((await response.json()) as Completion).choices ?? [];
+    const content = LlmClient.standardize(choice?.message?.content ?? '');
+    logger.info({ provider: endpoint.provider, model: endpoint.model, latencyMs, finish: choice?.finish_reason }, 'LLM request completed');
+    if (!content)
+      throw new Error(choice?.finish_reason === 'length'
+        ? `${endpoint.provider} spent the whole reply budget (${request.maxTokens} tokens) before answering`
+        : `${endpoint.provider} returned an empty reply`);
 
     return content;
 
   }
 
-  private static endpoint(provider: LlmEndpoint['provider'], model: string): LlmEndpoint {
+  /**
+   * One reply, whatever the provider: reasoning blocks some models inline (`<think>…</think>`) are dropped, and gpt-oss's
+   * own citations ("【4】", "【4†L1-L3】") become the "[4]" labels the prompt asks for.
+   */
+  static standardize(content: string): string {
+
+    return content
+      .replace(/<(think|thinking|reasoning)>[\s\S]*?<\/\1>/giu, '')
+      .replace(/【([^】†\n]{1,40})(?:†[^】\n]*)?】/gu, '[$1]')
+      .trim();
+
+  }
+
+  /** Everything provider-specific about a request: URL, auth header and extra body fields (reasoning effort). */
+  private static profile(provider: LlmEndpoint['provider'], model: string): LlmEndpoint {
 
     const url = (base: string) => `${base.replace(/\/+$/u, '')}/chat/completions`;
+    const reasoning = model.includes('openai/gpt-oss') ? { reasoning_effort: 'low' } : {};
     switch (provider) {
       case 'cloudflare':
         return {
@@ -101,7 +117,7 @@ export class LlmClient {
           headers: {
             authorization: `Bearer ${LlmClient.required(env.CLOUDFLARE_API_TOKEN, 'CLOUDFLARE_API_TOKEN')}`,
           },
-          extraBody: {},
+          extraBody: reasoning,
         };
       case 'sarvam':
         return {
@@ -111,7 +127,7 @@ export class LlmClient {
           headers: {
             'api-subscription-key': LlmClient.required(env.SARVAM_API_KEY, 'SARVAM_API_KEY'),
           },
-          extraBody: { reasoning_effort: env.SARVAM_REASONING_EFFORT },
+          extraBody: { ...reasoning, reasoning_effort: env.SARVAM_REASONING_EFFORT },
         };
       case 'groq':
         return {
@@ -121,7 +137,7 @@ export class LlmClient {
           headers: {
             authorization: `Bearer ${LlmClient.required(env.GROQ_API_KEY, 'GROQ_API_KEY')}`,
           },
-          extraBody: {},
+          extraBody: reasoning,
         };
     }
 

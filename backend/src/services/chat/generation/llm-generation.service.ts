@@ -2,7 +2,7 @@ import { env } from '@/config';
 import type { GenerationOptions, GenerationResult } from '@/services/chat/generation/generation-engine.interface.js';
 import type { PromptAssemblyResult } from '@/services/chat/prompt-assembly/prompt-assembly.interface.js';
 import { estimateTokens } from '@/services/chat/text.js';
-import { LlmClient } from '@/services/llm/llm.client.js';
+import { LlmClient } from '@/config/llm/llm.client.js';
 
 /**
  * One model call per turn: the answer model, then the fallback if it fails

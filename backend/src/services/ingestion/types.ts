@@ -1,3 +1,6 @@
+/** Which CSV columns hold the title, year and IMDb ID (defaults: title, year, imdb_id/imdb). */
+export type CsvMapping = Readonly<{ title?: string; year?: string; imdbId?: string }>;
+
 export interface MovieCsvRow {
   title: string;
   year: number;
@@ -95,7 +98,6 @@ export interface IngestionEvent {
 export interface IngestionRunResult {
   documentIds: string[];
   cancelled: boolean;
-  interrupted: boolean;
 }
 
-export type IngestionCheckpointResult = 'continue' | 'cancel' | 'shutdown';
+export type IngestionCheckpointResult = 'continue' | 'cancel';

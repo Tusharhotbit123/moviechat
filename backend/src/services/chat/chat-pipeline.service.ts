@@ -2,12 +2,7 @@ import type { TurnOutcome } from '@/services/chat/turn-outcome.interface.js';
 import type { GenerationResult } from '@/services/chat/generation/generation-engine.interface.js';
 import type { PromptAssemblyResult, PromptMessage } from '@/services/chat/prompt-assembly/prompt-assembly.interface.js';
 import { PipelineTrace } from '@/config/logger';
-import {
-  CatalogQueryRepository,
-  MovieFactsRepository,
-  type MovieMatch,
-  MovieMatchRepository,
-} from '@/repositories/movie-metadata';
+import { type MovieMatch, MovieMetadataRepository } from '@/repositories/movie-metadata';
 import { GroundingService, LLMGenerationEngine, NOT_FOUND, parseRetrieveRequest } from './generation/index.js';
 import { extractDbOperation, renderDbResult } from './postprocessing/db-operation.js';
 import { CitationMapper, CitationNormalizer, ResponsePostProcessingEngine } from './postprocessing/index.js';
@@ -70,10 +65,12 @@ export class ChatPipeline {
           ]),
         ].slice(0, FACT_MOVIES)
       : [];
-    const [facts, related] = await Promise.all([
-      MovieFactsRepository.facts(movieIds),
-      MovieFactsRepository.related(movieIds.slice(0, 1), RELATED_MOVIES),
-    ]);
+    const facts = (await Promise.all(movieIds.map((id) =>
+      MovieMetadataRepository.lookup({ kind: 'node', id: `movie:${id}`, depth: 2 }))))
+      .filter((node) => node !== null);
+    const related = (await Promise.all((facts[0]?.related ?? []).slice(0, RELATED_MOVIES).map(({ id }) =>
+      MovieMetadataRepository.lookup({ kind: 'node', id, depth: 2 }))))
+      .filter((node) => node !== null);
 
     return PromptAssemblyEngine.assemble({
       question,
@@ -102,7 +99,7 @@ export class ChatPipeline {
       // (<retrieve movie="…"/>) or a whole section, e.g. the plot for an ending
       // (<retrieve movie="…" section="Plot"/>); fetch it and ask once more.
       const request = parseRetrieveRequest(turn.generation.response);
-      const requested = request ? await MovieMatchRepository.byTitle(request.movie, request.year) : null;
+      const requested = request ? (await MovieMetadataRepository.lookup({ kind: 'match', text: request.movie, year: request.year }))[0] ?? null : null;
       if (
         requested
         && (request?.section || !turn.retrieval.matched.some(({ movieId }) => movieId === requested.movieId))
@@ -131,12 +128,14 @@ export class ChatPipeline {
             '🗄️',
             // Comparing named movies ("which is longer, X or Y?"): rank only those movies.
             () =>
-              CatalogQueryRepository.run(
+              MovieMetadataRepository.lookup({
+                kind: 'query',
                 operation,
-                retrieval.matched.length > 1 && operation.op !== 'filmography' && operation.op !== 'related'
-                  ? retrieval.matched.map(({ movieId }) => movieId)
-                  : [],
-              ),
+                movieIds:
+                  retrieval.matched.length > 1 && operation.op !== 'filmography' && operation.op !== 'related'
+                    ? retrieval.matched.map(({ movieId }) => movieId)
+                    : [],
+              }),
             ({ rows, count }) => ({ op: operation.op, rows: rows.length, count }),
           )
         : null;

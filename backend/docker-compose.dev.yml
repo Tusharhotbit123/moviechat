@@ -4,4 +4,3 @@ services:
       - '127.0.0.1:${POSTGRES_PORT:-5434}:5432'
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ${KB_TRANSFER_STORAGE_PATH:-./storage/kb-transfers}:/moviechat-kb-transfers
