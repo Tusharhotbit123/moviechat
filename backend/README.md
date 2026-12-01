@@ -1,53 +1,18 @@
 # MovieChat Backend
 
-The backend is the API and AI pipeline for MovieChat. It is built with Express,
-TypeScript, PostgreSQL, PGVector, Redis, BullMQ, Prisma, local Transformers.js
-models, and configurable LLM providers.
+A stateless chat API for MovieChat: Express, TypeScript, PostgreSQL with PGVector (via Drizzle), a local
+Transformers.js embedding model and an OpenAI-compatible answer model. Setup is in the [root README](../README.md);
+the pipeline is described in [`docs/message-response-cycle.md`](../docs/message-response-cycle.md).
 
-For full project setup, start with the [root README](../README.md).
+## Commands
 
-## Quick start
-
-```bash
-cp .env.example .env
-pnpm install
-pnpm download-models
-pnpm prisma:generate
-pnpm dev
-```
-
-For the included Docker services, set these values in `.env`:
-
-```dotenv
-DATABASE_URL=postgresql://moviechat:moviechat@localhost:5434/moviechat?schema=public
-REDIS_URL=redis://localhost:6380
-```
-
-`pnpm dev` starts PostgreSQL, Redis, the API, and the worker. The API listens on
-`http://localhost:4000`, and its health check is
-`http://localhost:4000/health/live`.
-
-## Documentation
-
-- [Documentation index](docs/README.md)
-- [Architecture](docs/ARCHITECTURE.md)
-- [Chat pipeline](docs/CHAT_PIPELINE.md)
-- [API](docs/API.md)
-- [Configuration](docs/CONFIGURATION.md)
-- [Knowledge ingestion](docs/INGESTION.md)
-- [Evaluation](docs/EVALUATION.md)
-- [Deployment](docs/DEPLOYMENT.md)
-
-## Main commands
-
-| Command                | Purpose                                       |
-| ---------------------- | --------------------------------------------- |
-| `pnpm dev`             | Start local infrastructure, API, and worker   |
-| `pnpm download-models` | Download local analysis and embedding models  |
-| `pnpm seed:admin`      | Create the configured administrator if absent |
-| `pnpm build`           | Build the production server                   |
-| `pnpm typecheck`       | Check strict TypeScript                       |
-| `pnpm lint`            | Run ESLint                                    |
-| `pnpm test`            | Run the complete test suite                   |
-| `pnpm evaluate:ci`     | Run the deterministic quality gate            |
-| `pnpm smoke`           | Run the live pipeline smoke scenarios         |
+| Command                      | Purpose                                                   |
+| ---------------------------- | --------------------------------------------------------- |
+| `pnpm dev`                   | Run migrations and start the API on `:4000`               |
+| `pnpm smoke`                 | Run the chat scenarios in `smoke/scenarios.json`          |
+| `pnpm build` / `pnpm start`  | Compile to `dist` and run the compiled server             |
+| `pnpm typecheck`             | Check TypeScript                                          |
+| `pnpm lint` / `pnpm lint:fix`| Run ESLint                                                |
+| `pnpm db:generate`           | Generate a migration from `drizzle/schema.ts`             |
+| `pnpm db:migrate`            | Apply migrations                                          |
+| `pnpm db:studio`             | Open Drizzle Studio                                       |

@@ -3,9 +3,6 @@ import { env } from '@/config/env.js';
 import { getRequestLogContext } from './request-context.js';
 
 const MAX_ERROR_LENGTH = 8_000;
-const workerProcess = process.argv.some((value) => /workers[/\\]bullmq[/\\]runner\.(?:js|ts)$/u.test(value));
-const logServiceName = env.LOG_SERVICE_NAME ?? (workerProcess ? 'worker' : 'api');
-const logServicePort = env.LOG_SERVICE_PORT ?? (workerProcess ? 'no-host-port' : String(env.PORT));
 
 const errorDetails = (value: unknown): string | null => {
 
@@ -31,9 +28,7 @@ const prettyConsoleStream = (): pino.DestinationStream => {
       colorize: true,
       colorizeObjects: false,
       translateTime: 'SYS:standard',
-      ignore:
-        'pid,hostname,service,environment,logServiceName,logServicePort,requestId,chatRequest,pipelineTrace,traceStage',
-      messageFormat: '[{logServiceName}:{logServicePort}] {msg}',
+      ignore: 'pid,hostname,service,environment,requestId,pipelineTrace,traceStage',
       hideObject: true,
       singleLine: false,
       errorLikeObjectKeys: ['error', 'err'],
@@ -52,19 +47,12 @@ const options: pino.LoggerOptions = {
   base: {
     service: 'moviechat-backend',
     environment: env.NODE_ENV,
-    logServiceName,
-    logServicePort,
   },
   mixin: () => {
 
     const context = getRequestLogContext();
 
-    return context
-      ? {
-          requestId: context.requestId,
-          ...(context.chatRequest ? { chatRequest: true } : {}),
-        }
-      : {};
+    return context ? { requestId: context.requestId } : {};
 
   },
   redact: [
@@ -95,7 +83,7 @@ const options: pino.LoggerOptions = {
         if (
           typeof fields !== 'object'
           || fields === null
-          || (!('pipelineTrace' in fields) && !('chatConversation' in fields))
+          || !('pipelineTrace' in fields)
         )
           return;
 

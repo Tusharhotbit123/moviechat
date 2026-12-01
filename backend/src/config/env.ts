@@ -59,8 +59,6 @@ export const environmentSchema = z
       .enum(['true', 'false'])
       .default('false')
       .transform((value) => value === 'true'),
-    LOG_SERVICE_NAME: z.string().min(1).optional(),
-    LOG_SERVICE_PORT: z.string().min(1).optional(),
   })
   .superRefine((value, context) => {
 

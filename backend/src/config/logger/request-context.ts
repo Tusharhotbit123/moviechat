@@ -3,7 +3,6 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 export type RequestLogContext = Readonly<{
   requestId: string;
   requestStartedAt: number;
-  chatRequest?: boolean;
 }>;
 
 const requestLogStorage = new AsyncLocalStorage<RequestLogContext>();

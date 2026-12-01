@@ -9,8 +9,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "dev": "pnpm dev:services && pnpm db:migrate && pnpm dev:api",
-    "dev:services": "docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --wait --remove-orphans postgres",
+    "dev": "pnpm db:migrate && pnpm dev:api",
     "dev:api": "tsx watch src/server.ts",
     "build": "tsc -p tsconfig.build.json && tsc-alias -p tsconfig.build.json",
     "start": "node dist/src/server.js",
@@ -18,31 +17,26 @@
     "lint": "eslint . --max-warnings=0",
     "lint:fix": "eslint . --fix",
     "format": "eslint . --fix",
-    "smoke": "tsx src/smoke/cli.ts",
+    "smoke": "tsx smoke/cli.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx drizzle/migrate.ts",
     "db:studio": "drizzle-kit studio"
   },
   "dependencies": {
     "@huggingface/transformers": "^4.2.0",
-    "compression": "^1.8.1",
     "cors": "^2.8.5",
     "csv-parse": "^6.1.0",
     "dotenv": "^17.2.0",
     "drizzle-orm": "0.45.4",
     "express": "^5.1.0",
-    "express-rate-limit": "^8.0.1",
-    "helmet": "^8.1.0",
     "pg": "^8.23.1",
     "pino": "^9.7.0",
-    "pino-http": "^10.5.0",
     "pino-pretty": "^13.1.3",
     "zod": "^3.25.76"
   },
   "devDependencies": {
     "@eslint/js": "^9.30.1",
     "@stylistic/eslint-plugin": "^6.0.1",
-    "@types/compression": "^1.8.1",
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.3",
     "@types/node": "^24.0.13",

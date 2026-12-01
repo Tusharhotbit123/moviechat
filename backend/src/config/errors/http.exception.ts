@@ -31,15 +31,6 @@ export class NotFoundException extends HttpException {
   }
 
 }
-export class ConflictException extends HttpException {
-
-  constructor(message = 'Conflict') {
-
-    super(409, message, 'CONFLICT');
-
-  }
-
-}
 export class InternalServerException extends HttpException {
 
   constructor(message = 'Internal server error') {

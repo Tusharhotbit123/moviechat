@@ -105,11 +105,10 @@ export class WikipediaPersistenceService {
       .onConflictDoUpdate({ target: Movie.wikipediaUrl, set: { ...fields, updatedAt: new Date() } })
       .returning({ id: Movie.id });
     const movieId = stored!.id;
-    await Promise.all([
-      transaction.delete(MovieGenre).where(eq(MovieGenre.movieId, movieId)),
-      transaction.delete(MoviePerson).where(eq(MoviePerson.movieId, movieId)),
-      transaction.delete(MovieAward).where(eq(MovieAward.movieId, movieId)),
-    ]);
+    // One transaction is one connection, so its queries must run one at a time.
+    await transaction.delete(MovieGenre).where(eq(MovieGenre.movieId, movieId));
+    await transaction.delete(MoviePerson).where(eq(MoviePerson.movieId, movieId));
+    await transaction.delete(MovieAward).where(eq(MovieAward.movieId, movieId));
     for (const name of movie.genres) {
 
       const [genre] = await transaction.insert(Genre).values({ name }).onConflictDoUpdate({ target: Genre.name, set: { name: sql`excluded.name` } }).returning({ id: Genre.id });

@@ -17,9 +17,3 @@ export async function connectDatabase(): Promise<void> {
   logger.info('Database connected');
 
 }
-
-export async function disconnectDatabase(): Promise<void> {
-
-  await pool.end();
-
-}

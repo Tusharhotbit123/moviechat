@@ -3,6 +3,7 @@ import { and, count, eq, inArray, isNotNull } from 'drizzle-orm';
 import { Genre, KnowledgeChunk, KnowledgeDocument, Movie, MoviePerson } from '@drizzle/schema.js';
 import { db } from '@/config';
 import { ChunkGenerator } from './chunk-generator.service.js';
+import { CsvManifest } from './csv-manifest.js';
 import { MediaWikiGateway } from './mediawiki.gateway.js';
 import { WikipediaPersistenceService } from './persistence.service.js';
 import { WikipediaContentExtractor } from './wikipedia-content.extractor.js';
@@ -11,6 +12,16 @@ import type { ExtractedWikipediaMovie, IngestionCheckpointResult, IngestionEvent
 import { WikipediaResolver } from './wikipedia-resolver.service.js';
 
 export class WikipediaIngestionService {
+
+  /** Starts ingesting a movie CSV in the background and returns how many movies it holds; a bad CSV throws a 400. */
+  static start(csv: Uint8Array): number {
+
+    const rows = CsvManifest.parse(csv);
+    void WikipediaIngestionService.ingest(rows).catch((error: unknown) => logger.error({ error }, 'Ingestion failed'));
+
+    return rows.length;
+
+  }
 
   static async ingest(
     movies: MovieCsvRow[],
@@ -142,7 +153,7 @@ export class WikipediaIngestionService {
     }
 
     if (cancelled) return { documentIds: ids, cancelled };
-    if (!ids.length) throw new Error('All movies failed ingestion; review the per-movie errors and worker logs');
+    if (!ids.length) throw new Error('All movies failed ingestion; review the per-movie errors in the logs');
 
     const [[movieRows], [genres], [credits], [chunks], [mapped]] = await Promise.all([
       db.select({ n: count() }).from(Movie),

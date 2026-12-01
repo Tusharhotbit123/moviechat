@@ -9,19 +9,17 @@ Ingestion reads each movie's English Wikipedia article and then:
 4. **chunks** the sections (without reference lists or poster fields);
 5. **embeds** the chunks for search.
 
-It runs as a background job in the worker.
+It runs inside the API: send the CSV to `POST /api/ingest` and it ingests in the background.
 
 ## 1. Before you start
 
 | What | How |
 | --- | --- |
-| Backend API + worker running | `cd backend && pnpm dev` (starts Postgres and Redis in Docker, applies migrations, runs the API on :4000 and the ingestion worker) |
-| Admin app running | `cd admin && pnpm dev` → http://localhost:3001 |
-| An admin account | `cd backend && pnpm seed:admin` (uses `ADMIN_SEED_EMAIL` / `ADMIN_SEED_PASSWORD` from `backend/.env`) |
-| Local models downloaded | `cd backend && pnpm download-models` (the embedding model must exist under `backend/models/`) |
-| A backup (recommended) | `docker exec moviechat-postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > backend/storage/backups/before-ingest.dump` |
+| Database ready | `DATABASE_URL` in `backend/.env` points at PostgreSQL with PGVector, and `cd backend && pnpm db:migrate` has run |
+| Local embedding model | The model files are under `backend/models/` (`MODEL_ROOT`, `LOCAL_EMBEDDING_MODEL`) |
+| A backup (recommended) | `pg_dump -Fc "$DATABASE_URL" > before-ingest.dump` |
 
-## 2. The upload file
+## 2. The CSV file
 
 A CSV with a header row and one movie per line:
 
@@ -34,29 +32,28 @@ Dune,2021,
 
 - `title` and `year` are required. The **year matters**: it picks the right article for remakes and shared titles, and it's used as the release year if the article's date can't be read.
 - `imdb_id` is optional (`tt` followed by digits).
-- Header names are matched loosely (`Title`, `Release Year`, `IMDb ID` all work), and other column names can be mapped in the upload screen.
-- Limit: 10 MB, `.csv` only.
+- Header names are matched loosely (`Title`, `Release Year`, `IMDb ID` all work).
 
-## 3. Upload
+## 3. Run it
 
-**Admin app (easiest):**
-1. Open http://localhost:3001 and sign in with the admin account.
-2. Go to **Ingestion**.
-3. Choose the CSV. The page checks it and previews the rows before uploading.
-4. Start the job and follow its progress. You can pause, resume or cancel it there.
+With the API running (`cd backend && pnpm dev`):
 
-**API (for scripts):** `POST /api/v1/admin/etl/jobs/start` as `multipart/form-data` with the file in the `file` field, authenticated as an admin (Bearer token from `POST /api/v1/auth/login`). Follow the job with `GET /api/v1/admin/etl/jobs/:id`.
+```bash
+curl -X POST http://localhost:4000/api/ingest \
+  -H 'content-type: text/csv' --data-binary @docs/test-cases/movies.csv
+```
+
+A bad CSV is rejected with `400` and every problem listed by row. Otherwise the API answers `202 { "status": "started", "movies": 100 }` right away and ingests in the background; the backend log shows a summary when it finishes, or `Ingestion failed`. Stopping the API stops the run; movies already saved stay saved. Limit: 10 MB.
 
 ## 4. Things to know
 
-- **Unchanged articles are skipped.** If a movie was already ingested and its Wikipedia article hasn't changed since, the job skips it, and **its catalog row is not refreshed**. Known wrong values (for example *Aliens* stored as 1979, from an earlier CSV) won't fix themselves. To re-ingest a movie, delete its knowledge document first, or fix the row directly.
-- **Re-chunking without re-fetching.** After changing the chunking code, run `cd backend && pnpm rechunk` to rebuild all chunks from what's already stored. It's idempotent and needs no Wikipedia access. Use `--dry-run` to preview the counts.
-- **Rate limits.** The job throttles itself against Wikipedia (`MEDIAWIKI_*` settings in `.env`) and retries on errors, so 100 movies take a few minutes.
-- **Wrong article.** If a title is ambiguous and the job picks the wrong article (it searches "title year film"), check the year in the CSV first; it's the main disambiguator.
+- **Unchanged articles are skipped.** If a movie was already ingested and its Wikipedia article hasn't changed since, the run skips it, and **its catalog row is not refreshed**. Known wrong values (for example *Aliens* stored as 1979, from an earlier CSV) won't fix themselves. To re-ingest a movie, delete its knowledge document first, or fix the row directly.
+- **Rate limits.** Ingestion throttles itself against Wikipedia (`MEDIAWIKI_*` settings in `.env`) and retries on errors, so 100 movies take a few minutes.
+- **Wrong article.** If a title is ambiguous and the run picks the wrong article (it searches "title year film"), check the year in the CSV first; it's the main disambiguator.
 
 ## 5. Check the result
 
-After the job finishes:
+After the run finishes:
 
 ```sql
 -- every movie arrived, with the right year
@@ -68,13 +65,13 @@ join knowledge_documents d on d.id = c.document_id
 join movies m on m.id = d.movie_id group by 1 order by 2;
 ```
 
-Then compare the catalog against the verified facts in `test-cases/ground-truth.json` (year, director, runtime) and run the retrieval eval (`cd backend && pnpm eval:retrieval`).
+Then compare the catalog against the verified facts in `test-cases/ground-truth.json` (year, director, runtime).
 
 ## 6. A knowledge base with only the test movies
 
 Some test cases (filmographies, filters, counts) assume the knowledge base holds **exactly** the 100 test movies. For those, use a separate database:
 1. Point `DATABASE_URL` at a new, empty database.
-2. Run `pnpm prisma:deploy`.
+2. Run `pnpm db:migrate`.
 3. Ingest `test-cases/movies.csv`.
 
 Switch `DATABASE_URL` back afterwards.
