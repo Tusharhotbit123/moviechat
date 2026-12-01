@@ -2,7 +2,7 @@ import { and, asc, count, countDistinct, desc, eq, gt, gte, ilike, inArray, isNo
 import { db } from '@/config';
 import { Genre, KnowledgeChunk, KnowledgeDocument, Movie, MovieAlias, MovieGenre, MoviePerson, Person } from '@drizzle/schema.js';
 import { MovieChunkRepository } from '@/repositories/movieChunks';
-import type { DbOperation, DbResult } from '@/services/chat/5Postprocessing/dbOperation.js';
+import type { DbOperation, DbResult } from '@/services/chat/5Postprocessing/index.js';
 
 export type MovieMatch = Readonly<{ movieId: string; title: string; year: number | null; typo: boolean }>;
 

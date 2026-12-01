@@ -2,8 +2,7 @@ import { logger } from '@/config/logger';
 import type { MovieChunk } from '@/repositories/movieChunks/movieChunk.repository.js';
 import { type MovieMatch, MovieMetadataRepository } from '@/repositories/movieMetadata';
 import { type Generation, GenerationService } from './4Generation/index.js';
-import { extractDbOperation, renderDbResult } from './5Postprocessing/dbOperation.js';
-import { CitationMapper, CitationNormalizer, ResponsePostProcessingEngine } from './5Postprocessing/index.js';
+import { PostprocessingService } from './5Postprocessing/index.js';
 import { QueryNormalizer } from './1Preprocessing/index.js';
 import { type Message, type Prompt, PromptAssemblyEngine } from './3PromptAssembly/index.js';
 import { type RetrievalResult, RetrievalService } from './2Retrieval/retrieval.service.js';
@@ -115,9 +114,9 @@ export class ChatService {
       const { retrieval, prompt, generation } = turn;
 
       // A <db> block is the model's catalog lookup; grounding checks only the model's own text.
-      const extracted = extractDbOperation(generation.text);
-      const grounding = ChatService.ground(CitationNormalizer.apply(extracted.text), prompt.references);
-      const operation = extracted.operation;
+      const parsed = PostprocessingService.parse(generation.text);
+      const grounding = ChatService.ground(parsed.text, prompt.references);
+      const operation = parsed.operation;
       const dbResult = operation
         // Comparing named movies ("which is longer, X or Y?"): rank only those movies.
         ? await MovieMetadataRepository.lookup({
@@ -132,11 +131,8 @@ export class ChatService {
 
       // An invalid lookup is ignored: the model's own (grounded) text stands.
       const lead = grounding.grounded && grounding.answer !== NOT_FOUND ? grounding.answer : DB_LEAD;
-      const answer = operation && dbResult ? `${lead}\n${renderDbResult(operation, dbResult)}` : grounding.answer;
-      const { message: cleaned } = ResponsePostProcessingEngine.process({
-        generation: { ...generation, text: answer },
-      });
-      const { message, cited } = CitationMapper.apply(cleaned, prompt.references);
+      const answer = operation && dbResult ? `${lead}\n${PostprocessingService.listRows(operation, dbResult)}` : grounding.answer;
+      const { message, cited } = PostprocessingService.finish(answer, prompt.references);
       const sources = [
         ...cited.map((reference) => ({
           id: reference.kind === 'chunk' ? reference.id : `catalog:${reference.id}`,
@@ -172,7 +168,7 @@ export class ChatService {
           droppedByFloor: retrieval.droppedByFloor,
           grounded: grounding.grounded,
           ...(operation ? { dbOperation: operation, dbRows: dbResult?.rows.length ?? 0 } : {}),
-          ...(extracted.invalid ? { dbOperationInvalid: true } : {}),
+          ...(parsed.invalid ? { dbOperationInvalid: true } : {}),
         },
         generation,
       };
