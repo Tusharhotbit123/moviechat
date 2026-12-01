@@ -3,10 +3,10 @@ import express from 'express';
 import { connectDatabase, env } from '@/config';
 import { errorHandler, notFound } from '@/config/errors';
 import { logger, requestLogger } from '@/config/logger';
-import { LlmClient } from '@/config/llm/llm.client.js';
 import { chatRouter } from '@/routes/chat';
 import { healthRouter } from '@/routes/health';
 import { ingestRouter } from '@/routes/ingest';
+import { GenerationService } from '@/services/chat/4Generation/index.js';
 import { LocalEmbeddingService } from '@/services/ingestion/localEmbedding.service.js';
 
 const app = express();
@@ -32,8 +32,7 @@ app.use(notFound);
 app.use(errorHandler);
 
 // current llm provider and subsquent fallback options
-const { answer, fallback } = LlmClient;
-logger.info({ answer: `${answer?.provider}:${answer?.model}`, fallback: fallback && `${fallback.provider}:${fallback.model}` }, 'LLM endpoints');
+logger.info({ models: GenerationService.endpoints.map(({ model }) => model) }, 'LLM endpoints');
 
 // server process entry
 app.listen(env.PORT, () => logger.info({ port: env.PORT }, 'MovieChat API listening'));

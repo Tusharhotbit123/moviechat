@@ -1,7 +1,7 @@
-import type { GenerationResult } from '@/services/chat/4Generation/generationEngine.interface.js';
+import type { Generation } from '@/services/chat/4Generation/index.js';
 
 export type ResponsePostProcessingInput = Readonly<{
-  generation: GenerationResult;
+  generation: Generation;
   metadata?: Readonly<Record<string, unknown>>;
 }>;
 

@@ -16,15 +16,14 @@ export class ResponsePostProcessingEngine {
   static debug(input: ResponsePostProcessingInput): ResponsePostProcessingDiagnostics {
 
     const startedAt = performance.now();
-    const cleaned = ResponseCleaner.clean(input.generation.response);
+    const cleaned = ResponseCleaner.clean(input.generation.text);
     const safe = UnsafeMarkupFilter.apply(cleaned);
     const result = Object.freeze({
       message: MarkdownValidator.normalize(safe),
       metadata: Object.freeze({
         ...(input.metadata ?? {}),
         model: input.generation.model,
-        provider: input.generation.provider,
-        generationTimeMs: input.generation.generationTimeMs,
+        durationMs: input.generation.durationMs,
         finishReason: input.generation.finishReason,
       }),
     });

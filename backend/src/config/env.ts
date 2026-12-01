@@ -1,8 +1,8 @@
 import 'dotenv/config';
 import { z } from 'zod';
 
-const provider = z.enum(['cloudflare', 'sarvam', 'groq']);
-const secret = z.preprocess((value) => (value === '' ? undefined : value), z.string().optional());
+const optional = <T extends z.ZodTypeAny>(schema: T) => z.preprocess((value) => (value === '' ? undefined : value), schema.optional());
+const secret = optional(z.string());
 const flag = z.enum(['true', 'false']).default('false').transform((value) => value === 'true');
 const int = z.coerce.number().int();
 
@@ -14,21 +14,14 @@ const parsed = z.object({
   CORS_ORIGINS: z.string().default('http://localhost:3000'),
   MODEL_ROOT: z.string().default('./models'),
 
-  // Answer model, optional fallback, and the reply budget (reasoning tokens count against it).
-  ANSWER_PROVIDER: provider,
+  ANSWER_URL: z.string().url(),
+  ANSWER_API_KEY: z.string().min(1),
   ANSWER_MODEL: z.string().min(1),
-  ANSWER_FALLBACK_PROVIDER: provider.optional(),
-  ANSWER_FALLBACK_MODEL: z.string().min(1).optional(),
+  FALLBACK_URL: optional(z.string().url()),
+  FALLBACK_API_KEY: secret,
+  FALLBACK_MODEL: secret,
+  REASONING_EFFORT: optional(z.enum(['none', 'low', 'medium', 'high'])),
   ANSWER_MAX_TOKENS: int.min(100).max(32_000).default(1_500),
-  GROQ_API_KEY: secret,
-  GROQ_BASE_URL: z.string().url().default('https://api.groq.com/openai/v1'),
-  SARVAM_API_KEY: secret,
-  SARVAM_BASE_URL: z.string().url().default('https://api.sarvam.ai/v2'),
-  // Keep 'none': on ~2k-token prompts even 'low' can spend the whole budget thinking.
-  SARVAM_REASONING_EFFORT: z.enum(['none', 'low', 'medium', 'high']).default('none'),
-  CLOUDFLARE_API_TOKEN: secret,
-  CLOUDFLARE_ACCOUNT_ID: secret,
-  CLOUDFLARE_BASE_URL: z.string().default('https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1'),
 
   // Local embeddings and Wikipedia ingestion.
   LOCAL_EMBEDDING_MODEL: z.string().default('Xenova/all-MiniLM-L6-v2'),

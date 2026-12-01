@@ -1,8 +1,7 @@
 import { logger } from '@/config/logger';
 import type { MovieChunk } from '@/repositories/movieChunks/movieChunk.repository.js';
-import type { GenerationResult } from '@/services/chat/4Generation/generationEngine.interface.js';
 import { type MovieMatch, MovieMetadataRepository } from '@/repositories/movieMetadata';
-import { GroundingService, LLMGenerationEngine, NOT_FOUND, parseRetrieveRequest, type RetrieveRequest } from './4Generation/index.js';
+import { type Generation, GenerationService, parseRetrieveRequest, type RetrieveRequest } from './4Generation/index.js';
 import { extractDbOperation, renderDbResult } from './5Postprocessing/dbOperation.js';
 import { CitationMapper, CitationNormalizer, ResponsePostProcessingEngine } from './5Postprocessing/index.js';
 import { QueryNormalizer } from './1Preprocessing/index.js';
@@ -12,12 +11,18 @@ import { type RetrievalResult, RetrievalService } from './2Retrieval/retrieval.s
 /** Lead-in used when the model's own lead-in for a DB list fails grounding. */
 const DB_LEAD = 'Here is what I found in the catalog:';
 const FAILED = 'The answer service is temporarily unavailable. Please try again.';
+const NOT_FOUND = 'I couldn\'t find that in the knowledge base.';
+const CITATION = /\[(F?\d+)\]/gu;
+const FACT_LIKE = /\d|"[^"\n]{2,80}"|“[^”\n]{2,80}”|\*\*[^*\n]{2,80}\*\*/u;
 /** How many times one turn may fetch more information the model asked for with <retrieve>. */
 const RETRIEVE_ROUNDS = 3;
 /** Movies whose catalog facts go in the prompt: matched movies first, then the chunks' movies. */
 const FACT_MOVIES = 3;
 /** Related catalog movies offered as recommendation candidates. */
 const RELATED_MOVIES = 6;
+
+type Grounding = Readonly<{ answer: string; grounded: boolean }>;
+type Refs = readonly Readonly<{ ref: string }>[];
 
 export interface ChatInput {
   query: string;
@@ -33,7 +38,7 @@ export interface TurnOutcome {
   sources: MovieChunk[];
   /** What the turn did (matched movies, retrieval, grounding, lookups). */
   metadata: Record<string, unknown>;
-  generation?: GenerationResult;
+  generation?: Generation;
   error?: string;
 }
 
@@ -91,7 +96,7 @@ export class ChatService {
       const retrieveRequests: Array<RetrieveRequest & { resolved: string | null }> = [];
       for (let round = 0; round < RETRIEVE_ROUNDS; round++) {
 
-        const request = parseRetrieveRequest(turn.generation.response);
+        const request = parseRetrieveRequest(turn.generation.text);
         if (!request) break;
         const repeated = retrieveRequests.some(({ movie, year, section }) =>
           movie.toLowerCase() === request.movie.toLowerCase() && year === request.year && section === request.section);
@@ -108,8 +113,8 @@ export class ChatService {
       const { retrieval, prompt, generation } = turn;
 
       // A <db> block is the model's catalog lookup; grounding checks only the model's own text.
-      const extracted = extractDbOperation(generation.response);
-      const grounding = GroundingService.check(CitationNormalizer.apply(extracted.text), prompt.references);
+      const extracted = extractDbOperation(generation.text);
+      const grounding = ChatService.ground(CitationNormalizer.apply(extracted.text), prompt.references);
       const operation = extracted.operation;
       const dbResult = operation
         // Comparing named movies ("which is longer, X or Y?"): rank only those movies.
@@ -127,7 +132,7 @@ export class ChatService {
       const lead = grounding.grounded && grounding.answer !== NOT_FOUND ? grounding.answer : DB_LEAD;
       const answer = operation && dbResult ? `${lead}\n${renderDbResult(operation, dbResult)}` : grounding.answer;
       const { message: cleaned } = ResponsePostProcessingEngine.process({
-        generation: { ...generation, response: answer },
+        generation: { ...generation, text: answer },
       });
       const { message, cited } = CitationMapper.apply(cleaned, prompt.references);
       const sources = [
@@ -164,7 +169,6 @@ export class ChatService {
           retrievedChunks: retrieval.chunks.length,
           droppedByFloor: retrieval.droppedByFloor,
           grounded: grounding.grounded,
-          groundingRule: grounding.rule,
           ...(operation ? { dbOperation: operation, dbRows: dbResult?.rows.length ?? 0 } : {}),
           ...(extracted.invalid ? { dbOperationInvalid: true } : {}),
         },
@@ -196,7 +200,7 @@ export class ChatService {
   ): Promise<{
     retrieval: RetrievalResult;
     prompt: Prompt;
-    generation: GenerationResult;
+    generation: Generation;
   }> {
 
     const previousUser = input.history.findLast(({ role }) => role === 'user');
@@ -209,9 +213,23 @@ export class ChatService {
       previousQuestion,
     });
     const prompt = await ChatService.buildPrompt(input.query, retrieval, input.history);
-    const generation = await LLMGenerationEngine.generate(prompt);
+    const generation = await GenerationService.reply(prompt);
 
     return { retrieval, prompt, generation };
+
+  }
+
+  private static ground(reply: string, references: Refs): Grounding {
+
+    const known = new Set(references.map(({ ref }) => ref));
+    const answer = reply.trim();
+    const citesEvidence = [...answer.matchAll(CITATION)].some(([, ref]) => known.has(ref ?? ''));
+    const uncitedFacts = known.size > 0 && !citesEvidence && FACT_LIKE.test(answer);
+    const grounding: Grounding = uncitedFacts
+      ? { answer: NOT_FOUND, grounded: false }
+      : { answer: answer || NOT_FOUND, grounded: true };
+
+    return grounding;
 
   }
 
