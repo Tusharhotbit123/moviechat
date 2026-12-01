@@ -7,9 +7,3 @@ export type GenerationResult = Readonly<{
   generationTimeMs: number;
   finishReason: 'stop' | 'length';
 }>;
-
-export type GenerationOptions = Readonly<{
-  signal?: AbortSignal;
-  maxTokens?: number;
-  temperature?: number;
-}>;

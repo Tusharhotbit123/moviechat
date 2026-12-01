@@ -1,4 +1,4 @@
-import { BadRequestException } from '@/config/errors';
+import createError from 'http-errors';
 import type { ProcessingContext, QueryProcessor } from './types.js';
 
 const withText = (context: ProcessingContext, transform: (value: string) => string): ProcessingContext => ({
@@ -8,8 +8,8 @@ const withText = (context: ProcessingContext, transform: (value: string) => stri
 
 export const validateInput = (context: ProcessingContext): ProcessingContext => {
 
-  if (context.originalQuery.length === 0) throw new BadRequestException('Query must not be empty');
-  if (context.originalQuery.length > 10_000) throw new BadRequestException('Query must not exceed 10000 characters');
+  if (context.originalQuery.length === 0) throw createError(400, 'Query must not be empty');
+  if (context.originalQuery.length > 10_000) throw createError(400, 'Query must not exceed 10000 characters');
 
   return { ...context };
 

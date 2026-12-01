@@ -1,12 +1,12 @@
 import type { TurnOutcome } from '@/services/chat/turn-outcome.interface.js';
 import type { GenerationResult } from '@/services/chat/generation/generation-engine.interface.js';
 import type { PromptAssemblyResult, PromptMessage } from '@/services/chat/prompt-assembly/prompt-assembly.interface.js';
-import { PipelineTrace } from '@/config/logger';
 import { type MovieMatch, MovieMetadataRepository } from '@/repositories/movie-metadata';
 import { GroundingService, LLMGenerationEngine, NOT_FOUND, parseRetrieveRequest } from './generation/index.js';
 import { extractDbOperation, renderDbResult } from './postprocessing/db-operation.js';
 import { CitationMapper, CitationNormalizer, ResponsePostProcessingEngine } from './postprocessing/index.js';
 import { QueryPreprocessingService } from './preprocessing/index.js';
+import { PipelineTrace } from './pipeline-trace.js';
 import { PromptAssemblyEngine } from './prompt-assembly/index.js';
 import { type RetrievalResult, RetrievalService } from './retrieval/retrieval.service.js';
 
@@ -167,12 +167,7 @@ export class ChatPipeline {
           metadata: { kind: 'catalog-query', movieTitle: row.title },
         })),
       ];
-      PipelineTrace.stage(
-        'RESPONSE',
-        '📤',
-        { totalRequestTimeMs: Math.round((performance.now() - startedAt) * 100) / 100 },
-        performance.now(),
-      );
+      PipelineTrace.stage('RESPONSE', '📤', { totalRequestTimeMs: Math.round(performance.now() - startedAt) });
       const emptyLookup = operation !== null && operation.op !== 'count' && !dbResult?.rows.length;
 
       return {
@@ -200,7 +195,7 @@ export class ChatPipeline {
 
     } catch (error) {
 
-      PipelineTrace.failure('PIPELINE', error, startedAt);
+      PipelineTrace.failure(error, startedAt);
 
       return {
         status: 'GENERATION_FAILURE',
@@ -258,7 +253,7 @@ export class ChatPipeline {
     const generation = await traced(
       'GENERATION',
       '💡',
-      () => LLMGenerationEngine.generate(prompt, { temperature: 0 }),
+      () => LLMGenerationEngine.generate(prompt),
       ({ provider, model }) => ({ llmProvider: provider, model }),
     );
 

@@ -1,19 +1,16 @@
 import { env } from '@/config';
-import type { GenerationOptions, GenerationResult } from '@/services/chat/generation/generation-engine.interface.js';
+import { LlmClient } from '@/config/llm/llm.client.js';
+import { logger } from '@/config/logger';
+import type { GenerationResult } from '@/services/chat/generation/generation-engine.interface.js';
 import type { PromptAssemblyResult } from '@/services/chat/prompt-assembly/prompt-assembly.interface.js';
 import { estimateTokens } from '@/services/chat/text.js';
-import { LlmClient } from '@/config/llm/llm.client.js';
 
-/**
- * One model call per turn: the answer model, then the fallback if it fails
- * or returns nothing. The reply is plain text; cancellation is not retried.
- */
+/** One model call per turn: the answer model, then the fallback if it fails or returns nothing. */
 export class LLMGenerationEngine {
 
-  static async generate(prompt: PromptAssemblyResult, options: GenerationOptions = {}): Promise<GenerationResult> {
+  static async generate(prompt: PromptAssemblyResult): Promise<GenerationResult> {
 
     const startedAt = performance.now();
-    const maxTokens = options.maxTokens ?? env.ANSWER_MAX_TOKENS;
     const messages = [
       { role: 'system' as const, content: prompt.systemPrompt },
       ...prompt.history,
@@ -21,31 +18,27 @@ export class LLMGenerationEngine {
     ];
     let lastError: unknown = new Error('No LLM endpoint is configured');
 
-    for (const endpoint of LlmClient.endpoints()) {
+    for (const endpoint of [LlmClient.answer, LlmClient.fallback]) {
+
+      if (!endpoint) break;
 
       try {
 
-        const response = await LlmClient.chat(endpoint, {
-          messages,
-          temperature: options.temperature ?? 0.2,
-          maxTokens,
-          ...(options.signal ? { signal: options.signal } : {}),
-        });
-        const outputTokens = estimateTokens(response);
+        const { text, finishReason } = await LlmClient.chat(endpoint, messages, env.ANSWER_MAX_TOKENS);
 
         return Object.freeze({
-          response,
+          response: text,
           model: endpoint.model,
           provider: endpoint.provider,
           inputTokens: prompt.estimatedTokens,
-          outputTokens,
+          outputTokens: estimateTokens(text),
           generationTimeMs: performance.now() - startedAt,
-          finishReason: outputTokens >= maxTokens ? 'length' : 'stop',
+          finishReason,
         });
 
       } catch (error) {
 
-        if (options.signal?.aborted) throw error;
+        logger.warn({ error, provider: endpoint.provider, model: endpoint.model }, 'LLM request failed');
         lastError = error;
 
       }

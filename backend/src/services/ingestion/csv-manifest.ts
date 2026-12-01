@@ -1,5 +1,6 @@
 import { parse } from 'csv-parse/sync';
-import { BadRequestException, type ManifestDiagnostic, ManifestValidationError } from '@/config/errors';
+import createError from 'http-errors';
+import { type CsvProblem, CsvValidationError } from '@/config/errors';
 import type { CsvMapping, MovieCsvRow } from './types.js';
 
 /** The movie CSV an ingestion starts from: a header with title and year (optionally an IMDb ID), one movie per row. */
@@ -14,8 +15,8 @@ export class CsvManifest {
 
     } catch (error) {
 
-      if (error instanceof ManifestValidationError)
-        throw new BadRequestException(error.message, { diagnostics: error.diagnostics });
+      if (error instanceof CsvValidationError)
+        throw createError(400, error.message, { details: { diagnostics: error.diagnostics } });
       throw error;
 
     }
@@ -31,7 +32,7 @@ export class CsvManifest {
 
     } catch {
 
-      throw new ManifestValidationError([{
+      throw new CsvValidationError([{
         row: 1,
         field: 'csv',
         received: 'invalid UTF-8 byte sequence',
@@ -51,7 +52,7 @@ export class CsvManifest {
     } catch (error) {
 
       const details = error as { lines?: unknown; code?: unknown };
-      throw new ManifestValidationError([{
+      throw new CsvValidationError([{
         row: Number.isInteger(details.lines) ? (details.lines as number) : 1,
         field: 'csv',
         received: error instanceof Error ? error.message : String(error),
@@ -67,7 +68,7 @@ export class CsvManifest {
   private static rows(records: { record: string[] }[], mapping: CsvMapping): MovieCsvRow[] {
 
     if (records.length < 2)
-      throw new ManifestValidationError([{
+      throw new CsvValidationError([{
         row: 1,
         field: 'csv',
         received: records.length,
@@ -82,7 +83,7 @@ export class CsvManifest {
       .map((value, index) => ({ value, index }))
       .filter(({ value }, index, values) => values.findIndex((candidate) => candidate.value === value) !== index);
     if (duplicates.length)
-      throw new ManifestValidationError(duplicates.map(({ index }) => ({
+      throw new CsvValidationError(duplicates.map(({ index }) => ({
         row: 1,
         field: 'headers' as const,
         received: headers[index],
@@ -100,18 +101,18 @@ export class CsvManifest {
       return normalized.findIndex((value) => (aliases as readonly string[]).includes(value));
 
     }) as [number, number, number];
-    const missing: ManifestDiagnostic[] = [
+    const missing: CsvProblem[] = [
       ...(title < 0 ? [{ field: 'title' as const, expected: 'a title header', message: 'required header is missing' }] : []),
       ...(year < 0 ? [{ field: 'year' as const, expected: 'a year header', message: 'required header is missing' }] : []),
       ...(mapping.imdbId && imdb < 0
         ? [{ field: 'imdb_id' as const, expected: `header ${JSON.stringify(mapping.imdbId)}`, message: 'mapped optional header was not found' }]
         : []),
     ].map((item) => ({ row: 1, received: null, code: 'MISSING_HEADER', ...item }));
-    if (missing.length) throw new ManifestValidationError(missing);
+    if (missing.length) throw new CsvValidationError(missing);
 
     const rows: MovieCsvRow[] = [];
     const seen = new Set<string>();
-    const errors: ManifestDiagnostic[] = [];
+    const errors: CsvProblem[] = [];
     for (const [index, entry] of records.slice(1).entries()) {
 
       const rowNumber = index + 2;
@@ -157,7 +158,7 @@ export class CsvManifest {
 
     }
 
-    if (errors.length) throw new ManifestValidationError(errors);
+    if (errors.length) throw new CsvValidationError(errors);
 
     return rows;
 

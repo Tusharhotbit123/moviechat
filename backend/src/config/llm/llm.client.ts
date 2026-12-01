@@ -1,145 +1,54 @@
 import { env } from '@/config';
-import { logger } from '@/config/logger';
 
-export type ChatMessage = Readonly<{
-  role: 'system' | 'user' | 'assistant';
-  content: string;
-}>;
+type ChatMessage = Readonly<{ role: 'system' | 'user' | 'assistant'; content: string }>;
+type Provider = 'cloudflare' | 'sarvam' | 'groq';
+type Completion = { choices?: Array<{ message?: { content?: string | null }; finish_reason?: string | null }> };
 
-/** One configured model: where to send OpenAI-style chat requests and how to authenticate. */
 export type LlmEndpoint = Readonly<{
-  provider: 'cloudflare' | 'sarvam' | 'groq';
+  provider: Provider;
   model: string;
   url: string;
   headers: Readonly<Record<string, string>>;
-  /** Provider-specific request fields, e.g. a reasoning effort. */
   extraBody: Readonly<Record<string, unknown>>;
 }>;
 
-export type LlmChatRequest = Readonly<{
-  messages: readonly ChatMessage[];
-  temperature: number;
-  maxTokens: number;
-  signal?: AbortSignal;
-}>;
+export type LlmReply = Readonly<{ text: string; finishReason: 'stop' | 'length' }>;
 
-type Completion = { choices?: Array<{ message?: { content?: string | null }; finish_reason?: string | null }> };
-
-/** Reasoning models can think for well over a minute before answering. */
 const TIMEOUT_MS = 120_000;
 
-/**
- * The only LLM code in the service. Every provider speaks the OpenAI chat-completions protocol; everything that differs
- * lives in `profile` (URL, auth, request fields) and `standardize` (reply quirks), so the pipeline always sends the
- * same request and gets back the same plain text whichever provider is configured.
- */
 export class LlmClient {
 
-  /** The answer model, then the optional fallback. */
-  static endpoints(): LlmEndpoint[] {
+  static readonly answer = LlmClient.profile(env.ANSWER_PROVIDER, env.ANSWER_MODEL);
 
-    return [
-      LlmClient.profile(env.ANSWER_PROVIDER, env.ANSWER_MODEL),
-      ...(env.ANSWER_FALLBACK_PROVIDER && env.ANSWER_FALLBACK_MODEL
-        ? [LlmClient.profile(env.ANSWER_FALLBACK_PROVIDER, env.ANSWER_FALLBACK_MODEL)]
-        : []),
-    ];
+  static readonly fallback = env.ANSWER_FALLBACK_PROVIDER && env.ANSWER_FALLBACK_MODEL
+    ? LlmClient.profile(env.ANSWER_FALLBACK_PROVIDER, env.ANSWER_FALLBACK_MODEL)
+    : undefined;
 
-  }
+  private static standardize(content: string): string {
 
-  /** Sends one chat request; throws on an HTTP error or an empty reply, so the caller can fall back. */
-  static async chat(endpoint: LlmEndpoint, request: LlmChatRequest): Promise<string> {
-
-    const startedAt = performance.now();
-    const response = await fetch(endpoint.url, {
-      method: 'POST',
-      headers: { ...endpoint.headers, 'content-type': 'application/json' },
-      body: JSON.stringify({
-        model: endpoint.model,
-        messages: request.messages,
-        temperature: request.temperature,
-        max_tokens: request.maxTokens,
-        ...endpoint.extraBody,
-      }),
-      signal: request.signal
-        ? AbortSignal.any([request.signal, AbortSignal.timeout(TIMEOUT_MS)])
-        : AbortSignal.timeout(TIMEOUT_MS),
-    });
-    const latencyMs = Math.round(performance.now() - startedAt);
-    if (!response.ok) {
-
-      const body = (await response.text()).slice(0, 500);
-      logger.warn({ provider: endpoint.provider, status: response.status, latencyMs }, 'LLM request failed');
-      throw new Error(`${endpoint.provider} returned HTTP ${response.status}: ${body}`);
-
-    }
-    const [choice] = ((await response.json()) as Completion).choices ?? [];
-    const content = LlmClient.standardize(choice?.message?.content ?? '');
-    logger.info({ provider: endpoint.provider, model: endpoint.model, latencyMs, finish: choice?.finish_reason }, 'LLM request completed');
-    if (!content)
-      throw new Error(choice?.finish_reason === 'length'
-        ? `${endpoint.provider} spent the whole reply budget (${request.maxTokens} tokens) before answering`
-        : `${endpoint.provider} returned an empty reply`);
-
-    return content;
+    return content.replace(/<(think|thinking|reasoning)>[\s\S]*?<\/\1>/giu, '').trim();
 
   }
 
-  /**
-   * One reply, whatever the provider: reasoning blocks some models inline (`<think>…</think>`) are dropped, and gpt-oss's
-   * own citations ("【4】", "【4†L1-L3】") become the "[4]" labels the prompt asks for.
-   */
-  static standardize(content: string): string {
+  private static profile(provider: Provider, model: string): LlmEndpoint {
 
-    return content
-      .replace(/<(think|thinking|reasoning)>[\s\S]*?<\/\1>/giu, '')
-      .replace(/【([^】†\n]{1,40})(?:†[^】\n]*)?】/gu, '[$1]')
-      .trim();
+    const [base, headers]: [string, Record<string, string>] = provider === 'cloudflare'
+      ? [
+          env.CLOUDFLARE_BASE_URL.replace('{account_id}', LlmClient.required(env.CLOUDFLARE_ACCOUNT_ID, 'CLOUDFLARE_ACCOUNT_ID')),
+          { authorization: `Bearer ${LlmClient.required(env.CLOUDFLARE_API_TOKEN, 'CLOUDFLARE_API_TOKEN')}` },
+        ]
+      : provider === 'sarvam'
+        ? [env.SARVAM_BASE_URL, { 'api-subscription-key': LlmClient.required(env.SARVAM_API_KEY, 'SARVAM_API_KEY') }]
+        : [env.GROQ_BASE_URL, { authorization: `Bearer ${LlmClient.required(env.GROQ_API_KEY, 'GROQ_API_KEY')}` }];
+    const reasoning = provider === 'sarvam' ? env.SARVAM_REASONING_EFFORT : model.includes('openai/gpt-oss') ? 'low' : undefined;
 
-  }
-
-  /** Everything provider-specific about a request: URL, auth header and extra body fields (reasoning effort). */
-  private static profile(provider: LlmEndpoint['provider'], model: string): LlmEndpoint {
-
-    const url = (base: string) => `${base.replace(/\/+$/u, '')}/chat/completions`;
-    const reasoning = model.includes('openai/gpt-oss') ? { reasoning_effort: 'low' } : {};
-    switch (provider) {
-      case 'cloudflare':
-        return {
-          provider,
-          model,
-          url: url(
-            env.CLOUDFLARE_BASE_URL.replace(
-              '{account_id}',
-              LlmClient.required(env.CLOUDFLARE_ACCOUNT_ID, 'CLOUDFLARE_ACCOUNT_ID'),
-            ),
-          ),
-          headers: {
-            authorization: `Bearer ${LlmClient.required(env.CLOUDFLARE_API_TOKEN, 'CLOUDFLARE_API_TOKEN')}`,
-          },
-          extraBody: reasoning,
-        };
-      case 'sarvam':
-        return {
-          provider,
-          model,
-          url: url(env.SARVAM_BASE_URL),
-          headers: {
-            'api-subscription-key': LlmClient.required(env.SARVAM_API_KEY, 'SARVAM_API_KEY'),
-          },
-          extraBody: { ...reasoning, reasoning_effort: env.SARVAM_REASONING_EFFORT },
-        };
-      case 'groq':
-        return {
-          provider,
-          model,
-          url: url(env.GROQ_BASE_URL),
-          headers: {
-            authorization: `Bearer ${LlmClient.required(env.GROQ_API_KEY, 'GROQ_API_KEY')}`,
-          },
-          extraBody: reasoning,
-        };
-    }
+    return {
+      provider,
+      model,
+      url: `${base.replace(/\/+$/u, '')}/chat/completions`,
+      headers,
+      extraBody: reasoning ? { reasoning_effort: reasoning } : {},
+    };
 
   }
 
@@ -148,6 +57,28 @@ export class LlmClient {
     if (!value) throw new Error(`${name} is required for the configured LLM provider`);
 
     return value;
+
+  }
+
+  static async chat(endpoint: LlmEndpoint, messages: readonly ChatMessage[], maxTokens: number): Promise<LlmReply> {
+
+    const body = { model: endpoint.model, messages, temperature: 0, max_tokens: maxTokens, ...endpoint.extraBody };
+    const response = await fetch(endpoint.url, {
+      method: 'POST',
+      headers: { ...endpoint.headers, 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+
+    if (!response.ok) throw new Error(`${endpoint.provider} returned HTTP ${response.status}: ${(await response.text()).slice(0, 500)}`);
+
+    const [choice] = ((await response.json()) as Completion).choices ?? [];
+    const text = LlmClient.standardize(choice?.message?.content ?? '');
+    const finishReason = choice?.finish_reason === 'length' ? 'length' : 'stop';
+
+    if (!text) throw new Error(`${endpoint.provider} returned an empty reply${finishReason === 'length' ? ` (hit the ${maxTokens}-token limit)` : ''}`);
+
+    return { text, finishReason };
 
   }
 

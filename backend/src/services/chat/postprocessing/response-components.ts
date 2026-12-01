@@ -91,7 +91,7 @@ export class CitationMapper {
 
 /**
  * Puts the model's citations into the prompt's label format before grounding:
- * "[S1]" / "[Source 1]" → "[1]", "[1, 2]" / "[F1; 3]" → "[1][2]" / "[F1][3]",
+ * gpt-oss's "【4】" / "【4†L1-L3】" → "[4]", "[S1]" / "[Source 1]" → "[1]", "[1, 2]" / "[F1; 3]" → "[1][2]" / "[F1][3]",
  * and removes any tag the model echoes or invents ("</facts>", "</answer>",
  * "</invoke>").
  */
@@ -103,6 +103,7 @@ export class CitationNormalizer {
       reply
         // Any lone tag the model echoes or invents (</facts>, </answer>, </invoke>, <retrieve …/>).
         .replace(/<\/?[a-z][\w-]*(?:\s[^<>]*)?\/?>/giu, '')
+        .replace(/【([^】†\n]{1,40})(?:†[^】\n]*)?】/gu, '[$1]')
         .replace(/\[([^\]\n]{1,40})\]/gu, (marker, inside: string) => {
 
           const labels = inside

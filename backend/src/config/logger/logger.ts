@@ -1,119 +1,38 @@
+import { randomUUID } from 'node:crypto';
+import type { RequestHandler } from 'express';
 import pino from 'pino';
 import { env } from '@/config/env.js';
-import { getRequestLogContext } from './request-context.js';
 
-const MAX_ERROR_LENGTH = 8_000;
+const pretty = env.NODE_ENV === 'development' || env.LOG_PRETTY;
 
-const errorDetails = (value: unknown): string | null => {
+const stream = pretty
+  ? pino.transport({ target: 'pino-pretty', options: { colorize: true, translateTime: 'SYS:standard', hideObject: true } }) as pino.DestinationStream
+  : pino.destination(1);
 
-  if (value instanceof Error) return (value.stack ?? `${value.name}: ${value.message}`).slice(0, MAX_ERROR_LENGTH);
-  if (typeof value === 'string') return value.slice(0, MAX_ERROR_LENGTH);
-  if (typeof value === 'object' && value !== null) {
+export const logger = pino(
+  {
+    level: env.LOG_LEVEL,
+    base: null,
+    serializers: { error: pino.stdSerializers.err },
+    hooks: {
+      logMethod(args, method, level) {
 
-    const candidate = value as { message?: unknown; stack?: unknown };
-    if (typeof candidate.stack === 'string') return candidate.stack.slice(0, MAX_ERROR_LENGTH);
-    if (typeof candidate.message === 'string') return candidate.message.slice(0, MAX_ERROR_LENGTH);
+        const fields = (typeof args[0] === 'object' && args[0] !== null ? args[0] : {}) as { pipelineTrace?: unknown; error?: unknown };
+        if (env.LOG_REQUEST_CYCLE_ONLY && level < 50 && !fields.pipelineTrace) return;
+        if (pretty && fields.error instanceof Error && typeof args[1] === 'string') args[1] = `${args[1]}\n${fields.error.stack}`;
+        method.apply(this, args);
 
-  }
-
-  return value === undefined ? null : String(value).slice(0, MAX_ERROR_LENGTH);
-
-};
-
-const prettyConsoleStream = (): pino.DestinationStream => {
-
-  const stream: unknown = pino.transport({
-    target: 'pino-pretty',
-    options: {
-      colorize: true,
-      colorizeObjects: false,
-      translateTime: 'SYS:standard',
-      ignore: 'pid,hostname,service,environment,requestId,pipelineTrace,traceStage',
-      hideObject: true,
-      singleLine: false,
-      errorLikeObjectKeys: ['error', 'err'],
-    },
-  });
-
-  return stream as pino.DestinationStream;
-
-};
-
-const consoleStream: pino.DestinationStream
-  = env.NODE_ENV === 'development' || env.LOG_PRETTY ? prettyConsoleStream() : pino.destination(1);
-
-const options: pino.LoggerOptions = {
-  level: env.LOG_LEVEL,
-  base: {
-    service: 'moviechat-backend',
-    environment: env.NODE_ENV,
-  },
-  mixin: () => {
-
-    const context = getRequestLogContext();
-
-    return context ? { requestId: context.requestId } : {};
-
-  },
-  redact: [
-    'req.headers.authorization',
-    'password',
-    'token',
-    'refreshToken',
-    '*.passwordHash',
-    '*.apiKey',
-    '*.secret',
-    '*.embedding',
-    '*.embeddings',
-    '*.vector',
-    '*.vectors',
-    '*.systemPrompt',
-    '*.userPrompt',
-  ],
-  serializers: {
-    error: pino.stdSerializers.err,
-    err: pino.stdSerializers.err,
-  },
-  hooks: {
-    logMethod(args, method, level) {
-
-      if (env.LOG_REQUEST_CYCLE_ONLY && level < 50) {
-
-        const fields = args[0];
-        if (
-          typeof fields !== 'object'
-          || fields === null
-          || !('pipelineTrace' in fields)
-        )
-          return;
-
-      }
-
-      if (level >= 50) {
-
-        const fields = args[0];
-        if (typeof fields === 'object' && fields !== null) {
-
-          const record = fields as { error?: unknown; err?: unknown };
-          const details = errorDetails(record.error ?? record.err);
-          if (details) {
-
-            const summary = typeof args[1] === 'string' ? args[1] : 'Application error';
-            if (!summary.includes(details))
-              args[1] = `${summary}\n${details
-                .split('\n')
-                .map((line) => `  ${line}`)
-                .join('\n')}`;
-
-          }
-
-        }
-
-      }
-      method.apply(this, args);
-
+      },
     },
   },
-};
+  stream,
+);
 
-export const logger = pino(options, consoleStream);
+export const requestLogger: RequestHandler = (req, res, next) => {
+
+  const startedAt = performance.now();
+  res.setHeader('x-request-id', req.header('x-request-id') ?? randomUUID());
+  res.on('finish', () => logger.info(`${req.method} ${req.originalUrl} → ${res.statusCode} · ${Math.round(performance.now() - startedAt)}ms`));
+  next();
+
+};

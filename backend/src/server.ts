@@ -13,8 +13,8 @@ const app = express();
 
 app.disable('x-powered-by');
 app.use(cors({ origin: env.CORS_ORIGINS.split(',').map((origin) => origin.trim()) })); // cors policy
-app.use(express.json({ limit: '1mb' }));
 app.use(requestLogger);
+app.use(express.json({ limit: '1mb' }));
 
 // embedding model config load
 await LocalEmbeddingService.validateConfiguration();
@@ -32,7 +32,7 @@ app.use(notFound);
 app.use(errorHandler);
 
 // current llm provider and subsquent fallback options
-const [answer, fallback] = LlmClient.endpoints();
+const { answer, fallback } = LlmClient;
 logger.info({ answer: `${answer?.provider}:${answer?.model}`, fallback: fallback && `${fallback.provider}:${fallback.model}` }, 'LLM endpoints');
 
 // server process entry

@@ -1,5 +1,5 @@
 import type { Request, Response } from 'express';
-import { BadRequestException } from '@/config/errors';
+import createError from 'http-errors';
 import { ChatPipeline, type ChatPipelineInput } from '@/services/chat/chat-pipeline.service.js';
 import type { TurnOutcome } from '@/services/chat/turn-outcome.interface.js';
 
@@ -15,7 +15,7 @@ export class ChatController {
 
     const { query, history } = req.body ?? {};
 
-    if (typeof query !== 'string' || !query.trim()) throw new BadRequestException('query is required');
+    if (typeof query !== 'string' || !query.trim()) throw createError(400, 'query is required');
 
     const messages = Array.isArray(history)
       ? history.filter((m) => typeof m?.content === 'string' && ['user', 'assistant'].includes(String(m.role)))

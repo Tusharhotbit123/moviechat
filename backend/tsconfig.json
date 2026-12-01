@@ -15,10 +15,9 @@
     "resolveJsonModule": true,
     "outDir": "dist",
     "rootDir": ".",
-    "baseUrl": ".",
     "paths": {
-      "@/*": ["src/*/index.ts", "src/*"],
-      "@drizzle/*": ["drizzle/*"]
+      "@/*": ["./src/*/index.ts", "./src/*"],
+      "@drizzle/*": ["./drizzle/*"]
     },
     "types": ["node"]
   },
