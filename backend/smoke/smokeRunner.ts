@@ -1,4 +1,4 @@
-import { SmokeSession } from './smoke-session.js';
+import { SmokeSession } from './smokeSession.js';
 import type { SmokeExpectation, SmokeScenario, SmokeTurn } from './smoke.types.js';
 
 const normalize = (value: string): string =>

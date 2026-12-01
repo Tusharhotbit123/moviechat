@@ -1,4 +1,4 @@
-import { ChunkGenerator } from './chunk-generator.service.js';
+import { ChunkGenerator } from './chunkGenerator.service.js';
 import type { ExtractedSection } from './types.js';
 
 export class WikipediaContentExtractor {

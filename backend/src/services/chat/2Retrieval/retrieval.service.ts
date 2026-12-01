@@ -1,7 +1,7 @@
-import type { MovieChunk } from '@/repositories/movie-chunks/movie-chunk.repository.js';
-import { type MovieMatch, MovieMetadataRepository } from '@/repositories/movie-metadata';
-import { MovieChunkRepository } from '@/repositories/movie-chunks';
-import { LocalEmbeddingService } from '@/services/ingestion/local-embedding.service.js';
+import type { MovieChunk } from '@/repositories/movieChunks/movieChunk.repository.js';
+import { type MovieMatch, MovieMetadataRepository } from '@/repositories/movieMetadata';
+import { MovieChunkRepository } from '@/repositories/movieChunks';
+import { LocalEmbeddingService } from '@/services/ingestion/localEmbedding.service.js';
 
 /** A retrieved chunk as the pipeline uses it: text, where it came from, and its movie. */
 export type CompactRetrievedChunk = Readonly<{
@@ -186,8 +186,9 @@ const REFERENCE_WORDS = new Set([
 const stem = (term: string): string =>
   term.length > 3 && term.endsWith('s') && !term.endsWith('ss') ? term.slice(0, -1) : term;
 
+/** Keyword terms, lowercased and accent-folded on both sides ("Amélie" and "amelie" match). */
 export const terms = (text: string): string[] =>
-  (text.toLocaleLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])
+  (text.normalize('NFKD').replace(/\p{M}/gu, '').toLocaleLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])
     .filter((term) => !STOP_WORDS.has(term) && !REFERENCE_WORDS.has(term))
     .map(stem);
 

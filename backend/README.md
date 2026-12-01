@@ -9,6 +9,7 @@ the pipeline is described in [`docs/message-response-cycle.md`](../docs/message-
 | Command                      | Purpose                                                   |
 | ---------------------------- | --------------------------------------------------------- |
 | `pnpm dev`                   | Run migrations and start the API on `:4000`               |
+| `pnpm test`                  | Run the unit tests (`src/**/*.test.ts`, no LLM calls)     |
 | `pnpm smoke`                 | Run the chat scenarios in `smoke/scenarios.json`          |
 | `pnpm build` / `pnpm start`  | Compile to `dist` and run the compiled server             |
 | `pnpm typecheck`             | Check TypeScript                                          |

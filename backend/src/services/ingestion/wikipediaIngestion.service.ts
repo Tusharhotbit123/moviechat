@@ -2,14 +2,14 @@ import { logger } from '@/config/logger';
 import { and, count, eq, inArray, isNotNull } from 'drizzle-orm';
 import { Genre, KnowledgeChunk, KnowledgeDocument, Movie, MoviePerson } from '@drizzle/schema.js';
 import { db } from '@/config';
-import { ChunkGenerator } from './chunk-generator.service.js';
-import { CsvManifest } from './csv-manifest.js';
+import { ChunkGenerator } from './chunkGenerator.service.js';
+import { CsvManifest } from './csvManifest.js';
 import { MediaWikiGateway } from './mediawiki.gateway.js';
 import { WikipediaPersistenceService } from './persistence.service.js';
-import { WikipediaContentExtractor } from './wikipedia-content.extractor.js';
-import { WikipediaMovieMapper } from './wikipedia-movie.mapper.js';
+import { WikipediaContentExtractor } from './wikipediaContent.extractor.js';
+import { WikipediaMovieMapper } from './wikipediaMovie.mapper.js';
 import type { ExtractedWikipediaMovie, IngestionCheckpointResult, IngestionEvent, IngestionRunResult, MovieCsvRow } from './types.js';
-import { WikipediaResolver } from './wikipedia-resolver.service.js';
+import { WikipediaResolver } from './wikipediaResolver.service.js';
 
 export class WikipediaIngestionService {
 

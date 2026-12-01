@@ -7,7 +7,7 @@ import { LlmClient } from '@/config/llm/llm.client.js';
 import { chatRouter } from '@/routes/chat';
 import { healthRouter } from '@/routes/health';
 import { ingestRouter } from '@/routes/ingest';
-import { LocalEmbeddingService } from '@/services/ingestion/local-embedding.service.js';
+import { LocalEmbeddingService } from '@/services/ingestion/localEmbedding.service.js';
 
 const app = express();
 

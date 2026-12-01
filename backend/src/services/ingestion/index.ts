@@ -1,5 +1,5 @@
-export * from './csv-manifest.js';
+export * from './csvManifest.js';
 export * from './persistence.service.js';
-export * from './wikipedia-movie.mapper.js';
+export * from './wikipediaMovie.mapper.js';
 export type * from './types.js';
-export * from './local-embedding.service.js';
+export * from './localEmbedding.service.js';

@@ -82,6 +82,11 @@ export default tseslint.config(
     },
   },
   {
+    // node:test's describe/it return promises the runner awaits itself.
+    files: ['**/*.test.ts'],
+    rules: { '@typescript-eslint/no-floating-promises': 'off' },
+  },
+  {
     files: ['src/routes/**/*.routes.ts'],
     rules: {
       'no-restricted-imports': [

@@ -15,6 +15,7 @@ export class ChatController {
     const { query, history } = req.body ?? {};
 
     if (typeof query !== 'string' || !query.trim()) throw createError(400, 'query is required');
+    if (query.length > 10_000) throw createError(400, 'query must not exceed 10000 characters');
 
     const messages = Array.isArray(history)
       ? history.filter((m) => typeof m?.content === 'string' && ['user', 'assistant'].includes(String(m.role)))

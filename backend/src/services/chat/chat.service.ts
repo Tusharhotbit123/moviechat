@@ -1,14 +1,14 @@
 import { logger } from '@/config/logger';
-import type { MovieChunk } from '@/repositories/movie-chunks/movie-chunk.repository.js';
-import type { GenerationResult } from '@/services/chat/4-generation/generation-engine.interface.js';
-import type { PromptAssemblyResult, PromptMessage } from '@/services/chat/3-prompt-assembly/prompt-assembly.interface.js';
-import { type MovieMatch, MovieMetadataRepository } from '@/repositories/movie-metadata';
-import { GroundingService, LLMGenerationEngine, NOT_FOUND, parseRetrieveRequest } from './4-generation/index.js';
-import { extractDbOperation, renderDbResult } from './5-postprocessing/db-operation.js';
-import { CitationMapper, CitationNormalizer, ResponsePostProcessingEngine } from './5-postprocessing/index.js';
-import { QueryPreprocessingService } from './1-preprocessing/index.js';
-import { PromptAssemblyEngine } from './3-prompt-assembly/index.js';
-import { type RetrievalResult, RetrievalService } from './2-retrieval/retrieval.service.js';
+import type { MovieChunk } from '@/repositories/movieChunks/movieChunk.repository.js';
+import type { GenerationResult } from '@/services/chat/4Generation/generationEngine.interface.js';
+import type { PromptAssemblyResult, PromptMessage } from '@/services/chat/3PromptAssembly/promptAssembly.interface.js';
+import { type MovieMatch, MovieMetadataRepository } from '@/repositories/movieMetadata';
+import { GroundingService, LLMGenerationEngine, NOT_FOUND, parseRetrieveRequest } from './4Generation/index.js';
+import { extractDbOperation, renderDbResult } from './5Postprocessing/dbOperation.js';
+import { CitationMapper, CitationNormalizer, ResponsePostProcessingEngine } from './5Postprocessing/index.js';
+import { QueryNormalizer } from './1Preprocessing/index.js';
+import { PromptAssemblyEngine } from './3PromptAssembly/index.js';
+import { type RetrievalResult, RetrievalService } from './2Retrieval/retrieval.service.js';
 
 /** Lead-in used when the model's own lead-in for a DB list fails grounding. */
 const DB_LEAD = 'Here is what I found in the catalog:';
@@ -82,7 +82,7 @@ export class ChatService {
 
     try {
 
-      const { normalizedQuery } = QueryPreprocessingService.process(input.query);
+      const normalizedQuery = QueryNormalizer.normalize(input.query);
       let turn = await ChatService.answer(input, normalizedQuery);
       // The model decides what it is missing: the right movie for a follow-up
       // (<retrieve movie="…"/>) or a whole section, e.g. the plot for an ending

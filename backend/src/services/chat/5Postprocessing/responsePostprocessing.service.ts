@@ -2,8 +2,8 @@ import type {
   ResponsePostProcessingDiagnostics,
   ResponsePostProcessingInput,
   ResponsePostProcessingResult,
-} from '@/services/chat/5-postprocessing/response-postprocessing.interface.js';
-import { MarkdownValidator, ResponseCleaner, UnsafeMarkupFilter } from './response-components.js';
+} from '@/services/chat/5Postprocessing/responsePostprocessing.interface.js';
+import { MarkdownValidator, ResponseCleaner, UnsafeMarkupFilter } from './responseComponents.js';
 
 export class ResponsePostProcessingEngine {
 

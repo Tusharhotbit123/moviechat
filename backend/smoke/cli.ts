@@ -1,6 +1,6 @@
 import { resolve } from 'node:path';
-import { loadSmokeScenarios } from './smoke-dataset.js';
-import { runSmokeSuite } from './smoke-runner.js';
+import { loadSmokeScenarios } from './smokeDataset.js';
+import { runSmokeSuite } from './smokeRunner.js';
 
 const dataset = resolve('smoke/scenarios.json');
 

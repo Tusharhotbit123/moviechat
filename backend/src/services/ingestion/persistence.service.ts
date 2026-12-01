@@ -2,8 +2,8 @@ import { createHash } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
 import { Award, Genre, KnowledgeChunk, KnowledgeDocument, Movie, MovieAward, MovieGenre, MoviePerson, Person } from '@drizzle/schema.js';
 import { db, type Transaction } from '@/config';
-import { ChunkGenerator } from './chunk-generator.service.js';
-import { LocalEmbeddingService } from './local-embedding.service.js';
+import { ChunkGenerator } from './chunkGenerator.service.js';
+import { LocalEmbeddingService } from './localEmbedding.service.js';
 import type { WikipediaChunk, WikipediaMovie } from './types.js';
 
 /** Writes one ingested movie: catalog rows, its knowledge document and its embedded chunks, in one transaction. */

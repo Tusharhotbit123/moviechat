@@ -1,8 +1,8 @@
 import { and, asc, count, countDistinct, desc, eq, gt, gte, ilike, inArray, isNotNull, lt, lte, notInArray, type SQL, sql } from 'drizzle-orm';
 import { db } from '@/config';
 import { Genre, KnowledgeChunk, KnowledgeDocument, Movie, MovieAlias, MovieGenre, MoviePerson, Person } from '@drizzle/schema.js';
-import { MovieChunkRepository } from '@/repositories/movie-chunks';
-import type { DbOperation, DbResult } from '@/services/chat/5-postprocessing/db-operation.js';
+import { MovieChunkRepository } from '@/repositories/movieChunks';
+import type { DbOperation, DbResult } from '@/services/chat/5Postprocessing/dbOperation.js';
 
 export type MovieMatch = Readonly<{ movieId: string; title: string; year: number | null; typo: boolean }>;
 

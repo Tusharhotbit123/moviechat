@@ -13,7 +13,6 @@ const parsed = z.object({
   DATABASE_URL: z.string().url(),
   CORS_ORIGINS: z.string().default('http://localhost:3000'),
   MODEL_ROOT: z.string().default('./models'),
-  PREPROCESSING_DISABLED_PROCESSORS: z.string().default(''),
 
   // Answer model, optional fallback, and the reply budget (reasoning tokens count against it).
   ANSWER_PROVIDER: provider,

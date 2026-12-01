@@ -1,7 +1,7 @@
 import { and, cosineDistance, eq, inArray, sql } from 'drizzle-orm';
 import { db } from '@/config';
 import { KnowledgeChunk, KnowledgeDocument } from '@drizzle/schema.js';
-import { LocalEmbeddingService } from '@/services/ingestion/local-embedding.service.js';
+import { LocalEmbeddingService } from '@/services/ingestion/localEmbedding.service.js';
 
 export type MovieChunk = Readonly<{
   id: string;

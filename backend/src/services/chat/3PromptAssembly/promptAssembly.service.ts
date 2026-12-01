@@ -2,10 +2,10 @@ import type {
   PromptAssemblyResult,
   PromptMessage,
   PromptReference,
-} from '@/services/chat/3-prompt-assembly/prompt-assembly.interface.js';
-import type { CompactRetrievedChunk } from '@/services/chat/2-retrieval/retrieval.service.js';
-import type { GraphNode } from '@/repositories/movie-metadata';
-import { SYSTEM_PROMPT } from './system-prompt.js';
+} from '@/services/chat/3PromptAssembly/promptAssembly.interface.js';
+import type { CompactRetrievedChunk } from '@/services/chat/2Retrieval/retrieval.service.js';
+import type { GraphNode } from '@/repositories/movieMetadata';
+import { SYSTEM_PROMPT } from './systemPrompt.js';
 
 /** Evidence budget: room for the 8 retrieved chunks (~140 tokens each) with headroom. */
 const SOURCE_TOKEN_BUDGET = 3_000;

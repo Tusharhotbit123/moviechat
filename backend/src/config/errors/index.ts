@@ -1,2 +1,2 @@
-export * from './csv-validation.error.js';
+export * from './csvValidation.error.js';
 export * from './error.handler.js';
