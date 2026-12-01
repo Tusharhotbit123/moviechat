@@ -1,7 +1,7 @@
 import { logger } from '@/config/logger';
 import type { MovieChunk } from '@/repositories/movieChunks/movieChunk.repository.js';
 import { type MovieMatch, MovieMetadataRepository } from '@/repositories/movieMetadata';
-import { type Generation, GenerationService, parseRetrieveRequest, type RetrieveRequest } from './4Generation/index.js';
+import { type Generation, GenerationService } from './4Generation/index.js';
 import { extractDbOperation, renderDbResult } from './5Postprocessing/dbOperation.js';
 import { CitationMapper, CitationNormalizer, ResponsePostProcessingEngine } from './5Postprocessing/index.js';
 import { QueryNormalizer } from './1Preprocessing/index.js';
@@ -13,6 +13,7 @@ const DB_LEAD = 'Here is what I found in the catalog:';
 const FAILED = 'The answer service is temporarily unavailable. Please try again.';
 const NOT_FOUND = 'I couldn\'t find that in the knowledge base.';
 const CITATION = /\[(F?\d+)\]/gu;
+const RETRIEVE_TAG = /<retrieve\b([^>]*?)\/?>/iu;
 const FACT_LIKE = /\d|"[^"\n]{2,80}"|“[^”\n]{2,80}”|\*\*[^*\n]{2,80}\*\*/u;
 /** How many times one turn may fetch more information the model asked for with <retrieve>. */
 const RETRIEVE_ROUNDS = 3;
@@ -23,6 +24,7 @@ const RELATED_MOVIES = 6;
 
 type Grounding = Readonly<{ answer: string; grounded: boolean }>;
 type Refs = readonly Readonly<{ ref: string }>[];
+type RetrieveRequest = Readonly<{ movie: string; year: number | null; section: string | null }>;
 
 export interface ChatInput {
   query: string;
@@ -96,7 +98,7 @@ export class ChatService {
       const retrieveRequests: Array<RetrieveRequest & { resolved: string | null }> = [];
       for (let round = 0; round < RETRIEVE_ROUNDS; round++) {
 
-        const request = parseRetrieveRequest(turn.generation.text);
+        const request = ChatService.retrieveRequest(turn.generation.text);
         if (!request) break;
         const repeated = retrieveRequests.some(({ movie, year, section }) =>
           movie.toLowerCase() === request.movie.toLowerCase() && year === request.year && section === request.section);
@@ -230,6 +232,18 @@ export class ChatService {
       : { answer: answer || NOT_FOUND, grounded: true };
 
     return grounding;
+
+  }
+
+  private static retrieveRequest(reply: string): RetrieveRequest | null {
+
+    const attributes = RETRIEVE_TAG.exec(reply)?.[1] ?? '';
+    const movie = /movie\s*=\s*"([^"]{1,120})"/iu.exec(attributes)?.[1]?.trim();
+    const year = /year\s*=\s*"?(\d{4})"?/iu.exec(attributes)?.[1];
+    const section = /section\s*=\s*"([^"]{1,60})"/iu.exec(attributes)?.[1]?.trim();
+    const request = movie ? { movie, year: year ? Number(year) : null, section: section || null } : null;
+
+    return request;
 
   }
 

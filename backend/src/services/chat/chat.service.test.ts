@@ -38,3 +38,28 @@ describe('ChatService.ground', () => {
   });
 
 });
+
+describe('ChatService.retrieveRequest', () => {
+
+  it('reads the movie, year and section', () => {
+
+    const request = ChatService['retrieveRequest']('<retrieve movie="Dune" year="1984" section="Plot"/>');
+
+    assert.deepEqual(request, { movie: 'Dune', year: 1984, section: 'Plot' });
+
+  });
+
+  it('leaves out a missing year and section', () => {
+
+    assert.deepEqual(ChatService['retrieveRequest']('<retrieve movie="Inception"/>'), { movie: 'Inception', year: null, section: null });
+
+  });
+
+  it('returns null without a tag or a movie', () => {
+
+    assert.equal(ChatService['retrieveRequest']('Inception was directed by Christopher Nolan.'), null);
+    assert.equal(ChatService['retrieveRequest']('<retrieve year="2010"/>'), null);
+
+  });
+
+});

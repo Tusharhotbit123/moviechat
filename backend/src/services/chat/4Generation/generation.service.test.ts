@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { afterEach, describe, it, mock } from 'node:test';
 import type { Prompt } from '@/services/chat/3PromptAssembly/index.js';
 import { GenerationService } from './generation.service.js';
-import { parseRetrieveRequest } from './retrieveRequest.js';
 
 type Reply = Readonly<{ status?: number; content?: string; headers?: Record<string, string> }>;
 
@@ -120,31 +119,6 @@ describe('GenerationService.reply', () => {
     mockFetch({});
 
     await assert.rejects(GenerationService.reply(prompt), /returned HTTP 500/u);
-
-  });
-
-});
-
-describe('parseRetrieveRequest', () => {
-
-  it('reads the movie, year and section', () => {
-
-    const request = parseRetrieveRequest('<retrieve movie="Dune" year="1984" section="Plot"/>');
-
-    assert.deepEqual(request, { movie: 'Dune', year: 1984, section: 'Plot' });
-
-  });
-
-  it('leaves out a missing year and section', () => {
-
-    assert.deepEqual(parseRetrieveRequest('<retrieve movie="Inception"/>'), { movie: 'Inception', year: null, section: null });
-
-  });
-
-  it('returns null without a tag or a movie', () => {
-
-    assert.equal(parseRetrieveRequest('Inception was directed by Christopher Nolan.'), null);
-    assert.equal(parseRetrieveRequest('<retrieve year="2010"/>'), null);
 
   });
 
