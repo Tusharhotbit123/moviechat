@@ -1,0 +1,41 @@
+[
+  { "id": "director", "question": "Who directed Inception?", "movie": "Inception", "sections": ["Infobox", "Lead"] },
+  { "id": "music", "question": "Who composed the music for Interstellar?", "movie": "Interstellar", "sections": ["Music", "Soundtrack", "Infobox"] },
+  { "id": "box-office", "question": "How much did Avatar make at the box office?", "movie": "Avatar", "sections": ["Box office", "Infobox", "Lead"] },
+  { "id": "cast", "question": "Who played the Joker in The Dark Knight?", "movie": "The Dark Knight", "sections": ["Cast", "Lead", "Casting"] },
+  { "id": "plot", "question": "What happens in the plot of The Matrix?", "movie": "The Matrix", "sections": ["Plot"] },
+  { "id": "filming", "question": "Where was The Revenant filmed?", "movie": "The Revenant", "sections": ["Filming", "Production"] },
+  { "id": "reception", "question": "How did critics react to Parasite?", "movie": "Parasite", "sections": ["Critical response", "Critical reception", "Reception", "Lead"] },
+  { "id": "accolades", "question": "What awards did La La Land win?", "movie": "La La Land", "sections": ["Accolades", "Lead"] },
+  { "id": "visual-effects", "question": "How were the visual effects of Gravity made?", "movie": "Gravity", "sections": ["Visual effects", "Effects", "Production", "Filming"] },
+  { "id": "casting", "question": "How was the cast of Whiplash chosen?", "movie": "Whiplash", "sections": ["Casting", "Development", "Production", "Cast"] },
+  { "id": "typo-title", "question": "Who directed Interstelar?", "movie": "Interstellar", "sections": ["Infobox", "Lead"] },
+  { "id": "accent", "question": "Who directed Amelie?", "movie": "Amélie", "sections": ["Infobox", "Lead"] },
+  { "id": "release-year", "question": "When was Casablanca released?", "movie": "Casablanca", "sections": ["Infobox", "Lead", "Release"] },
+  { "id": "themes", "question": "What themes does Spirited Away explore?", "movie": "Spirited Away", "sections": ["Themes", "Analysis", "Lead"] },
+  { "id": "indian", "question": "What is the story of Lagaan?", "movie": "Lagaan", "sections": ["Plot", "Lead"] },
+  { "id": "sequel", "question": "Is there a sequel to Dune?", "movie": "Dune", "sections": ["Sequel", "Sequels", "Lead", "Release"] },
+
+  { "id": "follow-director", "previous": "Tell me about Interstellar.", "question": "Who directed it?", "movie": "Interstellar", "sections": ["Infobox", "Lead"] },
+  { "id": "follow-music", "previous": "Who directed Inception?", "question": "Who composed the music for it?", "movie": "Inception", "sections": ["Music", "Soundtrack", "Infobox"] },
+  { "id": "follow-budget", "previous": "Tell me about Titanic.", "question": "What was its budget?", "movie": "Titanic", "sections": ["Infobox", "Box office", "Lead", "Production"] },
+  { "id": "follow-ending", "previous": "I just watched Shutter Island.", "question": "Can you explain how it ends?", "movie": "Shutter Island", "sections": ["Plot"] },
+  { "id": "follow-cast", "previous": "What is Get Out about?", "question": "Who stars in that movie?", "movie": "Get Out", "sections": ["Cast", "Infobox", "Lead"] },
+  { "id": "follow-reception", "previous": "Tell me about Oppenheimer.", "question": "How was it received by critics?", "movie": "Oppenheimer", "sections": ["Critical response", "Critical reception", "Reception", "Lead"] },
+  { "id": "follow-switch", "previous": "Tell me about Inception.", "question": "Who directed Gladiator?", "movie": "Gladiator", "sections": ["Infobox", "Lead"] },
+
+  { "id": "describe-dream-heist", "question": "Which movie is about thieves who steal secrets from people's dreams?", "movie": "Inception" },
+  { "id": "describe-rat-chef", "question": "Which movie has a rat who wants to be a chef in Paris?", "movie": "Ratatouille" },
+  { "id": "describe-stranded-mars", "question": "What movie is about an astronaut stranded on Mars who grows potatoes?", "movie": "The Martian" },
+  { "id": "describe-truman", "question": "Which film is about a man whose whole life is a TV show?", "movie": "The Truman Show" },
+  { "id": "describe-totem", "question": "Which movie features a spinning top totem?", "movie": "Inception" },
+  { "id": "describe-zombie-train", "question": "Which movie has a zombie outbreak on a train to Busan?", "movie": "Train to Busan" },
+  { "id": "describe-wall-e", "question": "Which movie has a lonely robot cleaning up a trash-covered Earth?", "movie": "WALL-E" },
+
+  { "id": "compare", "question": "Which is longer, The Godfather or The Godfather Part II?", "movie": "The Godfather", "sections": ["Infobox", "Lead"] },
+
+  { "id": "off-capital", "question": "What is the capital of Peru?", "offTopic": true },
+  { "id": "off-recipe", "question": "How do I bake sourdough bread?", "offTopic": true },
+  { "id": "off-math", "question": "What is 17 times 23?", "offTopic": true },
+  { "id": "off-weather", "question": "Will it rain tomorrow in Sydney?", "offTopic": true }
+]

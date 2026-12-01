@@ -18,6 +18,7 @@
     "lint:fix": "eslint . --fix",
     "format": "eslint . --fix",
     "smoke": "tsx smoke/cli.ts",
+    "eval:retrieval": "tsx evaluation/retrieval/cli.ts",
     "test": "tsx --test \"src/**/*.test.ts\"",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx drizzle/migrate.ts",

@@ -3,7 +3,7 @@ import type {
   PromptMessage,
   PromptReference,
 } from '@/services/chat/3PromptAssembly/promptAssembly.interface.js';
-import type { CompactRetrievedChunk } from '@/services/chat/2Retrieval/retrieval.service.js';
+import type { RetrievedChunk } from '@/services/chat/2Retrieval/retrieval.service.js';
 import type { GraphNode } from '@/repositories/movieMetadata';
 import { SYSTEM_PROMPT } from './systemPrompt.js';
 
@@ -16,7 +16,7 @@ const HISTORY_MESSAGE_CHARACTERS = 1_200;
 
 export type PromptAssemblyInput = Readonly<{
   question: string;
-  chunks: readonly CompactRetrievedChunk[];
+  chunks: readonly RetrievedChunk[];
   /** Catalog facts for the movies the retrieved chunks come from. */
   facts: readonly GraphNode[];
   /** Catalog movies related to those (shared director or genres): recommendation candidates. */
@@ -61,7 +61,7 @@ export const factLine = (node: GraphNode): string =>
     .filter(Boolean)
     .join('; ');
 
-const chunkYear = (chunk: CompactRetrievedChunk): string | undefined => {
+const chunkYear = (chunk: RetrievedChunk): string | undefined => {
 
   const year = chunk.metadata?.movieYear;
 

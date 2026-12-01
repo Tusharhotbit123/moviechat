@@ -104,7 +104,7 @@ export class MovieMetadataRepository {
           .filter(Boolean)
           .map((token) => roman[token] ?? token);
         const years = new Set(titleLookup ? (year ? [year] : []) : (text.match(/\b(?:19|20)\d{2}\b/gu) ?? []).map(Number));
-        let found: { movie: Candidate['movie']; at: number; typo: boolean }[] = [];
+        let found: { movie: Candidate['movie']; at: number; typo: boolean; typed: string | undefined }[] = [];
 
         for (const allowTypo of [false, true]) {
 
@@ -116,6 +116,7 @@ export class MovieMetadataRepository {
               if (span.some((index) => taken.has(index))) continue;
 
               let typos = 0;
+              let typed: string | undefined;
               let same = true;
               for (let i = 0; i < form.length && same; i++) {
 
@@ -142,7 +143,12 @@ export class MovieMetadataRepository {
                   }
 
                 if (d[w.length]![t.length]! > maxEdits) same = false;
-                else typos++;
+                else {
+
+                  typos++;
+                  typed = w;
+
+                }
 
               }
 
@@ -167,7 +173,7 @@ export class MovieMetadataRepository {
 
               }
 
-              found.push({ movie, at, typo: allowTypo });
+              found.push({ movie, at, typo: allowTypo, typed });
               if (!candidates.some((other) => other.movie !== movie && other.form.join(' ') === form.join(' ')))
                 span.forEach((index) => taken.add(index));
               break;
@@ -175,6 +181,21 @@ export class MovieMetadataRepository {
             }
 
           if (found.length) break;
+
+        }
+
+        // A typo match only stands when the typed word isn't a real word in the indexed text:
+        // "lonely robot" must not become the movie "Robots", but "interstelar" may become "Interstellar".
+        const typedWords = [...new Set(found.flatMap(({ typed }) => (typed ? [typed] : [])))];
+        if (typedWords.length) {
+
+          const known = await db.execute<{ word: string }>(sql`
+            select word from unnest(array[${sql.join(typedWords.map((word) => sql`${word}`), sql`, `)}]::text[]) as word
+            where exists (
+              select 1 from ${KnowledgeChunk} where ${KnowledgeChunk.searchVector} @@ plainto_tsquery('english', word)
+            )`);
+          const knownWords = new Set(known.rows.map(({ word }) => word));
+          found = found.filter(({ typed }) => !typed || !knownWords.has(typed));
 
         }
 

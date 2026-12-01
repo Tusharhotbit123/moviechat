@@ -156,6 +156,7 @@ export class ChatService {
           relevant: retrieval.relevant,
           topSimilarity: retrieval.topSimilarity,
           retrievedChunks: retrieval.chunks.length,
+          droppedByFloor: retrieval.droppedByFloor,
           grounded: grounding.grounded,
           groundingRule: grounding.rule,
           ...(operation ? { dbOperation: operation, dbRows: dbResult?.rows.length ?? 0 } : {}),
@@ -192,12 +193,15 @@ export class ChatService {
     generation: GenerationResult;
   }> {
 
-    const retrieval = await RetrievalService.retrieve(
-      input.query,
-      requested ? `${requested.title} ${normalizedQuery}` : normalizedQuery,
-      requested ? [requested] : [],
+    const previousUser = input.history.findLast(({ role }) => role === 'user');
+    const previousQuestion = previousUser?.content ?? null;
+    const retrieval = await RetrievalService.retrieve({
+      question: input.query,
+      searchText: requested ? `${requested.title} ${normalizedQuery}` : normalizedQuery,
+      requested: requested ? [requested] : [],
       section,
-    );
+      previousQuestion,
+    });
     const prompt = await ChatService.buildPrompt(input.query, retrieval, input.history);
     const generation = await LLMGenerationEngine.generate(prompt);
 

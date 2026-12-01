@@ -25,6 +25,7 @@
     "src/**/*.ts",
     "drizzle/**/*.ts",
     "smoke/**/*.ts",
+    "evaluation/**/*.ts",
     "drizzle.config.ts"
   ],
   "exclude": ["dist", "node_modules"]
