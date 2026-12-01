@@ -1,29 +1,32 @@
 import { createHash } from 'node:crypto';
-import { Prisma } from '@prisma/client';
-import { prisma } from '@/config';
-import { LocalEmbeddingService } from './local-embedding.service.js';
+import { and, eq, sql } from 'drizzle-orm';
+import { Award, Genre, KnowledgeChunk, KnowledgeDocument, Movie, MovieAward, MovieGenre, MoviePerson, Person } from '@drizzle/schema.js';
+import { db, type Transaction } from '@/config';
 import { ChunkGenerator } from './chunk-generator.service.js';
+import { LocalEmbeddingService } from './local-embedding.service.js';
 import type { WikipediaChunk, WikipediaMovie } from './types.js';
 
+/** Writes one ingested movie: catalog rows, its knowledge document and its embedded chunks, in one transaction. */
 export class WikipediaPersistenceService {
 
+  /** The stored document id when this exact page revision is already stored with the current embedding model. */
   static async isUnchanged(pageId: number, revisionId: number): Promise<string | null> {
 
-    const document = await prisma.knowledgeDocument.findUnique({
-      where: {
-        sourceType_sourceUri: {
-          sourceType: 'wikipedia',
-          sourceUri: `wikipedia:${pageId}`,
-        },
-      },
-      select: { id: true, status: true, metadata: true, movieId: true },
-    });
+    const [document] = await db
+      .select({
+        id: KnowledgeDocument.id,
+        status: KnowledgeDocument.status,
+        metadata: KnowledgeDocument.metadata,
+        movieId: KnowledgeDocument.movieId,
+      })
+      .from(KnowledgeDocument)
+      .where(and(eq(KnowledgeDocument.sourceType, 'wikipedia'), eq(KnowledgeDocument.sourceUri, `wikipedia:${pageId}`)));
     const metadata = document?.metadata as Record<string, unknown> | undefined;
 
     return document?.status === 'READY'
       && document.movieId
       && metadata?.revisionId === revisionId
-      && metadata?.embeddingModel === LocalEmbeddingService.fingerprint
+      && metadata.embeddingModel === LocalEmbeddingService.fingerprint
       ? document.id
       : null;
 
@@ -31,6 +34,8 @@ export class WikipediaPersistenceService {
 
   static async save(movie: WikipediaMovie, chunks: WikipediaChunk[]): Promise<string> {
 
+    const { fingerprint: embeddingModel, dimensions: embeddingDimensions } = LocalEmbeddingService;
+    const embedding = { embeddingModel, embeddingDimensions };
     const metadata = {
       movieTitle: movie.title,
       movieYear: movie.releaseYear,
@@ -40,77 +45,45 @@ export class WikipediaPersistenceService {
       pageId: movie.pageId,
       revisionId: movie.revisionId,
       infobox: movie.infobox,
-      embeddingModel: LocalEmbeddingService.fingerprint,
-      embeddingDimensions: LocalEmbeddingService.dimensions,
+      ...embedding,
     };
-    const contentHash = createHash('sha256')
-      .update(chunks.map((chunk) => chunk.content).join('\n'))
-      .digest('hex');
-    const embeddings = await LocalEmbeddingService.embed(
-      chunks.map((chunk) =>
-        ChunkGenerator.embeddingText(
-          typeof chunk.metadata.contextHeader === 'string' ? chunk.metadata.contextHeader : undefined,
-          chunk.content,
-        )),
-    );
+    const contentHash = createHash('sha256').update(chunks.map((chunk) => chunk.content).join('\n')).digest('hex');
+    const vectors = await LocalEmbeddingService.embed(chunks.map((chunk) =>
+      ChunkGenerator.embeddingText(typeof chunk.metadata.contextHeader === 'string' ? chunk.metadata.contextHeader : undefined, chunk.content)));
 
-    return prisma.$transaction(async (transaction) => {
+    return db.transaction(async (transaction) => {
 
       const movieId = await WikipediaPersistenceService.saveMovie(movie, transaction);
-      const document = await transaction.knowledgeDocument.upsert({
-        where: {
-          sourceType_sourceUri: {
-            sourceType: 'wikipedia',
-            sourceUri: `wikipedia:${movie.pageId}`,
-          },
-        },
-        create: {
-          sourceType: 'wikipedia',
-          sourceUri: `wikipedia:${movie.pageId}`,
-          externalId: String(movie.pageId),
-          movieId,
-          title: movie.title,
-          contentHash,
-          metadata,
-          status: 'PROCESSING',
-        },
-        update: {
-          movieId,
-          title: movie.title,
-          contentHash,
-          metadata,
-          status: 'PROCESSING',
-          error: null,
-        },
-      });
-      await transaction.knowledgeChunk.deleteMany({ where: { documentId: document.id } });
-      if (chunks.length) {
+      const document = { movieId, title: movie.title, contentHash, metadata, status: 'PROCESSING' as const, error: null };
+      const [stored] = await transaction
+        .insert(KnowledgeDocument)
+        .values({ sourceType: 'wikipedia', sourceUri: `wikipedia:${movie.pageId}`, externalId: String(movie.pageId), ...document })
+        .onConflictDoUpdate({
+          target: [KnowledgeDocument.sourceType, KnowledgeDocument.sourceUri],
+          set: { ...document, updatedAt: new Date() },
+        })
+        .returning({ id: KnowledgeDocument.id });
+      const documentId = stored!.id;
+      await transaction.delete(KnowledgeChunk).where(eq(KnowledgeChunk.documentId, documentId));
+      if (chunks.length)
+        await transaction.insert(KnowledgeChunk).values(chunks.map((chunk, index) => ({
+          documentId,
+          chunkIndex: index,
+          content: chunk.content,
+          tokenCount: Math.ceil(chunk.content.length / 4),
+          metadata: { ...chunk.metadata, movieId, ...embedding },
+          embedding: vectors[index]!,
+        })));
+      await transaction.update(KnowledgeDocument).set({ status: 'READY' }).where(eq(KnowledgeDocument.id, documentId));
 
-        const rows = chunks.map((chunk, index) => Prisma.sql`(
-          gen_random_uuid(), ${document.id}::uuid, ${index}, ${chunk.content},
-          ${Math.ceil(chunk.content.length / 4)},
-          ${JSON.stringify({ ...chunk.metadata, movieId, embeddingModel: LocalEmbeddingService.fingerprint, embeddingDimensions: LocalEmbeddingService.dimensions })}::jsonb,
-          ${`[${embeddings[index]!.join(',')}]`}::vector, now()
-        )`);
-        await transaction.$executeRaw`
-          INSERT INTO knowledge_chunks
-            (id, document_id, chunk_index, content, token_count, metadata, embedding, created_at)
-          VALUES ${Prisma.join(rows)}`;
-
-      }
-      await transaction.knowledgeDocument.update({
-        where: { id: document.id },
-        data: { status: 'READY' },
-      });
-
-      return document.id;
+      return documentId;
 
     });
 
   }
 
   /** Writes one ingested movie and its genres, people and awards (inside the caller's transaction). */
-  static async saveMovie(movie: WikipediaMovie, transaction: Prisma.TransactionClient): Promise<string> {
+  static async saveMovie(movie: WikipediaMovie, transaction: Transaction): Promise<string> {
 
     const fields = {
       title: movie.title,
@@ -126,38 +99,39 @@ export class WikipediaPersistenceService {
       budget: movie.budget,
       boxOffice: movie.boxOffice,
     };
-    const stored = await transaction.movie.upsert({
-      where: { wikipediaUrl: movie.wikipediaUrl },
-      create: { ...fields, wikipediaUrl: movie.wikipediaUrl },
-      update: fields,
-    });
+    const [stored] = await transaction
+      .insert(Movie)
+      .values({ ...fields, wikipediaUrl: movie.wikipediaUrl })
+      .onConflictDoUpdate({ target: Movie.wikipediaUrl, set: { ...fields, updatedAt: new Date() } })
+      .returning({ id: Movie.id });
+    const movieId = stored!.id;
     await Promise.all([
-      transaction.movieGenre.deleteMany({ where: { movieId: stored.id } }),
-      transaction.moviePerson.deleteMany({ where: { movieId: stored.id } }),
-      transaction.movieAward.deleteMany({ where: { movieId: stored.id } }),
+      transaction.delete(MovieGenre).where(eq(MovieGenre.movieId, movieId)),
+      transaction.delete(MoviePerson).where(eq(MoviePerson.movieId, movieId)),
+      transaction.delete(MovieAward).where(eq(MovieAward.movieId, movieId)),
     ]);
     for (const name of movie.genres) {
 
-      const genre = await transaction.genre.upsert({ where: { name }, create: { name }, update: {} });
-      await transaction.movieGenre.create({ data: { movieId: stored.id, genreId: genre.id } });
+      const [genre] = await transaction.insert(Genre).values({ name }).onConflictDoUpdate({ target: Genre.name, set: { name: sql`excluded.name` } }).returning({ id: Genre.id });
+      await transaction.insert(MovieGenre).values({ movieId, genreId: genre!.id });
 
     }
 
     for (const { name, role } of movie.people) {
 
-      const person = await transaction.person.upsert({ where: { name }, create: { name }, update: {} });
-      await transaction.moviePerson.create({ data: { movieId: stored.id, personId: person.id, role } });
+      const [person] = await transaction.insert(Person).values({ name }).onConflictDoUpdate({ target: Person.name, set: { name: sql`excluded.name` } }).returning({ id: Person.id });
+      await transaction.insert(MoviePerson).values({ movieId, personId: person!.id, role });
 
     }
 
     for (const { name, category, won } of movie.awards) {
 
-      const award = await transaction.award.upsert({ where: { name }, create: { name }, update: {} });
-      await transaction.movieAward.create({ data: { movieId: stored.id, awardId: award.id, category, won } });
+      const [award] = await transaction.insert(Award).values({ name }).onConflictDoUpdate({ target: Award.name, set: { name: sql`excluded.name` } }).returning({ id: Award.id });
+      await transaction.insert(MovieAward).values({ movieId, awardId: award!.id, category, won });
 
     }
 
-    return stored.id;
+    return movieId;
 
   }
 

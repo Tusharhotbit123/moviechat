@@ -1,6 +1,6 @@
 import { and, asc, count, countDistinct, desc, eq, gt, gte, ilike, inArray, isNotNull, lt, lte, notInArray, type SQL, sql } from 'drizzle-orm';
 import { db } from '@/config';
-import { Genre, KnowledgeChunk, KnowledgeDocument, Movie, MovieAlias, MovieGenre, MoviePerson, Person } from '@/generated/drizzle/schema.js';
+import { Genre, KnowledgeChunk, KnowledgeDocument, Movie, MovieAlias, MovieGenre, MoviePerson, Person } from '@drizzle/schema.js';
 import { MovieChunkRepository } from '@/repositories/movie-chunks';
 import type { DbOperation, DbResult } from '@/services/chat/postprocessing/db-operation.js';
 

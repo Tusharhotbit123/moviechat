@@ -27,11 +27,9 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
 
 FROM dependencies AS build
 
-COPY backend/prisma ./prisma
-RUN pnpm prisma:generate
-
 COPY backend/tsconfig.json backend/tsconfig.build.json ./
 COPY backend/src ./src
+COPY backend/drizzle ./drizzle
 
 RUN pnpm build
 
@@ -39,10 +37,7 @@ FROM dependencies AS production-dependencies
 
 ENV NODE_ENV=production
 
-COPY backend/prisma ./prisma
-
-RUN pnpm prune --prod \
-  && pnpm prisma:generate
+RUN pnpm prune --prod
 
 FROM base AS runtime
 
@@ -62,7 +57,7 @@ WORKDIR /app/backend
 COPY --from=production-dependencies --chown=node:node \
   /workspace/backend/node_modules ./node_modules
 COPY --from=build --chown=node:node /workspace/backend/dist ./dist
-COPY --from=build --chown=node:node /workspace/backend/prisma ./prisma
+COPY --from=build --chown=node:node /workspace/backend/drizzle/migrations ./drizzle/migrations
 # Local models (MiniLM embeddings + intent), not in git: present in backend/models at build time.
 COPY --chown=node:node backend/models ./models
 COPY --from=production-dependencies --chown=node:node \
@@ -72,5 +67,5 @@ USER node
 
 EXPOSE 4000
 
-# RUN_MIGRATIONS=true applies pending Prisma migrations before the server starts.
-CMD ["sh", "-c", "if [ \"${RUN_MIGRATIONS:-false}\" = true ]; then ./node_modules/.bin/prisma migrate deploy; fi && exec node dist/server.js"]
+# RUN_MIGRATIONS=true applies pending Drizzle migrations (drizzle/migrations) before the server starts.
+CMD ["sh", "-c", "if [ \"${RUN_MIGRATIONS:-false}\" = true ]; then node dist/drizzle/migrate.js; fi && exec node dist/src/server.js"]

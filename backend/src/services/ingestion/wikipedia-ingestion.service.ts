@@ -1,5 +1,7 @@
 import { logger } from '@/config/logger';
-import { prisma } from '@/config';
+import { and, count, eq, inArray, isNotNull } from 'drizzle-orm';
+import { Genre, KnowledgeChunk, KnowledgeDocument, Movie, MoviePerson } from '@drizzle/schema.js';
+import { db } from '@/config';
 import { ChunkGenerator } from './chunk-generator.service.js';
 import { MediaWikiGateway } from './mediawiki.gateway.js';
 import { WikipediaPersistenceService } from './persistence.service.js';
@@ -142,15 +144,20 @@ export class WikipediaIngestionService {
     if (cancelled) return { documentIds: ids, cancelled };
     if (!ids.length) throw new Error('All movies failed ingestion; review the per-movie errors and worker logs');
 
-    const [movieCount, genreCount, personRelationshipCount, chunkCount, mappedChunkCount] = await Promise.all([
-      prisma.movie.count(),
-      prisma.genre.count(),
-      prisma.moviePerson.count(),
-      prisma.knowledgeChunk.count({ where: { documentId: { in: ids } } }),
-      prisma.knowledgeChunk.count({
-        where: { documentId: { in: ids }, document: { movieId: { not: null } } },
-      }),
+    const [[movieRows], [genres], [credits], [chunks], [mapped]] = await Promise.all([
+      db.select({ n: count() }).from(Movie),
+      db.select({ n: count() }).from(Genre),
+      db.select({ n: count() }).from(MoviePerson),
+      db.select({ n: count() }).from(KnowledgeChunk).where(inArray(KnowledgeChunk.documentId, ids)),
+      db
+        .select({ n: count() })
+        .from(KnowledgeChunk)
+        .innerJoin(KnowledgeDocument, eq(KnowledgeDocument.id, KnowledgeChunk.documentId))
+        .where(and(inArray(KnowledgeChunk.documentId, ids), isNotNull(KnowledgeDocument.movieId))),
     ]);
+    const counts = [movieRows, genres, credits, chunks, mapped];
+    const [movieCount, genreCount, personRelationshipCount, chunkCount, mappedChunkCount] = counts
+      .map((row) => row?.n ?? 0);
     const summary = {
       documents: ids.length,
       movieCount,

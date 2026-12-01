@@ -4,7 +4,8 @@ import express from 'express';
 import helmet from 'helmet';
 import { pinoHttp } from 'pino-http';
 import { env } from '@/config/env.js';
-import { prisma } from '@/config';
+import { sql } from 'drizzle-orm';
+import { db } from '@/config';
 import { logger } from '@/config/logger';
 import { errorHandler, globalRateLimit, notFound, requestId } from '@/config/middleware';
 import { chatRoutes } from '@/routes/chat';
@@ -71,7 +72,7 @@ export const createApp = () => {
 
     try {
 
-      await prisma.$queryRaw`SELECT 1`;
+      await db.execute(sql`select 1`);
       res.json({ status: 'ready' });
 
     } catch {

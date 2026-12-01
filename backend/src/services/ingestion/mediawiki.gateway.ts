@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
-import type { Prisma } from '@prisma/client';
-import { env, prisma } from '@/config';
+import { eq } from 'drizzle-orm';
+import { MediaWikiApiCache } from '@drizzle/schema.js';
+import { db, env } from '@/config';
 import { logger } from '@/config/logger';
 
 type ApiValue = Record<string, unknown>;
@@ -64,9 +65,7 @@ export class MediaWikiGateway {
 
   private static async request(url: URL, cacheKey: string): Promise<ApiValue> {
 
-    const cached = await prisma.mediaWikiApiCache.findUnique({
-      where: { key: cacheKey },
-    });
+    const [cached] = await db.select().from(MediaWikiApiCache).where(eq(MediaWikiApiCache.key, cacheKey));
     if (cached && cached.expiresAt > new Date()) return cached.response as ApiValue;
     for (let attempt = 0; attempt <= env.MEDIAWIKI_MAX_RETRIES; attempt++) {
 
@@ -100,19 +99,12 @@ export class MediaWikiGateway {
           continue;
 
         }
-        const cacheBody = body as Prisma.InputJsonObject;
-        await prisma.mediaWikiApiCache.upsert({
-          where: { key: cacheKey },
-          create: {
-            key: cacheKey,
-            response: cacheBody,
-            expiresAt: new Date(Date.now() + env.MEDIAWIKI_CACHE_TTL_SECONDS * 1000),
-          },
-          update: {
-            response: cacheBody,
-            expiresAt: new Date(Date.now() + env.MEDIAWIKI_CACHE_TTL_SECONDS * 1000),
-          },
-        });
+        const expiresAt = new Date(Date.now() + env.MEDIAWIKI_CACHE_TTL_SECONDS * 1000);
+        const entry = { response: body, expiresAt, updatedAt: new Date() };
+        await db
+          .insert(MediaWikiApiCache)
+          .values({ key: cacheKey, ...entry })
+          .onConflictDoUpdate({ target: MediaWikiApiCache.key, set: entry });
 
         return body;
 

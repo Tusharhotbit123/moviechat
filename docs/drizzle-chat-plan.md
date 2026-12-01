@@ -1,3 +1,5 @@
+> **Superseded (2026-12-01):** Prisma is gone. Drizzle now owns the schema (`backend/drizzle/schema.ts`), the migrations (`backend/drizzle/migrations/`) and every query, chat and ingestion alike. The generator and Prisma-extension notes below are history.
+
 # Chat path: raw SQL → Drizzle (on top of Prisma)
 
 > **Deviations found while executing (2026-11-30):**

@@ -1,28 +1,33 @@
-import type { IngestionJob, IngestionJobLog, IngestionJobStatus, IngestionLogLevel, Prisma } from '@prisma/client';
-import { randomUUID } from 'node:crypto';
-import { prisma } from '@/config';
+import { and, count, desc, eq, inArray, type SQL } from 'drizzle-orm';
+import { IngestionJob, IngestionJobLog, type IngestionJobStatus, type IngestionLogLevel } from '@drizzle/schema.js';
+import { db } from '@/config';
 import { BadRequestException, ConflictException, NotFoundException } from '@/config/errors';
 import { logger } from '@/config/logger';
 import { CsvManifest } from './csv-manifest.js';
 import type { CsvMapping, IngestionEvent, MovieCsvRow } from './types.js';
 import { WikipediaIngestionService } from './wikipedia-ingestion.service.js';
 
-type JobWithLogs = IngestionJob & { logs?: IngestionJobLog[] };
+type Job = typeof IngestionJob.$inferSelect;
+type JobLog = typeof IngestionJobLog.$inferSelect;
+type JobWithLogs = Job & { logs?: JobLog[] };
+type Status = (typeof IngestionJobStatus.enumValues)[number];
+type Level = (typeof IngestionLogLevel.enumValues)[number];
+type Log = Readonly<{ message: string; stage: string; level?: Level }>;
+type LogOptions = { level?: Level; stage?: string; document?: string };
 /** An uploaded CSV file (no HTTP framework types: routing is rebuilt separately). */
 export type CsvUpload = Readonly<{ originalname: string; size: number; buffer: Buffer }>;
 
 /**
- * Wikipedia ingestion jobs: a CSV of movies is fetched, chunked, embedded and
- * stored. Jobs run in the API process on the same database; the record holds
- * status, progress and logs, and pause / cancel are flags the run checks
- * between documents. Only one ingestion can be active at a time.
+ * Wikipedia ingestion jobs: a CSV of movies is fetched, chunked, embedded and stored. Jobs run in the API process on
+ * the same database; the record holds status, progress and logs, and pause / cancel are flags the run checks between
+ * documents. Only one ingestion can be active at a time (a partial unique index).
  */
 export class IngestionJobService {
 
   /** Jobs running in this process; an active record not in here was cut off by a restart. */
   private static readonly running = new Set<string>();
-  private static readonly active: IngestionJobStatus[] = ['PENDING', 'RUNNING', 'PAUSED'];
-  private static readonly terminal: IngestionJobStatus[] = ['COMPLETED', 'FAILED', 'CANCELLED'];
+  private static readonly active: Status[] = ['PENDING', 'RUNNING', 'PAUSED'];
+  private static readonly terminal: Status[] = ['COMPLETED', 'FAILED', 'CANCELLED'];
 
   private static present(job: JobWithLogs) {
 
@@ -79,38 +84,28 @@ export class IngestionJobService {
 
   static async list(page = 1, limit = 100) {
 
-    const [items, total] = await Promise.all([
-      prisma.ingestionJob.findMany({
-        orderBy: { createdAt: 'desc' },
-        skip: (page - 1) * limit,
-        take: limit,
-      }),
-      prisma.ingestionJob.count(),
+    const [items, [total]] = await Promise.all([
+      db.select().from(IngestionJob).orderBy(desc(IngestionJob.createdAt)).limit(limit).offset((page - 1) * limit),
+      db.select({ n: count() }).from(IngestionJob),
     ]);
 
-    return { items: items.map((job) => IngestionJobService.present(job)), total };
+    return { items: items.map((job) => IngestionJobService.present(job)), total: total?.n ?? 0 };
 
   }
 
   static async get(id: string, includeLogs = true) {
 
-    const job = await prisma.ingestionJob.findUnique({
-      where: { id },
-      ...(includeLogs
-        ? {
-            include: {
-              logs: {
-                orderBy: { createdAt: 'desc' as const },
-                take: 500,
-              },
-            },
-          }
-        : {}),
-    });
+    const [job] = await db.select().from(IngestionJob).where(eq(IngestionJob.id, id));
     if (!job) throw new NotFoundException('Ingestion job not found');
-    if ('logs' in job && Array.isArray(job.logs)) job.logs.reverse();
+    if (!includeLogs) return IngestionJobService.present(job);
+    const logs = await db
+      .select()
+      .from(IngestionJobLog)
+      .where(eq(IngestionJobLog.jobId, id))
+      .orderBy(desc(IngestionJobLog.createdAt))
+      .limit(500);
 
-    return IngestionJobService.present(job);
+    return IngestionJobService.present({ ...job, logs: logs.reverse() });
 
   }
 
@@ -118,33 +113,33 @@ export class IngestionJobService {
 
     const movies = CsvManifest.parse(file.buffer, mapping);
     await IngestionJobService.reconcileActiveJobs();
-    const id = randomUUID();
-    let record: IngestionJob;
+    let record: Job;
     try {
 
-      record = await prisma.ingestionJob.create({
-        data: {
-          id,
-          totalDocuments: movies.length,
-          currentStage: 'queued',
-          createdById,
-          payload: {
-            fileName: file.originalname,
-            size: file.size,
-            mapping,
-          },
-          logs: {
-            create: {
-              stage: 'queued',
-              message: `Queued ${movies.length.toLocaleString()} documents for ingestion.`,
-            },
-          },
-        },
+      record = await db.transaction(async (transaction) => {
+
+        const [created] = await transaction
+          .insert(IngestionJob)
+          .values({
+            totalDocuments: movies.length,
+            currentStage: 'queued',
+            createdById,
+            payload: { fileName: file.originalname, size: file.size, mapping },
+          })
+          .returning();
+        await transaction.insert(IngestionJobLog).values({
+          jobId: created!.id,
+          stage: 'queued',
+          message: `Queued ${movies.length.toLocaleString()} documents for ingestion.`,
+        });
+
+        return created!;
+
       });
 
     } catch (error) {
 
-      if (IngestionJobService.prismaCode(error) === 'P2002') throw new ConflictException('Another ingestion job is already active');
+      if (IngestionJobService.pgCode(error) === '23505') throw new ConflictException('Another ingestion job is already active');
       throw error;
 
     }
@@ -160,364 +155,159 @@ export class IngestionJobService {
 
   static async pause(id: string) {
 
-    const job = await prisma.ingestionJob.findUnique({ where: { id } });
-    if (!job) throw new NotFoundException('Ingestion job not found');
+    const job = await IngestionJobService.find(id);
     if (job.status === 'PAUSED' && job.paused) return IngestionJobService.present(job);
     if (job.status !== 'RUNNING') throw new BadRequestException('Only a running ingestion can be paused');
     if (job.cancelRequested) throw new BadRequestException('A cancelled ingestion cannot be paused');
-
-    try {
-
-      const updated = await prisma.ingestionJob.update({
-        where: { id, status: 'RUNNING', cancelRequested: false },
-        data: {
-          paused: true,
-          status: 'PAUSED',
-          logs: {
-            create: {
-              stage: 'pause_requested',
-              message: 'Pause requested. The worker will pause after the current document.',
-            },
-          },
-        },
-      });
-
-      return IngestionJobService.present(updated);
-
-    } catch (error) {
-
-      if (IngestionJobService.prismaCode(error) !== 'P2025') throw error;
-      const latest = await prisma.ingestionJob.findUnique({ where: { id } });
-      if (!latest) throw new NotFoundException('Ingestion job not found');
-      if (latest.status === 'PAUSED' && latest.paused) return IngestionJobService.present(latest);
-      throw new BadRequestException('Only a running ingestion can be paused');
-
-    }
+    const updated = await IngestionJobService.transition(
+      id,
+      and(eq(IngestionJob.status, 'RUNNING'), eq(IngestionJob.cancelRequested, false)),
+      { paused: true, status: 'PAUSED' },
+      { stage: 'pause_requested', message: 'Pause requested. The worker will pause after the current document.' },
+    );
+    if (updated) return IngestionJobService.present(updated);
+    const latest = await IngestionJobService.find(id);
+    if (latest.status === 'PAUSED' && latest.paused) return IngestionJobService.present(latest);
+    throw new BadRequestException('Only a running ingestion can be paused');
 
   }
 
   static async resume(id: string) {
 
-    const job = await prisma.ingestionJob.findUnique({ where: { id } });
-    if (!job) throw new NotFoundException('Ingestion job not found');
+    const job = await IngestionJobService.find(id);
     if (job.status === 'RUNNING' && !job.paused) return IngestionJobService.present(job);
     if (job.status !== 'PAUSED' || !job.paused) throw new BadRequestException('Only a paused ingestion can be resumed');
     if (job.cancelRequested) throw new BadRequestException('A cancelled ingestion cannot be resumed');
-
-    try {
-
-      const updated = await prisma.ingestionJob.update({
-        where: {
-          id,
-          status: 'PAUSED',
-          paused: true,
-          cancelRequested: false,
-        },
-        data: {
-          paused: false,
-          status: 'RUNNING',
-          currentStage: 'resuming',
-          logs: {
-            create: {
-              stage: 'resuming',
-              message: 'Ingestion resumed.',
-            },
-          },
-        },
-      });
-
-      return IngestionJobService.present(updated);
-
-    } catch (error) {
-
-      if (IngestionJobService.prismaCode(error) !== 'P2025') throw error;
-      const latest = await prisma.ingestionJob.findUnique({ where: { id } });
-      if (!latest) throw new NotFoundException('Ingestion job not found');
-      if (latest.status === 'RUNNING' && !latest.paused) return IngestionJobService.present(latest);
-      throw new BadRequestException('Only a paused ingestion can be resumed');
-
-    }
+    const updated = await IngestionJobService.transition(
+      id,
+      and(eq(IngestionJob.status, 'PAUSED'), eq(IngestionJob.paused, true), eq(IngestionJob.cancelRequested, false)),
+      { paused: false, status: 'RUNNING', currentStage: 'resuming' },
+      { stage: 'resuming', message: 'Ingestion resumed.' },
+    );
+    if (updated) return IngestionJobService.present(updated);
+    const latest = await IngestionJobService.find(id);
+    if (latest.status === 'RUNNING' && !latest.paused) return IngestionJobService.present(latest);
+    throw new BadRequestException('Only a paused ingestion can be resumed');
 
   }
 
   static async cancel(id: string) {
 
-    const job = await prisma.ingestionJob.findUnique({ where: { id } });
-    if (!job) throw new NotFoundException('Ingestion job not found');
+    const job = await IngestionJobService.find(id);
     if (IngestionJobService.terminal.includes(job.status)) return IngestionJobService.present(job);
-    if (job.cancelRequested) {
-
-      await IngestionJobService.cancelIfNotRunning(id);
-
-      return IngestionJobService.get(id, false);
-
-    }
-
-    try {
-
-      const updated = await prisma.ingestionJob.update({
-        where: {
+    const updated = job.cancelRequested
+      ? job
+      : await IngestionJobService.transition(
           id,
-          status: { in: IngestionJobService.active },
-          cancelRequested: false,
-        },
-        data: {
-          cancelRequested: true,
-          paused: false,
-          status: 'RUNNING',
-          currentStage: 'cancellation_requested',
-          logs: {
-            create: {
-              level: 'WARN',
-              stage: 'cancellation_requested',
-              message: 'Cancellation requested. The current document will finish before the job stops.',
-            },
+          and(inArray(IngestionJob.status, IngestionJobService.active), eq(IngestionJob.cancelRequested, false)),
+          { cancelRequested: true, paused: false, status: 'RUNNING', currentStage: 'cancellation_requested' },
+          {
+            level: 'WARN',
+            stage: 'cancellation_requested',
+            message: 'Cancellation requested. The current document will finish before the job stops.',
           },
-        },
-      });
+        );
+    const latest = updated ?? (await IngestionJobService.find(id));
+    if (!latest.cancelRequested) {
 
-      await IngestionJobService.cancelIfNotRunning(updated.id);
-
-      return IngestionJobService.get(id, false);
-
-    } catch (error) {
-
-      if (IngestionJobService.prismaCode(error) !== 'P2025') throw error;
-      const latest = await prisma.ingestionJob.findUnique({ where: { id } });
-      if (!latest) throw new NotFoundException('Ingestion job not found');
-      if (latest.cancelRequested) {
-
-        await IngestionJobService.cancelIfNotRunning(latest.id);
-
-        return IngestionJobService.get(id, false);
-
-      }
       if (IngestionJobService.terminal.includes(latest.status)) return IngestionJobService.present(latest);
       throw new BadRequestException('The ingestion cannot be cancelled');
 
     }
+    if (!IngestionJobService.running.has(id)) await IngestionJobService.markCancelled(id);
+
+    return IngestionJobService.get(id, false);
 
   }
 
   static async delete(id: string) {
 
-    const job = await prisma.ingestionJob.findUnique({ where: { id } });
+    const [job] = await db.select().from(IngestionJob).where(eq(IngestionJob.id, id));
     if (!job) return { id, deleted: true };
     if (!IngestionJobService.terminal.includes(job.status))
       throw new BadRequestException('Only completed, failed, or cancelled ingestion jobs can be deleted');
     if (IngestionJobService.running.has(id)) throw new BadRequestException('An active ingestion job cannot be deleted');
-    await prisma.ingestionJob.delete({ where: { id } });
+    await db.delete(IngestionJob).where(eq(IngestionJob.id, id));
 
     return { id, deleted: true };
 
   }
 
-  static async appendLog(
-    jobId: string,
-    message: string,
-    options: {
-      level?: IngestionLogLevel;
-      stage?: string;
-      document?: string;
-    } = {},
-  ): Promise<void> {
+  static async appendLog(jobId: string, message: string, options: LogOptions = {}) {
 
-    await prisma.ingestionJobLog.create({
-      data: {
-        jobId,
-        message,
-        level: options.level ?? 'INFO',
-        ...(options.stage ? { stage: options.stage } : {}),
-        ...(options.document ? { document: options.document } : {}),
-      },
-    });
+    await db.insert(IngestionJobLog).values({ jobId, message, level: options.level ?? 'INFO', stage: options.stage, document: options.document });
 
   }
 
   static async runtimeState(id: string) {
 
-    const job = await prisma.ingestionJob.findUnique({
-      where: { id },
-      select: {
-        status: true,
-        paused: true,
-        cancelRequested: true,
-        processedDocuments: true,
-      },
-    });
-    if (!job) throw new NotFoundException('Ingestion job not found');
+    const job = await IngestionJobService.find(id);
 
-    return job;
+    const { status, paused, cancelRequested, processedDocuments } = job;
+
+    return { status, paused, cancelRequested, processedDocuments };
 
   }
 
   static async markRunning(id: string): Promise<boolean> {
 
-    try {
-
-      await prisma.ingestionJob.update({
-        where: {
-          id,
-          status: 'PENDING',
-          paused: false,
-          cancelRequested: false,
-        },
-        data: {
-          status: 'RUNNING',
-          startedAt: new Date(),
-          finishedAt: null,
-          error: null,
-          currentStage: 'starting',
-          logs: {
-            create: { stage: 'starting', message: 'Ingestion worker started.' },
-          },
-        },
-      });
-
-      return true;
-
-    } catch (error) {
-
-      if (IngestionJobService.prismaCode(error) !== 'P2025') throw error;
-
-    }
-
-    return false;
+    return Boolean(await IngestionJobService.transition(
+      id,
+      and(eq(IngestionJob.status, 'PENDING'), eq(IngestionJob.paused, false), eq(IngestionJob.cancelRequested, false)),
+      { status: 'RUNNING', startedAt: new Date(), finishedAt: null, error: null, currentStage: 'starting' },
+      { stage: 'starting', message: 'Ingestion worker started.' },
+    ));
 
   }
 
   static async markCancelled(id: string): Promise<void> {
 
-    try {
-
-      await prisma.ingestionJob.update({
-        where: { id, status: { in: IngestionJobService.active } },
-        data: {
-          status: 'CANCELLED',
-          cancelRequested: false,
-          paused: false,
-          currentDocument: null,
-          currentStage: null,
-          finishedAt: new Date(),
-          logs: {
-            create: {
-              level: 'WARN',
-              stage: 'cancelled',
-              message: 'Ingestion cancelled gracefully.',
-            },
-          },
-        },
-      });
-
-    } catch (error) {
-
-      if (IngestionJobService.prismaCode(error) !== 'P2025') throw error;
-
-    }
+    await IngestionJobService.transition(
+      id,
+      inArray(IngestionJob.status, IngestionJobService.active),
+      { status: 'CANCELLED', cancelRequested: false, paused: false, currentDocument: null, currentStage: null, finishedAt: new Date() },
+      { level: 'WARN', stage: 'cancelled', message: 'Ingestion cancelled gracefully.' },
+    );
 
   }
 
-  static async markCompleted(id: string, result: Prisma.InputJsonValue): Promise<boolean> {
+  static async markCompleted(id: string, result: Record<string, unknown>): Promise<boolean> {
 
-    try {
-
-      await prisma.ingestionJob.update({
-        where: {
-          id,
-          status: { in: IngestionJobService.active },
-          cancelRequested: false,
-        },
-        data: {
-          status: 'COMPLETED',
-          cancelRequested: false,
-          paused: false,
-          currentDocument: null,
-          currentStage: null,
-          finishedAt: new Date(),
-          result,
-          logs: {
-            create: {
-              stage: 'completed',
-              message: 'Ingestion completed successfully.',
-            },
-          },
-        },
-      });
-
-      return true;
-
-    } catch (error) {
-
-      if (IngestionJobService.prismaCode(error) === 'P2025') return false;
-      throw error;
-
-    }
+    return Boolean(await IngestionJobService.transition(
+      id,
+      and(inArray(IngestionJob.status, IngestionJobService.active), eq(IngestionJob.cancelRequested, false)),
+      { status: 'COMPLETED', cancelRequested: false, paused: false, currentDocument: null, currentStage: null, finishedAt: new Date(), result },
+      { stage: 'completed', message: 'Ingestion completed successfully.' },
+    ));
 
   }
 
   static async markFailed(id: string, error: unknown): Promise<boolean> {
 
-    const message = error instanceof Error ? error.message : 'Unknown error';
-    try {
+    const message = error instanceof Error ? error.message : String(error);
 
-      await prisma.ingestionJob.update({
-        where: {
-          id,
-          status: { in: IngestionJobService.active },
-          cancelRequested: false,
-        },
-        data: {
-          status: 'FAILED',
-          cancelRequested: false,
-          paused: false,
-          currentDocument: null,
-          currentStage: null,
-          finishedAt: new Date(),
-          error: message,
-          logs: {
-            create: {
-              level: 'ERROR',
-              stage: 'failed',
-              message,
-            },
-          },
-        },
-      });
-
-      return true;
-
-    } catch (failure) {
-
-      if (IngestionJobService.prismaCode(failure) === 'P2025') return false;
-      throw failure;
-
-    }
+    return Boolean(await IngestionJobService.transition(
+      id,
+      and(inArray(IngestionJob.status, IngestionJobService.active), eq(IngestionJob.cancelRequested, false)),
+      { status: 'FAILED', cancelRequested: false, paused: false, currentDocument: null, currentStage: null, finishedAt: new Date(), error: message },
+      { level: 'ERROR', stage: 'failed', message },
+    ));
 
   }
 
   /** Marks active jobs that no longer run in this process (cut off by a restart) as failed. */
   static async reconcileActiveJobs() {
 
-    const jobs = await prisma.ingestionJob.findMany({
-      where: { status: { in: IngestionJobService.active } },
-      select: { id: true, cancelRequested: true },
-    });
+    const jobs = await db
+      .select({ id: IngestionJob.id, cancelRequested: IngestionJob.cancelRequested })
+      .from(IngestionJob)
+      .where(inArray(IngestionJob.status, IngestionJobService.active));
     const orphaned = jobs.filter(({ id }) => !IngestionJobService.running.has(id));
     for (const job of orphaned)
-      if (job.cancelRequested) await IngestionJobService.markCancelled(job.id);
-      else if (
-        !(await IngestionJobService.markFailed(job.id, 'The ingestion was interrupted by a restart; start it again.'))
-      )
+      if (job.cancelRequested || !(await IngestionJobService.markFailed(job.id, 'The ingestion was interrupted by a restart; start it again.')))
         await IngestionJobService.markCancelled(job.id);
 
     return { checked: jobs.length, recovered: orphaned.length };
-
-  }
-
-  /** A cancel request for a job that isn't running here takes effect at once. */
-  private static async cancelIfNotRunning(id: string): Promise<void> {
-
-    if (!IngestionJobService.running.has(id)) await IngestionJobService.markCancelled(id);
 
   }
 
@@ -639,18 +429,18 @@ export class IngestionJobService {
             movies: [...movies.values()],
             startedAt: new Date(startedAt).toISOString(),
           };
-          await prisma.ingestionJob.update({
-            where: { id },
-            data: {
+          await db
+            .update(IngestionJob)
+            .set({
               totalDocuments: event.total,
               processedDocuments: processed,
               failedDocuments: failed,
               skippedDocuments: skipped,
               currentDocument,
               currentStage: event.stage,
-              result: snapshot as Prisma.InputJsonValue,
-            },
-          });
+              result: snapshot,
+            })
+            .where(eq(IngestionJob.id, id));
 
         },
         checkpoint,
@@ -669,9 +459,36 @@ export class IngestionJobService {
 
   }
 
-  private static prismaCode(error: unknown): unknown {
+  private static async find(id: string): Promise<Job> {
 
-    return typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined;
+    const [job] = await db.select().from(IngestionJob).where(eq(IngestionJob.id, id));
+    if (!job) throw new NotFoundException('Ingestion job not found');
+
+    return job;
+
+  }
+
+  /** One guarded status change plus its log line, atomically; `undefined` when the guard no longer matches. */
+  private static transition(id: string, guard: SQL | undefined, set: Partial<Job>, log: Log): Promise<Job | undefined> {
+
+    return db.transaction(async (transaction) => {
+
+      const where = and(eq(IngestionJob.id, id), guard);
+      const [updated] = await transaction.update(IngestionJob).set(set).where(where).returning();
+      if (updated) await transaction.insert(IngestionJobLog).values({ jobId: id, ...log });
+
+      return updated;
+
+    });
+
+  }
+
+  /** The Postgres error code, also when Drizzle wraps the driver error. */
+  private static pgCode(error: unknown): unknown {
+
+    const value = error as { code?: unknown; cause?: { code?: unknown } } | null;
+
+    return value?.code ?? value?.cause?.code;
 
   }
 

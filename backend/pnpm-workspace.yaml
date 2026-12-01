@@ -1,19 +1,16 @@
 allowBuilds:
-  '@prisma/client': true
-  '@prisma/engines': true
+  '@prisma/client': set this to true or false
+  '@prisma/engines': set this to true or false
   '@scarf/scarf': false
   esbuild: true
   onnxruntime-node: true
+  prisma: set this to true or false
   protobufjs: true
-  prisma: true
   sharp: true
 onlyBuiltDependencies:
-  - '@prisma/client'
-  - '@prisma/engines'
   - onnxruntime-node
   - protobufjs
   - sharp
   - esbuild
-  - prisma
 ignoredBuiltDependencies:
   - '@scarf/scarf'
