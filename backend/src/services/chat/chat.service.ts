@@ -1,18 +1,19 @@
 import { logger } from '@/config/logger';
 import type { MovieChunk } from '@/repositories/movieChunks/movieChunk.repository.js';
 import type { GenerationResult } from '@/services/chat/4Generation/generationEngine.interface.js';
-import type { PromptAssemblyResult, PromptMessage } from '@/services/chat/3PromptAssembly/promptAssembly.interface.js';
 import { type MovieMatch, MovieMetadataRepository } from '@/repositories/movieMetadata';
-import { GroundingService, LLMGenerationEngine, NOT_FOUND, parseRetrieveRequest } from './4Generation/index.js';
+import { GroundingService, LLMGenerationEngine, NOT_FOUND, parseRetrieveRequest, type RetrieveRequest } from './4Generation/index.js';
 import { extractDbOperation, renderDbResult } from './5Postprocessing/dbOperation.js';
 import { CitationMapper, CitationNormalizer, ResponsePostProcessingEngine } from './5Postprocessing/index.js';
 import { QueryNormalizer } from './1Preprocessing/index.js';
-import { PromptAssemblyEngine } from './3PromptAssembly/index.js';
+import { type Message, type Prompt, PromptAssemblyEngine } from './3PromptAssembly/index.js';
 import { type RetrievalResult, RetrievalService } from './2Retrieval/retrieval.service.js';
 
 /** Lead-in used when the model's own lead-in for a DB list fails grounding. */
 const DB_LEAD = 'Here is what I found in the catalog:';
 const FAILED = 'The answer service is temporarily unavailable. Please try again.';
+/** How many times one turn may fetch more information the model asked for with <retrieve>. */
+const RETRIEVE_ROUNDS = 3;
 /** Movies whose catalog facts go in the prompt: matched movies first, then the chunks' movies. */
 const FACT_MOVIES = 3;
 /** Related catalog movies offered as recommendation candidates. */
@@ -21,7 +22,7 @@ const RELATED_MOVIES = 6;
 export interface ChatInput {
   query: string;
   /** Earlier messages, oldest first. */
-  history: readonly PromptMessage[];
+  history: readonly Message[];
 }
 
 /** The result of one chat turn, sent as the `/api/chat` response. */
@@ -50,8 +51,8 @@ export class ChatService {
   static async buildPrompt(
     question: string,
     retrieval: RetrievalResult,
-    history: readonly PromptMessage[],
-  ): Promise<PromptAssemblyResult> {
+    history: readonly Message[],
+  ): Promise<Prompt> {
 
     const movieIds = retrieval.relevant
       ? [
@@ -84,16 +85,26 @@ export class ChatService {
 
       const normalizedQuery = QueryNormalizer.normalize(input.query);
       let turn = await ChatService.answer(input, normalizedQuery);
-      // The model decides what it is missing: the right movie for a follow-up
-      // (<retrieve movie="…"/>) or a whole section, e.g. the plot for an ending
-      // (<retrieve movie="…" section="Plot"/>); fetch it and ask once more.
-      const request = parseRetrieveRequest(turn.generation.response);
-      const requested = request ? (await MovieMetadataRepository.lookup({ kind: 'match', text: request.movie, year: request.year }))[0] ?? null : null;
-      if (
-        requested
-        && (request?.section || !turn.retrieval.matched.some(({ movieId }) => movieId === requested.movieId))
-      )
-        turn = await ChatService.answer(input, normalizedQuery, requested, request?.section ?? null);
+      // The model is the decision layer: while it asks for something it is missing (the right movie for a
+      // follow-up, <retrieve movie="…"/>, or a whole section, <retrieve movie="…" section="Plot"/>), fetch it
+      // and ask again, up to RETRIEVE_ROUNDS times; a repeated or unresolvable request ends the loop.
+      const retrieveRequests: Array<RetrieveRequest & { resolved: string | null }> = [];
+      for (let round = 0; round < RETRIEVE_ROUNDS; round++) {
+
+        const request = parseRetrieveRequest(turn.generation.response);
+        if (!request) break;
+        const repeated = retrieveRequests.some(({ movie, year, section }) =>
+          movie.toLowerCase() === request.movie.toLowerCase() && year === request.year && section === request.section);
+        if (repeated) break;
+        const [requested] = await MovieMetadataRepository.lookup({ kind: 'match', text: request.movie, year: request.year });
+        retrieveRequests.push({ ...request, resolved: requested?.title ?? null });
+        if (!requested) break;
+        const alreadyMatched = turn.retrieval.matched.some(({ movieId }) => movieId === requested.movieId);
+        if (alreadyMatched && !request.section) break;
+        turn = await ChatService.answer(input, normalizedQuery, requested, request.section);
+
+      }
+
       const { retrieval, prompt, generation } = turn;
 
       // A <db> block is the model's catalog lookup; grounding checks only the model's own text.
@@ -147,12 +158,7 @@ export class ChatService {
         sources,
         metadata: {
           matchedMovies: retrieval.matched.map(({ title, year }) => ({ title, year })),
-          ...(request
-            ? {
-                retrieveRequest: request,
-                retrieveRequestResolved: requested?.title ?? null,
-              }
-            : {}),
+          ...(retrieveRequests.length ? { retrieveRequests } : {}),
           relevant: retrieval.relevant,
           topSimilarity: retrieval.topSimilarity,
           retrievedChunks: retrieval.chunks.length,
@@ -189,7 +195,7 @@ export class ChatService {
     section: string | null = null,
   ): Promise<{
     retrieval: RetrievalResult;
-    prompt: PromptAssemblyResult;
+    prompt: Prompt;
     generation: GenerationResult;
   }> {
 

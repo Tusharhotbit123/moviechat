@@ -2,13 +2,12 @@ import { env } from '@/config';
 import { LlmClient } from '@/config/llm/llm.client.js';
 import { logger } from '@/config/logger';
 import type { GenerationResult } from '@/services/chat/4Generation/generationEngine.interface.js';
-import type { PromptAssemblyResult } from '@/services/chat/3PromptAssembly/promptAssembly.interface.js';
-import { estimateTokens } from '@/services/chat/3PromptAssembly/index.js';
+import type { Prompt } from '@/services/chat/3PromptAssembly/index.js';
 
 /** One model call per turn: the answer model, then the fallback if it fails or returns nothing. */
 export class LLMGenerationEngine {
 
-  static async generate(prompt: PromptAssemblyResult): Promise<GenerationResult> {
+  static async generate(prompt: Prompt): Promise<GenerationResult> {
 
     const startedAt = performance.now();
     const messages = [
@@ -30,8 +29,6 @@ export class LLMGenerationEngine {
           response: text,
           model: endpoint.model,
           provider: endpoint.provider,
-          inputTokens: prompt.estimatedTokens,
-          outputTokens: estimateTokens(text),
           generationTimeMs: performance.now() - startedAt,
           finishReason,
         });

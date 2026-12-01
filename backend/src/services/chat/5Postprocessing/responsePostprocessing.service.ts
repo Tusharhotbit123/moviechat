@@ -24,8 +24,6 @@ export class ResponsePostProcessingEngine {
         ...(input.metadata ?? {}),
         model: input.generation.model,
         provider: input.generation.provider,
-        inputTokens: input.generation.inputTokens,
-        outputTokens: input.generation.outputTokens,
         generationTimeMs: input.generation.generationTimeMs,
         finishReason: input.generation.finishReason,
       }),
