@@ -1,6 +1,6 @@
 # Bug report 11: Gap batch with Claude as the answer model
 
-**Date:** 2026-12-02 · **Commit:** `03b2cbb9` (backend unchanged since `64ee8041`) · **Set:** `docs/test-cases/batches/gaps-01.jsonl`, all **500** cases. They cover the 59 question categories that no earlier batch covered.
+**Date:** 2026-12-02 · **Commit:** `03b2cbb9` (backend unchanged since `64ee8041`) · **Set:** `docs/testing/test-cases/batches/gaps-01.jsonl`, all **500** cases. They cover the 59 question categories that no earlier batch covered.
 
 **Score:** **400/440 (90.9%)** of the cases that count, using the batch-1 scorer unchanged. The other 60 cases were skipped because they only hold for the 100-movie pool (counts and superlatives), and 36 of those would have passed anyway.
 - **34 of the 40 failures are real** pipeline or data bugs (G1–G4).

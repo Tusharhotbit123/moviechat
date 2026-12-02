@@ -1,7 +1,7 @@
 # Bug report 03: After the retrieval rebuild (smoke 81%)
 
 **Date:** 2026-11-27 · **Run:** `backend/evaluation-output/question-tests/2026-11-27T12-57-02-075Z/` · **Model:** `sarvam:sarvam-105b`
-**Pipeline:** after Steps 1–3 (entity match + semantic → BM25, DB facts, DB lookups). See `docs/message-response-cycle.md`.
+**Pipeline:** after Steps 1–3 (entity match + semantic → BM25, DB facts, DB lookups). See `docs/pipeline/message-response-cycle.md`.
 **Result:** 76/94 (80.9%). 18 failures, each traced through the stored turn metadata (`matchedMovies`, `retrievedChunks`, `dbOperation`, `groundingRule`, cited sources).
 
 ## Summary

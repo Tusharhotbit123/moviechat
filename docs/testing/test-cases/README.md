@@ -1,11 +1,11 @@
 # Question Test Cases
 
-13,130 test cases over 100 movies, covering every question type in [`docs/question-coverage.md`](../question-coverage.md).
+13,130 test cases over 100 movies, covering every question type in [`docs/testing/question-coverage.md`](../question-coverage.md).
 Expected answers come from each movie's English Wikipedia article (infobox, lead, cast and accolades), read and checked by hand, **not** from MovieChat's own database. That makes them a fair test of both the data pipeline and the answers.
 
 ## The 100 movies
 
-These are the movies to ingest before running the tests ([`movies.csv`](movies.csv) is the upload file; see [`docs/ingesting-movies.md`](../ingesting-movies.md)). Each was chosen to exercise something specific.
+These are the movies to ingest before running the tests ([`movies.csv`](movies.csv) is the upload file; see [`docs/guides/ingesting-movies.md`](../../guides/ingesting-movies.md)). Each was chosen to exercise something specific.
 
 | # | Title | Year | Director | Language | Why it's in the pool |
 | --- | --- | --- | --- | --- | --- |
@@ -227,5 +227,5 @@ Answers that can be worked out from the data come from `ground-truth.json`, such
 Regenerate with:
 
 ```
-python3 docs/test-cases/generateGapBatch.py
+python3 docs/testing/test-cases/generateGapBatch.py
 ```

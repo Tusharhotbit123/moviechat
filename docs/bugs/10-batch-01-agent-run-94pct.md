@@ -1,6 +1,6 @@
 # Bug report 10: Batch 1 with Claude as the answer model
 
-**Date:** 2026-12-02 · **Commit:** `64ee8041` (+ smoke runner change, uncommitted) · **Set:** `docs/test-cases/batches/batch-01.jsonl`, the first **512 of 756** cases (16 slices of 32). The rest were not run, by decision.
+**Date:** 2026-12-02 · **Commit:** `64ee8041` (+ smoke runner change, uncommitted) · **Set:** `docs/testing/test-cases/batches/batch-01.jsonl`, the first **512 of 756** cases (16 slices of 32). The rest were not run, by decision.
 
 **Score:** **482/512 (94.1%)** with the old batch scorer, copied unchanged from the deleted `scripts/question-tests/run.ts`. 30 failed, and 0 cases were skipped.
 - **Of the 30 failures, about 11 are real** pipeline or data bugs (B1, B3, B5, B6).

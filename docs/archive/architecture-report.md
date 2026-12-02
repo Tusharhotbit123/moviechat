@@ -2,7 +2,7 @@
 
 **Purpose:** a detailed, code-level description of the chat services (`backend/src/services/chat/`), for discussing design and next steps with other agents. Other service areas get short briefs only.
 **Code state:** commit `bc106944` (2026-11-30, branch `refactor/simplify-chat-pipeline`) plus one uncommitted change: the Sarvam gateway's own 120 s HTTP timeout (§5.6).
-**Companion docs:** [`message-response-cycle.md`](message-response-cycle.md) (request lifecycle), [`retrieval-architecture.md`](retrieval-architecture.md) (retrieval design), [`bugs/`](bugs/README.md) (numbered root-cause reports 01–06), [`test-cases/README.md`](test-cases/README.md) (test suite and benchmark batches).
+**Companion docs:** [`message-response-cycle.md`](../pipeline/message-response-cycle.md) (request lifecycle), [`retrieval-architecture.md`](../pipeline/retrieval-architecture.md) (retrieval design), [`bugs/`](../bugs/README.md) (numbered root-cause reports 01–06), [`test-cases/README.md`](../testing/test-cases/README.md) (test suite and benchmark batches).
 
 ---
 
@@ -321,7 +321,7 @@ Stored per assistant message (by `ConversationService`): `model` column `provide
 ## 9. Testing and evaluation
 
 - **Unit tests** (198 total, all passing): `pipeline-trace` (stage order, failure label), `follow-up` (`<retrieve>` parsing and second pass), `db-operation` (schema, extraction, rendering, pipeline with lookups, comparison scoping, genre synonyms), `retrieval.service` (terms, BM25 header scoring, boosting, per-movie cap), `movie-match` (exact, articles, numerals, typos, person-name guard, remakes, cues, `byTitle`), `prompt-assembly.engine`, `grounding.service`, `response-postprocessing.engine` (normalizer cases), `llm-generation.engine`, `llm-provider-gateways` (incl. Sarvam timeout), `wikipedia-pipeline` (`parseGenres`, `parseMoney`).
-- **Question suite:** 13,130 generated cases over 100 movies (`docs/test-cases/`), scored by `scripts/question-tests/run.ts` (exact matching for facts/lists; heuristic checks for grounded/recommend/not-found types).
+- **Question suite:** 13,130 generated cases over 100 movies (`docs/testing/test-cases/`), scored by `scripts/question-tests/run.ts` (exact matching for facts/lists; heuristic checks for grounded/recommend/not-found types).
 - **Smoke set:** 92 cases, one per category (pool-only facts, negation and "Where is X set?" excluded). Results: 88/92 (95.7%) at `66fb3183`; 82/92 at `bc106944` with 6 turns lost to the 30 s timeout (82/86 otherwise). Rerun after the timeout fix: 88/92 (95.7%), see §11.
 - **Benchmark batches:** 17 representative batches of ~755 cases (12,842 total, round-robin across categories), ~30–40 min each; `--batch=N`, `--resume`, `--report` (cumulative summary). Not yet run.
 - **Caveats:** the smoke set is small and the prompt contains examples written for some of its questions (risk of tuning to the test); the scorer can't verify that a cited source supports the claim; token figures are estimates (§5.6).

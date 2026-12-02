@@ -6,7 +6,7 @@
 
 ## Method
 
-100 cases: the 92 in `docs/test-cases/smoke.jsonl` plus 8 multi-part scenarios from `backend/smoke/scenarios.json` (comparison, mixed intent, LOTR, constrained recommendation, grounding trap, topic switch, recommendation follow-up, imaginary movie). Each turn ran through `QueryNormalizer` → `RetrievalService.retrieve` → `ChatService.buildPrompt`. Earlier assistant turns in history were stand-ins (`(I answered about Inception (2010))`). Claude then read each final prompt as the answer model would and judged whether it could answer correctly from the evidence, or with an operation the system supports (`<db>`, `<retrieve>`).
+100 cases: the 92 in `docs/testing/test-cases/smoke.jsonl` plus 8 multi-part scenarios from `backend/smoke/scenarios.json` (comparison, mixed intent, LOTR, constrained recommendation, grounding trap, topic switch, recommendation follow-up, imaginary movie). Each turn ran through `QueryNormalizer` → `RetrievalService.retrieve` → `ChatService.buildPrompt`. Earlier assistant turns in history were stand-ins (`(I answered about Inception (2010))`). Claude then read each final prompt as the answer model would and judged whether it could answer correctly from the evidence, or with an operation the system supports (`<db>`, `<retrieve>`).
 
 Automatic check: for the 51 cases with expected answer strings, the expected answer appears literally in the evidence in 45. Of the other 6:
 - D9 and G5 have the answer in other words ("comic book" adaptation; "nominated for … Best Picture" in the Lead).

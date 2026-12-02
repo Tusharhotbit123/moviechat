@@ -1,6 +1,6 @@
 # Retrieval Architecture
 
-How MovieChat finds evidence and turns it into an answer, **as the code stands** at commit `66fb3183` (2026-11-30, branch `refactor/simplify-chat-pipeline`). For the full request lifecycle (HTTP, SSE, persistence) and the service-by-service order, see [`message-response-cycle.md`](message-response-cycle.md); for the open issues, see [`bugs/`](bugs/README.md).
+How MovieChat finds evidence and turns it into an answer, **as the code stands** at commit `66fb3183` (2026-11-30, branch `refactor/simplify-chat-pipeline`). For the full request lifecycle (HTTP, SSE, persistence) and the service-by-service order, see [`message-response-cycle.md`](message-response-cycle.md); for the open issues, see [`bugs/`](../bugs/README.md).
 
 **Principle: the LLM decides, everything else assists and verifies.** Sarvam is the only decision layer: what was asked, what "it" refers to, whether it needs another movie's information, whether a catalog lookup is needed and which one, and how to answer. Retrieval, the database, grounding and post-processing are deterministic helpers that never trust the model blindly: requested movies are validated against the catalog, lookups go through a whitelist, list rows come only from the database, and grounding checks the model's own text.
 

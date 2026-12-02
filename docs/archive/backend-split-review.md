@@ -28,7 +28,7 @@ The chat microservice needs, at runtime:
 | **Admin dashboard reads** (overview, documents list, cache status) | parts of `services/admin/admin.service.ts`, `controllers/admin`, `routes/admin`, `dto/admin` | The feature-flagged admin section in Next.js. It reads stats from the microservice (see section 3) | — |
 | **Admin audit** (exists, never mounted) | `middleware/security/admin-audit.middleware.ts` | Dropped | AuditLog |
 | **Rate limiting** | `middleware/security/rate-limit.middleware.ts` | Next.js / Firebase App Check in front. Keep only if the microservice is public | — |
-| **API docs page** | `routes/openapi.ts` | Dropped (`docs/api-reference.md` instead) | — |
+| **API docs page** | `routes/openapi.ts` | Dropped (`docs/archive/api-reference.md` instead) | — |
 | **Stale code** (from the old architecture) | `interfaces/query-understanding/*`, `interfaces/chat/chat-provider.interface.ts` (check), `services/knowledge/embeddings/local-reranker.service.ts`, `LOCAL_RERANKER_MODEL` / `RERANKER_ENABLED` env | Dropped | — |
 
 ## 2. Stays: the chat microservice

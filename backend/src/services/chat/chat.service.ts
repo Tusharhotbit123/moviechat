@@ -46,7 +46,7 @@ export interface TurnOutcome {
 
 /**
  * One chat turn: message in, answer out. The model decides; everything else
- * assists and verifies (see docs/message-response-cycle.md).
+ * assists and verifies (see docs/pipeline/message-response-cycle.md).
  */
 export class ChatService {
 

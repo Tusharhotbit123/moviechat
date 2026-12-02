@@ -1,0 +1,15 @@
+# Local development only: the PostgreSQL + PGVector database. The backend and frontend run with pnpm, not in Docker.
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: moviechat
+      POSTGRES_PASSWORD: moviechat
+      POSTGRES_DB: moviechat
+    ports:
+      - "5434:5432"
+    volumes:
+      - moviechat-db:/var/lib/postgresql/data
+
+volumes:
+  moviechat-db:

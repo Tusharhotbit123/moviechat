@@ -2,7 +2,7 @@
 
 A stateless chat API for MovieChat: Express, TypeScript, PostgreSQL with PGVector (via Drizzle), a local
 Transformers.js embedding model and an OpenAI-compatible answer model. Setup is in the [root README](../README.md);
-the pipeline is described in [`docs/message-response-cycle.md`](../docs/message-response-cycle.md).
+the pipeline is described in [`docs/pipeline/message-response-cycle.md`](../docs/pipeline/message-response-cycle.md).
 
 ## Commands
 

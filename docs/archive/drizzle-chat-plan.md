@@ -48,7 +48,7 @@ Out of scope: `replaceForDocument` (ingestion, stays raw Prisma), the `services/
 
 5. **Clean-up.** Drop the `Prisma` import from `movie-chunk.repository.ts` only if `replaceForDocument` no longer needs it (it does, so it stays). Run `pnpm format`. Keep the file style: no helpers, short type aliases, padded bodies, no comments in the chunk repository.
 
-6. **Docs:** add a short line to `docs/message-response-cycle.md` (chat-path DB access is Drizzle on the Prisma connection; vector search settings live in the database).
+6. **Docs:** add a short line to `docs/pipeline/message-response-cycle.md` (chat-path DB access is Drizzle on the Prisma connection; vector search settings live in the database).
 
 ## Critical files
 

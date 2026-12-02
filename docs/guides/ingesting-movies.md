@@ -1,6 +1,6 @@
 # Ingesting Movies
 
-How to load movies into MovieChat's knowledge base from Wikipedia, for example the 100 test movies in [`test-cases/movies.csv`](test-cases/movies.csv).
+How to load movies into MovieChat's knowledge base from Wikipedia, for example the 100 test movies in [`test-cases/movies.csv`](../testing/test-cases/movies.csv).
 
 Ingestion reads each movie's English Wikipedia article and then:
 1. **finds the article** from the title and year;
@@ -40,7 +40,7 @@ With the API running (`cd backend && pnpm dev`):
 
 ```bash
 curl -X POST http://localhost:4000/api/ingest \
-  -H 'content-type: text/csv' --data-binary @docs/test-cases/movies.csv
+  -H 'content-type: text/csv' --data-binary @docs/testing/test-cases/movies.csv
 ```
 
 A bad CSV is rejected with `400` and every problem listed by row. Otherwise the API answers `202 { "status": "started", "movies": 100 }` right away and ingests in the background; the backend log shows a summary when it finishes, or `Ingestion failed`. Stopping the API stops the run; movies already saved stay saved. Limit: 10 MB.

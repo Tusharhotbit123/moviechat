@@ -3,7 +3,7 @@
 Computed answers (counts, rankings, cast, directors, settings) come from ground-truth.json; plot, quote,
 theme and conversation cases are written by hand below. Offline and deterministic:
 
-    python3 docs/test-cases/generateGapBatch.py
+    python3 docs/testing/test-cases/generateGapBatch.py
 """
 
 import json
