@@ -149,10 +149,11 @@ These cases passed only because the stand-in model was resourceful, for example 
     - **I6-G008:** "calm" was mapped to the genre Family, and the catalog has no such genre. Moods still have no data path.
     - **I9-G009:** `not.company: "Marvel Studios"` lets Marvel Enterprises films through (Spider-Man, Hulk, X2).
     - **R8-G007:** Schindler's List isn't tagged War (genre data).
-  - **Follow-up fixes (not re-run yet):**
+  - **Follow-up fixes (re-run of the 11, after the genre re-ingest: 3 more pass, about 432/440 or 98.2% overall):**
     - I5-G004 and I9-G009 are fixed: studios and subjects now match word by word, ignoring plurals.
     - I5-G008 has a prompt fix: subjects should be one or two words. Wikidata tags "death" but has no "afterlife" subject.
     - I6-G008 and R8-G007 are fixed by the genre rework (mapping version 3): the catalog now has Family films, and Schindler's List is tagged War.
+    - **Still failing:** I5-G008, because the model still sent the whole phrase. I6-G008 now leads with Totoro, but "Family" also brings in Cutthroat Island and Space Jam, so moods still have no real data path. The other 6 are scorer or test-set misses.
 
 ## Priorities
 
