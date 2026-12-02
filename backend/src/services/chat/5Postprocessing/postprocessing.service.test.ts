@@ -29,15 +29,42 @@ describe('PostprocessingService.parse', () => {
 
   it('marks a lookup that fails the whitelist or is not JSON as invalid', () => {
 
-    assert.deepEqual(PostprocessingService.parse('x <db>{"op":"filter"}</db>'), { text: 'x', operation: null, invalid: true });
-    assert.deepEqual(PostprocessingService.parse('x <db>{nope</db>'), { text: 'x', operation: null, invalid: true });
+    const noCriteria = { text: 'x', operation: null, invalid: true, error: 'where: filter needs at least one where field' };
+    assert.deepEqual(PostprocessingService.parse('x <db>{"op":"filter"}</db>'), noCriteria);
+    const notJson = { text: 'x', operation: null, invalid: true, error: 'the <db> block is not valid JSON' };
+    assert.deepEqual(PostprocessingService.parse('x <db>{nope</db>'), notJson);
     assert.deepEqual(PostprocessingService.parse('x <db>{"op":"count","sql":"drop"}</db>').invalid, true);
+
+  });
+
+  it('says which field was wrong and what was sent, for the model to correct', () => {
+
+    const { error } = PostprocessingService.parse('x <db>{"op":"filter","where":{"actor":"A","star":"B"}}</db>');
+    const limit = PostprocessingService.parse('x <db>{"op":"top","sort":"year","limit":50}</db>').error;
+
+    assert.match(error ?? '', /^where: Unrecognized key\(s\) in object: 'star'/u);
+    assert.match(limit ?? '', /^limit: .*\(sent 50\)$/u);
+
+  });
+
+  it('reads several names, named titles, exclusions and a bare sort field', () => {
+
+    const reply = '<db>{"op":"top","sort":"box_office","where":{"actor":["Christian Bale","Michael Caine"],'
+      + '"title":["Heat","Up"],"not":{"genre":"War","director":"Christopher Nolan"},"company":"Pixar"}}</db>';
+    const { operation } = PostprocessingService.parse(reply);
+
+    assert.deepEqual(operation?.sort, { field: 'box_office', direction: 'desc' });
+    assert.deepEqual(operation?.where.actor, ['Christian Bale', 'Michael Caine']);
+    assert.deepEqual(operation?.where.title, ['Heat', 'Up']);
+    assert.deepEqual(operation?.where.not, { genre: ['War'], director: ['Christopher Nolan'] });
+    assert.equal(operation?.where.company, 'Pixar');
 
   });
 
   it('returns no operation for a reply without a lookup', () => {
 
-    assert.deepEqual(PostprocessingService.parse('Nolan directed it [F1].'), { text: 'Nolan directed it [F1].', operation: null, invalid: false });
+    const plain = { text: 'Nolan directed it [F1].', operation: null, invalid: false, error: null };
+    assert.deepEqual(PostprocessingService.parse('Nolan directed it [F1].'), plain);
 
   });
 

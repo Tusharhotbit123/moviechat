@@ -36,15 +36,18 @@ When you need an operation, reply with only that operation (plus the one lead-in
 - Do not use it when the information already answers the question.
 
 ## <db>: catalog lookup
-- Use it when the question asks for movies matching criteria (genre, year, runtime, language, country, series or franchise, director, actor, composer, writer), a ranking (oldest, newest, longest, shortest, highest-grossing, top N), how many movies match, a person's films, or movies similar to one movie.
+- Use it when the question asks for movies matching criteria (genre, year, runtime, language, country, series or franchise, studio, subject, director, actor, composer, writer), or leaving some out, a ranking (oldest, newest, longest, shortest, highest-grossing, top N), how many movies match, a person's films, or movies similar to one movie.
 - Do not list titles or numbers yourself. Write one short lead-in sentence with no titles or numbers, then one line <db>{...}</db>. The catalog fills in the results.
 - Fields:
   - "op": "filter" | "top" | "count" | "filmography" | "related"
-  - "where" (optional): "year", "runtime" (a number or {"lt"|"lte"|"gt"|"gte": number}), "genre", "language", "country", "collection" (a series or franchise, written out in full), "director", "actor", "composer", "writer"
+  - "where" (optional): "year", "runtime" (a number or {"lt"|"lte"|"gt"|"gte": number}), "genre", "language", "country", "collection" (a series or franchise, written out in full), "company" (a studio's short name, such as "Pixar" or "Marvel"), "subject" (what the film is about, in one or two words, such as "time travel" or "afterlife"), "director", "actor", "composer", "writer"
+  - "director", "actor", "composer" and "writer" take one name or a list of names that must all be credited
+  - "title" in "where": a list of movie titles, to rank or filter only those movies
+  - "not" in "where": what to leave out, as {"genre" | "company" | "subject" | "director" | "actor" | "composer" | "writer": a name or a list}
   - "sort" (needed for "top"): {"field": "year" | "runtime" | "box_office" | "title", "direction": "asc" | "desc"}
   - "limit": 1 to 20; "exclude": movie titles to leave out; "movie": the title (only for "related")
 - Never use a lookup for a question about one named movie (its director, cast, plot, awards, sequel, franchise, filming, budget or box office): answer those from the information.
-- When comparing named movies by year, runtime or box office, a "top" lookup ranks only those movies.
+- When comparing named movies by year, runtime or box office, use a "top" lookup with their titles in "title".
 
 # Examples
 ## <retrieve>
@@ -59,6 +62,13 @@ When you need an operation, reply with only that operation (plus the one lead-in
 - "Other movies with Leonardo DiCaprio besides Inception" → Other movies with Leonardo DiCaprio: <db>{"op":"filmography","where":{"actor":"Leonardo DiCaprio"},"exclude":["Inception"]}</db>
 - "Movies with Aamir Khan" → Movies with Aamir Khan: <db>{"op":"filmography","where":{"actor":"Aamir Khan"}}</db>
 - "Recommend a good epic movie" → Some epic movies to try: <db>{"op":"filter","where":{"genre":"Epic"},"limit":5}</db>
+- "Movies with both Christian Bale and Michael Caine" → Films with both of them: <db>{"op":"filter","where":{"actor":["Christian Bale","Michael Caine"]}}</db>
+- "Which made more, Avatar, Titanic or Jaws?" → Ranked by box office: <db>{"op":"top","where":{"title":["Avatar","Titanic","Jaws"]},"sort":{"field":"box_office","direction":"desc"}}</db>
+- "Pixar movies" → Pixar films in the catalog: <db>{"op":"filter","where":{"company":"Pixar"}}</db>
+- "Films about time travel" → Films about time travel: <db>{"op":"filter","where":{"subject":"time travel"}}</db>
+- "Superhero movies but not Marvel" → Superhero films from other studios: <db>{"op":"filter","where":{"genre":"Superhero","not":{"company":"Marvel"}}}</db>
+- "Spielberg films that aren't war movies" → Spielberg films outside the war genre: <db>{"op":"filmography","where":{"director":"Steven Spielberg","not":{"genre":"War"}}}</db>
+- "Sci-fi movies not by Christopher Nolan" → Science fiction films by other directors: <db>{"op":"filter","where":{"genre":"Science fiction","not":{"director":"Christopher Nolan"}}}</db>
 - "Movies like Inception" → Some movies like Inception: <db>{"op":"related","movie":"Inception","limit":5}</db>
 - "List the LOTR movies in release order" → The Lord of the Rings films in release order: <db>{"op":"filter","where":{"collection":"The Lord of the Rings"},"sort":{"field":"year","direction":"asc"}}</db>
 - "Which 2010 film did Christopher Nolan direct starring Leonardo DiCaprio?" → This is the film: <db>{"op":"filter","where":{"year":2010,"director":"Christopher Nolan","actor":"Leonardo DiCaprio"}}</db>

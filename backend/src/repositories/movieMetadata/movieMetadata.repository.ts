@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gt, gte, ilike, inArray, isNotNull, lt, lte, notInArray, type SQL, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, gte, ilike, inArray, isNotNull, lt, lte, notInArray, or, type SQL, sql } from 'drizzle-orm';
 import { db } from '@/config';
 import { Genre, KnowledgeChunk, KnowledgeDocument, Movie, MovieAlias, MovieGenre, MoviePerson, Person } from '@drizzle/schema.js';
 import { MovieChunkRepository } from '@/repositories/movieChunks';
@@ -353,7 +353,8 @@ export class MovieMetadataRepository {
         const { operation, movieIds = [] } = req;
         if (operation.op === 'related') {
 
-          const [seed] = await MovieMetadataRepository.lookup({ kind: 'match', text: operation.movie ?? '' });
+          // A title lookup (year given, even as null), so short titles like "Up" or "Heat" resolve too.
+          const [seed] = await MovieMetadataRepository.lookup({ kind: 'match', text: operation.movie ?? '', year: null });
           const node = seed ? await MovieMetadataRepository.lookup({ kind: 'node', id: `movie:${seed.movieId}`, depth: 2 }) : null;
           const ids = (node?.related ?? []).slice(0, operation.limit).map(({ id }) => id.slice('movie:'.length));
           const rows = ids.length ? await db.select().from(Movie).where(inArray(Movie.id, ids)) : [];
@@ -388,44 +389,36 @@ export class MovieMetadataRepository {
 
         }
 
-        for (const [key, role] of [['director', 'DIRECTOR'], ['actor', 'ACTOR'], ['composer', 'COMPOSER'], ['writer', 'WRITER']] as const)
-          if (filters[key] !== undefined)
-            conditions.push(inArray(Movie.id, db
-              .select({ id: MoviePerson.movieId })
-              .from(MoviePerson)
-              .innerJoin(Person, eq(Person.id, MoviePerson.personId))
-              .where(and(eq(MoviePerson.role, role), ilike(Person.name, `%${filters[key]}%`)))));
-        if (filters.genre !== undefined) {
+        const roles = [['director', 'DIRECTOR'], ['actor', 'ACTOR'], ['composer', 'COMPOSER'], ['writer', 'WRITER']] as const;
+        const { not: excluded = {} } = filters;
+        // Several names under one role must all match ("movies with both X and Y"); excluded ones must not.
+        for (const [key, role] of roles) {
 
-          const synonyms: Record<string, string> = {
-            'sci-fi': 'science fiction',
-            'sci fi': 'science fiction',
-            'scifi': 'science fiction',
-            'sf': 'science fiction',
-            'animation': 'animated',
-            'cartoon': 'animated',
-            'biopic': 'biographical',
-            'biography': 'biographical',
-            'rom-com': 'romantic comedy',
-            'rom com': 'romantic comedy',
-            'romcom': 'romantic comedy',
-            'mafia': 'gangster',
-            'mob': 'gangster',
-            'super hero': 'superhero',
-            'whodunit': 'mystery',
-            'scary': 'horror',
-            'funny': 'comedy',
-          };
-          const genre = filters.genre.trim().toLocaleLowerCase();
-          const singular = genre.endsWith('ies')
-            ? `${genre.slice(0, -3)}y`
-            : genre.endsWith('s') && !genre.endsWith('ss') ? genre.slice(0, -1) : genre;
-          const name = synonyms[genre] ?? synonyms[singular] ?? singular;
-          conditions.push(inArray(Movie.id, db
-            .select({ id: MovieGenre.movieId })
-            .from(MovieGenre)
-            .innerJoin(Genre, eq(Genre.id, MovieGenre.genreId))
-            .where(ilike(Genre.name, `%${name}%`))));
+          for (const person of filters[key] ?? [])
+            conditions.push(inArray(Movie.id, MovieMetadataRepository.credited(role, person)));
+          if (excluded[key]?.length)
+            conditions.push(notInArray(Movie.id, MovieMetadataRepository.credited(role, excluded[key])));
+
+        }
+        const { genre } = filters;
+        if (genre !== undefined) conditions.push(inArray(Movie.id, MovieMetadataRepository.inGenre([genre])));
+        if (excluded.genre?.length)
+          conditions.push(notInArray(Movie.id, MovieMetadataRepository.inGenre(excluded.genre)));
+        for (const [key, column] of [['company', Movie.companies], ['subject', Movie.subjects]] as const) {
+
+          const wanted = filters[key];
+          if (wanted !== undefined) conditions.push(MovieMetadataRepository.tagged(column, [wanted]));
+          if (excluded[key]?.length) conditions.push(sql`not ${MovieMetadataRepository.tagged(column, excluded[key])}`);
+
+        }
+
+        // Named movies to rank or filter ("which of X, Y and Z made the most?").
+        if (filters.title) {
+
+          const named = await Promise.all(filters.title.map((title) =>
+            MovieMetadataRepository.lookup({ kind: 'match', text: title, year: null })));
+          const ids = named.flatMap(([match]) => (match ? [match.movieId] : []));
+          conditions.push(ids.length ? inArray(Movie.id, ids) : sql`false`);
 
         }
 
@@ -473,6 +466,86 @@ export class MovieMetadataRepository {
 
       }
     }
+
+  }
+
+  /** Movies crediting any of the people in a role; names match without case or accents ("Andy Garcia" = "Andy García"). */
+  private static credited(role: 'DIRECTOR' | 'ACTOR' | 'COMPOSER' | 'WRITER', names: string | readonly string[]) {
+
+    const keys = (Array.isArray(names) ? names : [names]).map((name) =>
+      sql`${Person.nameKey} like '%' || lower(regexp_replace(trim(unaccent(${name})), '\\s+', ' ', 'g')) || '%'`);
+    const movies = db
+      .select({ id: MoviePerson.movieId })
+      .from(MoviePerson)
+      .innerJoin(Person, eq(Person.id, MoviePerson.personId))
+      .where(and(eq(MoviePerson.role, role), or(...keys)));
+
+    return movies;
+
+  }
+
+  /** Movies in any of the genres, read through everyday synonyms and plurals ("sci-fi", "cartoons", "comedies"). */
+  private static inGenre(genres: readonly string[]) {
+
+    const synonyms: Record<string, string> = {
+      'sci-fi': 'science fiction',
+      'sci fi': 'science fiction',
+      'scifi': 'science fiction',
+      'sf': 'science fiction',
+      'animation': 'animated',
+      'cartoon': 'animated',
+      'biopic': 'biographical',
+      'biography': 'biographical',
+      'rom-com': 'romantic comedy',
+      'rom com': 'romantic comedy',
+      'romcom': 'romantic comedy',
+      'mafia': 'gangster',
+      'mob': 'gangster',
+      'super hero': 'superhero',
+      'whodunit': 'mystery',
+      'scary': 'horror',
+      'funny': 'comedy',
+    };
+    const patterns = genres.map((raw) => {
+
+      const genre = raw.trim().toLocaleLowerCase();
+      const singular = genre.endsWith('ies')
+        ? `${genre.slice(0, -3)}y`
+        : genre.endsWith('s') && !genre.endsWith('ss') ? genre.slice(0, -1) : genre;
+      const pattern = ilike(Genre.name, `%${synonyms[genre] ?? synonyms[singular] ?? singular}%`);
+
+      return pattern;
+
+    });
+    const movies = db
+      .select({ id: MovieGenre.movieId })
+      .from(MovieGenre)
+      .innerJoin(Genre, eq(Genre.id, MovieGenre.genreId))
+      .where(or(...patterns));
+
+    return movies;
+
+  }
+
+  /** Whether a studio or subject list holds any of the values, as a word match without case, accents or plurals. */
+  private static tagged(column: typeof Movie.companies | typeof Movie.subjects, values: readonly string[]): SQL {
+
+    // Every word of a value must be in one tag, read in the singular: "dreams" finds "dream world", "Marvel" finds
+    // "Marvel Studios" and "Marvel Enterprises".
+    const matches = values.map((value) => and(...value.trim().split(/\s+/u).map((raw) => {
+
+      const word = raw.toLocaleLowerCase();
+      const singular = word.length > 3 && word.endsWith('ies')
+        ? `${word.slice(0, -3)}y`
+        : word.length > 3 && word.endsWith('s') && !word.endsWith('ss') ? word.slice(0, -1) : word;
+      const match = sql`unaccent(tag) ilike '%' || unaccent(${singular}) || '%'`;
+
+      return match;
+
+    })));
+    const condition = sql`exists (select 1 from unnest(${column}) as tag where ${or(...matches)})`;
+
+    return condition;
 
   }
 

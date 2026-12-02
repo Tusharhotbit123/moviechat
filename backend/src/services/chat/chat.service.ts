@@ -9,6 +9,7 @@ import { type RetrievalResult, RetrievalService } from './2Retrieval/retrieval.s
 
 /** Lead-in used when the model's own lead-in for a DB list fails grounding. */
 const DB_LEAD = 'Here is what I found in the catalog:';
+const DB_FAILED = 'I couldn\'t run that lookup on the catalog. Could you rephrase the question?';
 const FAILED = 'The answer service is temporarily unavailable. Please try again.';
 const NOT_FOUND = 'I couldn\'t find that in the knowledge base.';
 const CITATION = /\[(F?\d+)\]/gu;
@@ -16,6 +17,8 @@ const RETRIEVE_TAG = /<retrieve\b([^>]*?)\/?>/iu;
 const FACT_LIKE = /\d|"[^"\n]{2,80}"|“[^”\n]{2,80}”|\*\*[^*\n]{2,80}\*\*/u;
 /** How many times one turn may fetch more information the model asked for with <retrieve>. */
 const RETRIEVE_ROUNDS = 3;
+/** How many times a <db> lookup the catalog can't run goes back to the model for a corrected one. */
+const DB_RETRIES = 1;
 /** Movies whose catalog facts go in the prompt: matched movies first, then the chunks' movies. */
 const FACT_MOVIES = 3;
 
@@ -104,10 +107,26 @@ export class ChatService {
 
       }
 
-      const { retrieval, prompt, generation } = turn;
+      const { retrieval, prompt } = turn;
+      let { generation } = turn;
 
       // A <db> block is the model's catalog lookup; grounding checks only the model's own text.
-      const parsed = PostprocessingService.parse(generation.text);
+      // A lookup the catalog can't run goes back to the model with the reason (field, what it sent, what is allowed)
+      // for a corrected one, up to DB_RETRIES times, as tool-use APIs do with a failed tool call.
+      let parsed = PostprocessingService.parse(generation.text);
+      const dbErrors: string[] = [];
+      for (let retry = 0; parsed.invalid && retry < DB_RETRIES; retry++) {
+
+        dbErrors.push(parsed.error ?? 'invalid lookup');
+        generation = await GenerationService.reply({
+          ...prompt,
+          history: [...prompt.history, { role: 'user', content: prompt.userPrompt }, { role: 'assistant', content: generation.text }],
+          userPrompt: `That <db> lookup could not run: ${parsed.error}. Reply again with a corrected <db> block, `
+            + 'or answer without one if the lookup cannot express the question.',
+        });
+        parsed = PostprocessingService.parse(generation.text);
+
+      }
       const grounding = ChatService.ground(parsed.text, prompt.references);
       const operation = parsed.operation;
       const dbResult = operation
@@ -115,16 +134,21 @@ export class ChatService {
         ? await MovieMetadataRepository.lookup({
             kind: 'query',
             operation,
+            // Without named titles in the lookup, the movies the question names are the ones compared.
             movieIds:
-              retrieval.matched.length > 1 && operation.op !== 'filmography' && operation.op !== 'related'
+              retrieval.matched.length > 1 && !operation.where.title && operation.op !== 'filmography' && operation.op !== 'related'
                 ? retrieval.matched.map(({ movieId }) => movieId)
                 : [],
           })
         : null;
 
-      // An invalid lookup is ignored: the model's own (grounded) text stands.
+      // A lookup still invalid after the retries is dropped. The model's own text stands, unless it is only the
+      // lead-in to the list that never came ("Films with both of them:").
       const lead = grounding.grounded && grounding.answer !== NOT_FOUND ? grounding.answer : DB_LEAD;
-      const answer = operation && dbResult ? `${lead}\n${PostprocessingService.listRows(operation, dbResult)}` : grounding.answer;
+      const dangling = parsed.invalid && (!parsed.text.trim() || /:\s*$/u.test(parsed.text));
+      const answer = operation && dbResult
+        ? `${lead}\n${PostprocessingService.listRows(operation, dbResult)}`
+        : dangling ? DB_FAILED : grounding.answer;
       const { message, cited } = PostprocessingService.finish(answer, prompt.references);
       const sources = [
         ...cited.map((reference) => ({
@@ -149,7 +173,7 @@ export class ChatService {
       const emptyLookup = operation !== null && operation.op !== 'count' && !dbResult?.rows.length;
 
       return {
-        status: message === NOT_FOUND || emptyLookup ? 'INSUFFICIENT_EVIDENCE' : 'SUCCESS',
+        status: message === NOT_FOUND || message === DB_FAILED || emptyLookup ? 'INSUFFICIENT_EVIDENCE' : 'SUCCESS',
         answer: message,
         sources,
         metadata: {
@@ -161,6 +185,7 @@ export class ChatService {
           droppedByFloor: retrieval.droppedByFloor,
           grounded: grounding.grounded,
           ...(operation ? { dbOperation: operation, dbRows: dbResult?.rows.length ?? 0 } : {}),
+          ...(dbErrors.length ? { dbErrors } : {}),
           ...(parsed.invalid ? { dbOperationInvalid: true } : {}),
         },
         generation,

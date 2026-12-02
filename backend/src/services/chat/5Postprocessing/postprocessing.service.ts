@@ -17,6 +17,11 @@ const range = z.union([
     .refine((value) => Object.keys(value).length > 0),
 ]);
 const name = z.string().trim().min(1).max(120);
+/** One name or several; a lookup with several needs all of them ("movies with both X and Y"). */
+const names = z
+  .union([name, z.array(name).min(1).max(5)])
+  .transform((value) => (Array.isArray(value) ? value : [value]));
+const people = { director: names, actor: names, composer: names, writer: names };
 const operationSchema = z
   .object({
     op: z.enum(['filter', 'top', 'count', 'filmography', 'related']),
@@ -28,18 +33,23 @@ const operationSchema = z
         language: name,
         country: name,
         collection: name,
-        director: name,
-        actor: name,
-        composer: name,
-        writer: name,
+        company: name,
+        subject: name,
+        ...people,
+        title: z.array(name).min(1).max(10),
+        not: z.object({ genre: names, company: names, subject: names, ...people }).partial().strict(),
       })
       .partial()
       .strict()
       .default({}),
-    sort: z
-      .object({ field: z.enum(['year', 'runtime', 'box_office', 'title']), direction: z.enum(['asc', 'desc']).default('desc') })
-      .strict()
-      .optional(),
+    // "box_office" on its own is read as {"field": "box_office"}.
+    sort: z.preprocess(
+      (value) => (typeof value === 'string' ? { field: value } : value),
+      z
+        .object({ field: z.enum(['year', 'runtime', 'box_office', 'title']), direction: z.enum(['asc', 'desc']).default('desc') })
+        .strict()
+        .optional(),
+    ),
     limit: z.number().int().min(1).max(20).default(10),
     exclude: z.array(name).max(10).default([]),
     movie: name.optional(),
@@ -48,10 +58,10 @@ const operationSchema = z
   .superRefine(({ op, where, sort, movie }, context) => {
 
     const hasCriteria = Object.keys(where).length > 0;
-    if (op === 'related' && !movie) context.addIssue({ code: 'custom', message: 'related needs a movie' });
-    if (op === 'top' && !sort) context.addIssue({ code: 'custom', message: 'top needs a sort' });
+    if (op === 'related' && !movie) context.addIssue({ code: 'custom', path: ['movie'], message: 'related needs a movie' });
+    if (op === 'top' && !sort) context.addIssue({ code: 'custom', path: ['sort'], message: 'top needs a sort' });
     if ((op === 'filter' || op === 'filmography') && !hasCriteria)
-      context.addIssue({ code: 'custom', message: `${op} needs at least one where field` });
+      context.addIssue({ code: 'custom', path: ['where'], message: `${op} needs at least one where field` });
 
   });
 
@@ -68,27 +78,47 @@ export type DbRow = Readonly<{
 
 export type DbResult = Readonly<{ rows: readonly DbRow[]; count: number | null }>;
 
-export type ParsedReply = Readonly<{ text: string; operation: DbOperation | null; invalid: boolean }>;
+/** `error` says why a <db> lookup was refused (field, what was sent, what is allowed), so the model can fix it. */
+type ReadOperation = Readonly<{ operation: DbOperation | null; error: string | null }>;
+export type ParsedReply = ReadOperation & Readonly<{ text: string; invalid: boolean }>;
 
 type Ref = Readonly<{ ref: string }>;
 type Finished<T extends Ref> = Readonly<{ message: string; cited: readonly T[] }>;
 
 export class PostprocessingService {
 
-  private static readOperation(json: string): DbOperation | null {
+  private static readOperation(json: string): ReadOperation {
 
+    let value: unknown;
     try {
 
-      const parsed = operationSchema.safeParse(JSON.parse(json));
-      const operation = parsed.success ? parsed.data : null;
-
-      return operation;
+      value = JSON.parse(json);
 
     } catch {
 
-      return null;
+      const notJson: ReadOperation = { operation: null, error: 'the <db> block is not valid JSON' };
+
+      return notJson;
 
     }
+    const parsed = operationSchema.safeParse(value);
+    const issues = parsed.success
+      ? []
+      : parsed.error.issues.map((issue) => {
+
+          const field = issue.path.join('.') || 'operation';
+          const sent = issue.path.reduce<unknown>((node, key) =>
+            (node && typeof node === 'object' ? (node as Record<string | number, unknown>)[key] : undefined), value);
+          const shown = sent === undefined ? '' : ` (sent ${JSON.stringify(sent).slice(0, 80)})`;
+
+          const described = `${field}: ${issue.message}${shown}`;
+
+          return described;
+
+        });
+    const read: ReadOperation = { operation: parsed.success ? parsed.data : null, error: issues.length ? issues.join('; ') : null };
+
+    return read;
 
   }
 
@@ -182,10 +212,11 @@ export class PostprocessingService {
   static parse(reply: string): ParsedReply {
 
     const json = DB_TAG.exec(reply)?.[1];
-    const operation = json === undefined ? null : PostprocessingService.readOperation(json);
+    const read = json === undefined ? null : PostprocessingService.readOperation(json);
+    const { operation = null, error = null } = read ?? {};
     const text = PostprocessingService.normalizeCitations(reply.replace(DB_TAG, ''));
 
-    const parsed: ParsedReply = { text, operation, invalid: json !== undefined && !operation };
+    const parsed: ParsedReply = { text, operation, invalid: json !== undefined && !operation, error };
 
     return parsed;
 
