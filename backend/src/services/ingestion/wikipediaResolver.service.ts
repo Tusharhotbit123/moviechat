@@ -3,13 +3,13 @@ import { env } from '@/config';
 import { MediaWikiGateway } from './mediawiki.gateway.js';
 import type { MovieCsvRow, WikipediaPage } from './types.js';
 
-const WIKIDATA_API_URL = 'https://www.wikidata.org/w/api.php';
+export const WIKIDATA_API_URL = 'https://www.wikidata.org/w/api.php';
 const PART_OF_SERIES = 'P179';
 const INSTANCE_OF = 'P31';
 const LIST_ARTICLE = 'Q13406463';
 const ARTICLES = new Set(['the', 'a', 'an', 'of', 'and', 'part', 'film', 'movie']);
 
-export type Extras = Pick<WikipediaPage, 'aliases' | 'series'>;
+export type Extras = Pick<WikipediaPage, 'aliases' | 'series' | 'wikidataId'>;
 type Claim = { mainsnak?: { datavalue?: { value?: { id?: string } } } };
 type Entity = { claims?: Record<string, Claim[]>; labels?: { en?: { value?: string } } };
 type Entities = { entities?: Record<string, Entity> };
@@ -84,6 +84,7 @@ export class WikipediaResolver {
       html: parsed.text ?? '',
       aliases: [],
       series: null,
+      wikidataId: null,
     };
 
   }
@@ -96,7 +97,7 @@ export class WikipediaResolver {
     const aliases = WikipediaResolver.aliases(title, (page?.redirects ?? []).map((redirect) => redirect.title));
     const item = page?.pageprops?.wikibase_item;
     const series = item ? await WikipediaResolver.series(item) : null;
-    const extras: Extras = { aliases, series };
+    const extras: Extras = { aliases, series, wikidataId: item ?? null };
 
     return extras;
 

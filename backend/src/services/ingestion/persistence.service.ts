@@ -5,11 +5,12 @@ import { db, type Transaction } from '@/config';
 import { ChunkGenerator } from './chunkGenerator.service.js';
 import { LocalEmbeddingService } from './localEmbedding.service.js';
 import type { WikipediaChunk, WikipediaMovie, WikipediaPage } from './types.js';
+import { WikipediaMovieMapper } from './wikipediaMovie.mapper.js';
 
 /** Writes one ingested movie: catalog rows, its knowledge document and its embedded chunks, in one transaction. */
 export class WikipediaPersistenceService {
 
-  /** The stored document id when this exact page revision is already stored with the current embedding model. */
+  /** The stored document id when this exact page revision is already stored with the current embedding model and mapping. */
   static async isUnchanged(pageId: number, revisionId: number): Promise<string | null> {
 
     const [document] = await db
@@ -27,6 +28,7 @@ export class WikipediaPersistenceService {
       && document.movieId
       && metadata?.revisionId === revisionId
       && metadata.embeddingModel === LocalEmbeddingService.fingerprint
+      && metadata.mapperVersion === WikipediaMovieMapper.version
       ? document.id
       : null;
 
@@ -45,6 +47,7 @@ export class WikipediaPersistenceService {
       pageId: movie.pageId,
       revisionId: movie.revisionId,
       infobox: movie.infobox,
+      mapperVersion: WikipediaMovieMapper.version,
       ...embedding,
     };
     const contentHash = createHash('sha256').update(chunks.map((chunk) => chunk.content).join('\n')).digest('hex');
@@ -126,6 +129,9 @@ export class WikipediaPersistenceService {
       collection: movie.collection,
       budget: movie.budget,
       boxOffice: movie.boxOffice,
+      companies: movie.companies,
+      subjects: movie.subjects,
+      wikidataId: movie.wikidataId,
     };
     const [stored] = await transaction
       .insert(Movie)
@@ -147,8 +153,10 @@ export class WikipediaPersistenceService {
 
     for (const { name, role } of movie.people) {
 
-      const [person] = await transaction.insert(Person).values({ name }).onConflictDoUpdate({ target: Person.name, set: { name: sql`excluded.name` } }).returning({ id: Person.id });
-      await transaction.insert(MoviePerson).values({ movieId, personId: person!.id, role });
+      // Matched on the accent-free key, so a spelling variant reuses the existing person (and keeps its spelling).
+      const nameKey = sql`lower(regexp_replace(trim(unaccent(${name})), '\\s+', ' ', 'g'))`;
+      const [person] = await transaction.insert(Person).values({ name, nameKey }).onConflictDoUpdate({ target: Person.nameKey, set: { nameKey: sql`excluded.name_key` } }).returning({ id: Person.id });
+      await transaction.insert(MoviePerson).values({ movieId, personId: person!.id, role }).onConflictDoNothing();
 
     }
 

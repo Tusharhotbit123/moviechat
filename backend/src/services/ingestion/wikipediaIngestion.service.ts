@@ -7,6 +7,7 @@ import { CsvManifest } from './csvManifest.js';
 import { MediaWikiGateway } from './mediawiki.gateway.js';
 import { WikipediaPersistenceService } from './persistence.service.js';
 import { WikipediaContentExtractor } from './wikipediaContent.extractor.js';
+import { WikidataFactsService } from './wikidataFacts.service.js';
 import { WikipediaMovieMapper } from './wikipediaMovie.mapper.js';
 import type { ExtractedWikipediaMovie, IngestionCheckpointResult, IngestionEvent, IngestionRunResult, MovieCsvRow } from './types.js';
 import { WikipediaResolver } from './wikipediaResolver.service.js';
@@ -92,10 +93,12 @@ export class WikipediaIngestionService {
             await log?.(`Extracting infobox and article sections from ${page.title}`);
             const infobox = WikipediaContentExtractor.extractInfobox(page.wikitext);
             const extractedSections = WikipediaContentExtractor.extractSections(page.html);
+            const wikidata = await WikidataFactsService.fetch(page.wikidataId);
             const movie: ExtractedWikipediaMovie = {
               input: row,
               page,
               infobox,
+              wikidata,
               // Order 0 is the infobox, which the chunk generator builds from `infobox`.
               sections: extractedSections.map((section) => ({
                 ...section,

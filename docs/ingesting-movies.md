@@ -47,7 +47,10 @@ A bad CSV is rejected with `400` and every problem listed by row. Otherwise the 
 
 ## 4. Things to know
 
-- **Unchanged articles are skipped.** If a movie was already ingested and its Wikipedia article hasn't changed since, the run skips it, and **its catalog row is not refreshed**. Known wrong values (for example *Aliens* stored as 1979, from an earlier CSV) won't fix themselves. To re-ingest a movie, delete its knowledge document first, or fix the row directly.
+- **Unchanged articles are skipped**, but only when the article revision, the embedding model and the mapping version (`WikipediaMovieMapper.version`) all match. Raise the mapping version after changing how fields are read, and the next run re-processes every movie.
+- **Wikidata fills the gaps.** Each film's Wikidata item supplies studios (`companies`) and themes (`subjects`). It also fills the release date, runtime, budget, box office, directors and cast when the infobox has nothing usable. Genres come from the article's first sentence, plus the broad genre each one implies (a heist film is also Crime, a space opera Science fiction, a romantic comedy Romance). Wikidata adds only the broad genres it states reliably and first sentences often leave out: War, Drama, Family, Biographical, Historical, Western and Documentary. It never adds War to a science fiction film, because there the war is fictional. Its other genres are used only when the first sentence names none.
+- **Titles in two scripts** ("Солярис" over "Solaris") keep the line that matches the page title.
+- **People are matched without accents**, so "Andy García" and "Andy Garcia" are one person (`people.name_key`).
 - **Rate limits.** Ingestion throttles itself against Wikipedia (`MEDIAWIKI_*` settings in `.env`) and retries on errors, so 100 movies take a few minutes.
 - **Wrong article.** If a title is ambiguous and the run picks the wrong article (it searches "title year film"), check the year in the CSV first; it's the main disambiguator.
 

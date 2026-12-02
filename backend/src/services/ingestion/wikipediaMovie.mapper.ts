@@ -3,6 +3,9 @@ import type { ExtractedWikipediaMovie, WikipediaMovie, WikipediaPersonRole } fro
 /** Turns an extracted Wikipedia page into a structured movie record (credits, money, dates, genres, awards). */
 export class WikipediaMovieMapper {
 
+  /** Bump when mapping changes: stored movies with an older version are re-ingested instead of skipped. */
+  static readonly version = 3;
+
   /** Genre terms as Wikipedia writes them in a film's defining sentence; longer terms first so they're taken whole. */
   private static readonly genreTerms = [
     'science fiction',
@@ -88,27 +91,46 @@ export class WikipediaMovieMapper {
     'dance',
   ].sort((left, right) => right.length - left.length);
 
-  private static readonly leadKeywords = [
-    'action',
-    'adventure',
-    'animation',
-    'biographical',
-    'comedy',
-    'crime',
-    'documentary',
-    'drama',
-    'fantasy',
-    'historical',
-    'horror',
-    'musical',
-    'mystery',
-    'romance',
-    'science fiction',
-    'sci-fi',
-    'thriller',
-    'war',
-    'western',
-  ];
+  /** The broad genre a narrower one belongs to, where the name doesn't already contain it: a heist film is a crime film. */
+  private static readonly implied: Record<string, string> = {
+    'gangster': 'Crime',
+    'heist': 'Crime',
+    'noir': 'Crime',
+    'neo noir': 'Crime',
+    'film noir': 'Crime',
+    'buddy cop': 'Crime',
+    'dystopian': 'Science fiction',
+    'post apocalyptic': 'Science fiction',
+    'apocalyptic': 'Science fiction',
+    'space opera': 'Science fiction',
+    'kaiju': 'Science fiction',
+    'romantic': 'Romance',
+    'romantic comedy': 'Romance',
+    'romantic drama': 'Romance',
+    'satire': 'Comedy',
+    'satirical': 'Comedy',
+    'mockumentary': 'Comedy',
+    'anime': 'Animated',
+    'slasher': 'Horror',
+  };
+
+  /**
+   * Broad genres Wikidata states reliably and a defining sentence often leaves out ("an epic historical drama" about a
+   * war). Its other genres are too loose to add (Whiplash a musical, Memento horror), so they only stand in when the
+   * sentence names none.
+   */
+  private static readonly wikidataBroad: Record<string, string> = {
+    'war': 'War',
+    'war drama': 'War',
+    'anti-war': 'War',
+    'drama': 'Drama',
+    'family': 'Family',
+    'children\'s': 'Family',
+    'biographical': 'Biographical',
+    'historical': 'Historical',
+    'western': 'Western',
+    'documentary': 'Documentary',
+  };
 
   private static readonly peopleFields: Array<[WikipediaPersonRole, string[]]> = [
     ['DIRECTOR', ['director', 'directed_by']],
@@ -122,32 +144,47 @@ export class WikipediaMovieMapper {
 
   static map(movie: ExtractedWikipediaMovie): WikipediaMovie {
 
-    const { infobox } = movie;
-    const released = WikipediaMovieMapper.date(infobox.released ?? infobox.release_date);
+    const { infobox, wikidata } = movie;
+    // The infobox is what the article shows; Wikidata fills a field only when the infobox has nothing usable.
+    const written = WikipediaMovieMapper.date(infobox.released ?? infobox.release_date);
+    const released = written ?? wikidata?.releaseDate ?? null;
     const lead = movie.sections.find((section) => section.name === 'Lead')?.content ?? null;
-    const people = WikipediaMovieMapper.peopleFields.flatMap(([role, fields]) =>
-      [...new Set(fields.flatMap((field) => WikipediaMovieMapper.split(infobox[field])))]
-        .map((name) => ({ name, role })));
+    const fallback: Partial<Record<WikipediaPersonRole, string[]>>
+      = { DIRECTOR: wikidata?.directors ?? [], ACTOR: wikidata?.cast ?? [] };
+    const people = WikipediaMovieMapper.peopleFields.flatMap(([role, fields]) => {
+
+      const named = [...new Set(fields.flatMap((field) => WikipediaMovieMapper.split(infobox[field])))];
+      const credits = (named.length ? named : fallback[role] ?? []).map((name) => ({ name, role }));
+
+      return credits;
+
+    });
+    const studio = infobox.production_companies ?? infobox.production_company ?? infobox.studio;
+    // "Warner Bros. Pictures, Inc." splits on the comma; a bare company suffix is not a company.
+    const studios = WikipediaMovieMapper.split(studio).filter((name) => !/^(?:inc|ltd|llc|co|corp)\.?$/iu.test(name));
 
     return {
-      title: WikipediaMovieMapper.singleLine(infobox.name || movie.input.title),
+      title: WikipediaMovieMapper.title(infobox.name, movie.page.title || movie.input.title),
       originalTitle: infobox.original_title ? WikipediaMovieMapper.singleLine(infobox.original_title) : null,
       overview: lead,
       releaseDate: released,
       releaseYear: released?.getUTCFullYear() ?? movie.input.year,
-      runtimeMinutes: WikipediaMovieMapper.minutes(infobox.runtime),
+      runtimeMinutes: WikipediaMovieMapper.minutes(infobox.runtime) ?? wikidata?.runtimeMinutes ?? null,
       language: WikipediaMovieMapper.split(infobox.language)[0] ?? null,
       country: WikipediaMovieMapper.split(infobox.country)[0] ?? null,
       certification: infobox.rating ?? infobox.certification ?? null,
       collection: movie.page.series ?? infobox.series ?? infobox.collection ?? null,
       aliases: movie.page.aliases,
-      budget: WikipediaMovieMapper.money(infobox.budget),
-      boxOffice: WikipediaMovieMapper.money(infobox.gross ?? infobox.box_office),
+      budget: WikipediaMovieMapper.money(infobox.budget) ?? wikidata?.budget ?? null,
+      boxOffice: WikipediaMovieMapper.money(infobox.gross ?? infobox.box_office) ?? wikidata?.boxOffice ?? null,
+      companies: [...new Set([...studios, ...wikidata?.companies ?? []])],
+      subjects: wikidata?.subjects ?? [],
+      wikidataId: movie.page.wikidataId,
       wikipediaUrl: movie.page.sourceUrl,
       pageId: movie.page.pageId,
       revisionId: movie.page.revisionId,
       imdbId: movie.input.imdbId ?? null,
-      genres: WikipediaMovieMapper.genres(infobox, lead),
+      genres: WikipediaMovieMapper.genres(infobox, lead, wikidata?.genres ?? []),
       people,
       awards: WikipediaMovieMapper.awards(movie),
       sections: movie.sections,
@@ -165,6 +202,21 @@ export class WikipediaMovieMapper {
 
   }
 
+  /**
+   * The infobox name, or the page title without its "(1972 film)" part. A name given in two scripts ("Солярис" over
+   * "Solaris") keeps the line that matches the page title, else its first line.
+   */
+  private static title(name: string | undefined, pageTitle: string): string {
+
+    const plain = pageTitle.replace(/\s*\([^)]*\)\s*$/u, '').trim();
+    const lines = (name ?? '').split('\n').map((line) => WikipediaMovieMapper.singleLine(line)).filter(Boolean);
+    const matching = lines.find((line) => line.toLocaleLowerCase() === plain.toLocaleLowerCase());
+    const title = matching ?? lines[0] ?? plain;
+
+    return title;
+
+  }
+
   private static singleLine(value: string): string {
 
     return value.replace(/\s+/g, ' ').trim();
@@ -179,17 +231,24 @@ export class WikipediaMovieMapper {
 
   }
 
-  /** First US-dollar figure: "₩377.3 billion ($258.1 million)" → $258.1 million; a range keeps its unit; no "$" → null. */
+  /**
+   * First US-dollar figure, the low end of a range: "₩377.3 billion ($258.1 million)" → $258.1 million;
+   * "$131.1–183.3 million" → $131.1 million. A unit after the range applies to the low end only when that end is
+   * written short ("$40–42 million"), never to a full number ("$878,000–$1 million" stays $878,000). No "$" → null.
+   */
   private static money(value?: string): bigint | null {
 
     const match = value
       ?.replace(/,/g, '')
-      .match(/\$\s*(\d+(?:\.\d+)?)(?:\s*[–—-]\s*\$?\d+(?:\.\d+)?)?\s*(million|billion)?/i);
+      .match(/\$\s*(\d+(?:\.\d+)?)\s*(million|billion)?(?:\s*[–—-]\s*\$?\d+(?:\.\d+)?\s*(million|billion)?)?/i);
     if (!match?.[1]) return null;
-    const multiplier = match[2]?.toLowerCase() === 'billion' ? 1_000_000_000 : match[2] ? 1_000_000 : 1;
-    const amount = Math.round(Number(match[1]) * multiplier);
+    const low = Number(match[1]);
+    const unit = (match[2] ?? (low < 1000 ? match[3] : undefined))?.toLowerCase();
+    const multiplier = unit === 'billion' ? 1_000_000_000 : unit === 'million' ? 1_000_000 : 1;
+    const amount = Math.round(low * multiplier);
+    const dollars = Number.isSafeInteger(amount) && amount > 0 ? BigInt(amount) : null;
 
-    return Number.isSafeInteger(amount) ? BigInt(amount) : null;
+    return dollars;
 
   }
 
@@ -207,10 +266,11 @@ export class WikipediaMovieMapper {
   }
 
   /**
-   * Genres from Wikipedia only: an explicit infobox genre wins; otherwise the genre terms of the lead's defining sentence
-   * ("is a 2010 science fiction action film"), in order, then genre keywords found anywhere in the lead.
+   * Genres, as Wikipedia's film style guide asks the first sentence to state them ("is a 2010 science fiction action
+   * film"): an explicit infobox genre wins, then the genre terms of that sentence in order, then Wikidata's genres.
+   * Genre words elsewhere in the lead are ignored: they describe other films ("the sequel to the 1979 horror film").
    */
-  private static genres(infobox: Record<string, string>, lead: string | null): string[] {
+  private static genres(infobox: Record<string, string>, lead: string | null, wikidata: string[]): string[] {
 
     const explicit = WikipediaMovieMapper.split(infobox.genre ?? infobox.genres);
     if (explicit.length) return [...new Set(explicit)];
@@ -222,21 +282,24 @@ export class WikipediaMovieMapper {
         if (joiner === '-' && !term.includes(' ')) continue;
         const match = new RegExp(`\\b${term.replace(/ /gu, joiner)}\\b`, 'u').exec(phrase);
         if (!match) continue;
-        found.push({ at: match.index, label: match[0] });
+        found.push({ at: match.index, label: term });
         phrase = `${phrase.slice(0, match.index)}${' '.repeat(match[0].length)}${phrase.slice(match.index + match[0].length)}`;
 
       }
 
-    const defining = found
-      .sort((left, right) => left.at - right.at)
-      .map(({ label }) => `${label.charAt(0).toLocaleUpperCase()}${label.slice(1)}`);
-    const keywords = WikipediaMovieMapper.leadKeywords
-      .filter((genre) => new RegExp(`\\b${genre.replace('-', '[- ]')}\\b`, 'iu').test(lead ?? ''))
-      .map((genre) =>
-        genre === 'sci-fi' || genre === 'science fiction' ? 'Science fiction' : `${genre.charAt(0).toLocaleUpperCase()}${genre.slice(1)}`)
-      .filter((genre) => !(genre === 'Animation' && defining.includes('Animated')));
+    const terms = found.sort((left, right) => left.at - right.at).map(({ label }) => label);
+    const defining = [
+      ...terms.map((term) => `${term.charAt(0).toLocaleUpperCase()}${term.slice(1)}`),
+      ...terms.flatMap((term) => WikipediaMovieMapper.implied[term] ?? []),
+    ];
+    // Wikidata's "war" in science fiction is a fictional war (Aliens, Battleship), not a war film.
+    const fictional = defining.includes('Science fiction');
+    const broad = wikidata
+      .flatMap((genre) => WikipediaMovieMapper.wikidataBroad[genre.toLocaleLowerCase()] ?? [])
+      .filter((genre) => !(fictional && genre === 'War'));
+    const genres = [...new Set(defining.length ? [...defining, ...broad] : wikidata)];
 
-    return [...new Set([...defining, ...keywords])];
+    return genres;
 
   }
 

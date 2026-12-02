@@ -132,17 +132,52 @@ export class WikipediaContentExtractor {
 
   private static cleanWiki(value: string): string {
 
-    return WikipediaContentExtractor.plainText(
-      value
-        .replace(/<!--[^]*?-->/g, ' ')
-        .replace(/<ref\b[^>]*>[\s\S]*?<\/ref>|<ref\b[^>]*\/\s*>/gi, ' ')
-        .replace(/\[\[(?:[^\]|]+\|)?([^\]]+)\]\]/g, '$1')
-        .replace(/\[https?:\/\/\S+\s+([^\]]+)\]/g, '$1')
-        .replace(/'{2,5}/g, '')
-        .replace(/\{\{\s*(?:nowrap|plain\s*list|flat\s*list|hlist|ubl|unbulleted\s*list|bulleted\s*list)\s*\|([^{}]*)\}\}/gi, '$1')
-        .replace(/^[ \t]*[*#:;]+[ \t]*/gmu, '')
-        .replace(/\{\{[^{}]*\}\}/g, ' '),
-    );
+    let text = value
+      .replace(/<!--[^]*?-->/g, ' ')
+      .replace(/<ref\b[^>]*>[\s\S]*?<\/ref>|<ref\b[^>]*\/\s*>/gi, ' ')
+      .replace(/\[\[(?:[^\]|]+\|)?([^\]]+)\]\]/g, '$1')
+      .replace(/\[https?:\/\/\S+\s+([^\]]+)\]/g, '$1')
+      .replace(/'{2,5}/g, '');
+    // Innermost templates first, until none are left: a list inside a list, or a date inside a list, expands cleanly
+    // instead of leaving "{{Plainlist|" or "}}" behind.
+    for (let previous = ''; previous !== text;) {
+
+      previous = text;
+      text = text.replace(/\{\{([^{}]*)\}\}/gu, (_match, body: string) => WikipediaContentExtractor.expandTemplate(body));
+
+    }
+    const cleaned = WikipediaContentExtractor.plainText(text.replace(/[{}]{2,}/gu, ' ').replace(/^[ \t]*[*#:;]+[ \t]*/gmu, ''));
+
+    return cleaned;
+
+  }
+
+  /**
+   * What an infobox template stands for in plain text: list templates become one item per line, date templates an ISO
+   * date (the first one given), text wrappers their text; anything else (citations, flags, maintenance tags) is dropped.
+   */
+  private static expandTemplate(body: string): string {
+
+    const [rawName = '', ...params] = body.split('|');
+    const name = rawName.trim().toLowerCase().replace(/[\s_]+/gu, ' ');
+    const positional = params.filter((param) => !/^\s*[\w ]+\s*=/u.test(param)).map((param) => param.trim());
+    const dateParts = positional.slice(0, 3).map(Number);
+    const [year, month, day] = dateParts;
+    const isDate = /^(?:film date|start date|release date|dts|date)$/u.test(name) && year && year > 1800;
+    const pad = (part?: number) => String(part && part > 0 ? part : 1).padStart(2, '0');
+    const lists = /^(?:plain ?list|flat ?list|hlist|ubl|unbulleted list|bulleted list|collapsible list|cslist|br separated entries)$/u;
+    const wrappers = /^(?:nowrap|small|nobold|noitalic|smaller|larger|resize|abbr|sortname)$/u;
+    const expanded = isDate
+      ? `${year}-${pad(month)}-${pad(day)}`
+      : lists.test(name)
+        ? positional.join('\n')
+        : wrappers.test(name)
+          ? (name === 'sortname' ? positional.slice(0, 2).join(' ') : positional[0] ?? '')
+          : name === 'lang'
+            ? positional[1] ?? ''
+            : name === 'nbsp' ? ' ' : name === 'ndash' ? '–' : ' ';
+
+    return expanded;
 
   }
 

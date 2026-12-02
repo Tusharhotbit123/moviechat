@@ -17,6 +17,8 @@ export interface WikipediaPage {
   html: string;
   aliases: string[];
   series: string | null;
+  /** The film's Wikidata item (Q-id), when the article has one. */
+  wikidataId: string | null;
 }
 
 export interface ExtractedSection {
@@ -25,11 +27,25 @@ export interface ExtractedSection {
   order: number;
 }
 
+/** Structured facts from the film's Wikidata item; each fills a field the infobox left empty. */
+export interface WikidataFilmFacts {
+  releaseDate: Date | null;
+  runtimeMinutes: number | null;
+  budget: bigint | null;
+  boxOffice: bigint | null;
+  genres: string[];
+  companies: string[];
+  subjects: string[];
+  directors: string[];
+  cast: string[];
+}
+
 export interface ExtractedWikipediaMovie {
   input: MovieCsvRow;
   page: WikipediaPage;
   infobox: Record<string, string>;
   sections: ExtractedSection[];
+  wikidata: WikidataFilmFacts | null;
 }
 
 export type WikipediaPersonRole
@@ -49,6 +65,11 @@ export interface WikipediaMovie {
   aliases: string[];
   budget: bigint | null;
   boxOffice: bigint | null;
+  /** Production companies and studios, e.g. Pixar, Marvel Studios. */
+  companies: string[];
+  /** Main subjects and themes, e.g. time travel, World War II. */
+  subjects: string[];
+  wikidataId: string | null;
   wikipediaUrl: string;
   pageId: number;
   revisionId: number;

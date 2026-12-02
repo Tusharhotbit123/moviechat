@@ -47,6 +47,11 @@ export const Movie = pgTable('movies', {
   collection: varchar('collection', { length: 255 }),
   budget: bigint('budget', { mode: 'bigint' }),
   boxOffice: bigint('box_office', { mode: 'bigint' }),
+  /** Production companies and studios (Wikidata P272 plus the infobox). */
+  companies: text('companies').array().notNull().default(sql`'{}'::text[]`),
+  /** Main subjects and themes (Wikidata P921), e.g. time travel, World War II. */
+  subjects: text('subjects').array().notNull().default(sql`'{}'::text[]`),
+  wikidataId: varchar('wikidata_id', { length: 20 }),
   wikipediaUrl: text('wikipedia_url').notNull(),
   createdAt: createdAt(),
   updatedAt: timestamp('updated_at', { precision: 3 }).notNull().defaultNow().$onUpdate(() => new Date()),
@@ -59,6 +64,8 @@ export const Movie = pgTable('movies', {
   index('movies_collection_idx').on(table.collection),
   index('movies_title_trgm_idx').using('gin', sql`lower((title)::text) gin_trgm_ops`),
   index('movies_collection_trgm_idx').using('gin', sql`lower((collection)::text) gin_trgm_ops`).where(sql`(collection IS NOT NULL)`),
+  index('movies_companies_idx').using('gin', table.companies),
+  index('movies_subjects_idx').using('gin', table.subjects),
 ]);
 
 export const MovieAlias = pgTable('movie_aliases', {
@@ -91,8 +98,10 @@ export const MovieGenre = pgTable('movie_genres', {
 export const Person = pgTable('people', {
   id: uuid('id').primaryKey().defaultRandom(),
   name: varchar('name', { length: 255 }).notNull(),
+  /** lower(unaccent(name)) with spaces collapsed: "Andy García" and "Andy Garcia" are one person. */
+  nameKey: varchar('name_key', { length: 255 }).notNull(),
 }, (table) => [
-  unique('people_name_key').on(table.name),
+  unique('people_name_key_key').on(table.nameKey),
   index('people_name_trgm_idx').using('gin', sql`lower((name)::text) gin_trgm_ops`),
 ]);
 
