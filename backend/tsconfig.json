@@ -15,18 +15,18 @@
     "resolveJsonModule": true,
     "outDir": "dist",
     "rootDir": ".",
-    "baseUrl": ".",
     "paths": {
-      "@/*": ["src/*/index.ts", "src/*"]
+      "@/*": ["./src/*/index.ts", "./src/*"],
+      "@drizzle/*": ["./drizzle/*"]
     },
-    "types": ["node", "vitest/globals"]
+    "types": ["node"]
   },
   "include": [
     "src/**/*.ts",
-    "tests/**/*.ts",
-    "scripts/**/*.ts",
-    "prisma/**/*.ts",
-    "vitest.config.ts"
+    "drizzle/**/*.ts",
+    "smoke/**/*.ts",
+    "evaluation/**/*.ts",
+    "drizzle.config.ts"
   ],
   "exclude": ["dist", "node_modules"]
 }

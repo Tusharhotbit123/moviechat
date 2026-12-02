@@ -1,6 +1,0 @@
-# Hooks run from the repo root; only check the backend when it has staged changes.
-git diff --cached --quiet -- backend && exit 0
-
-cd backend || exit 1
-pnpm exec lint-staged
-pnpm test

@@ -1,39 +1,38 @@
-import { createServer } from 'node:http';
-import { createApp } from '@/app.js';
-import { env } from '@/config/env.js';
-import { connectDatabase, disconnectDatabase } from '@/config';
-import { redis } from '@/config';
-import { logger } from '@/logger';
-import { LocalEmbeddingService } from '@/services/knowledge/embeddings';
-import { LLMFactory } from '@/gateways/llm';
+import cors from 'cors';
+import express from 'express';
+import { connectDatabase, env } from '@/config';
+import { errorHandler, notFound } from '@/config/errors';
+import { logger, requestLogger } from '@/config/logger';
+import { chatRouter } from '@/routes/chat';
+import { healthRouter } from '@/routes/health';
+import { ingestRouter } from '@/routes/ingest';
+import { GenerationService } from '@/services/chat/4Generation/index.js';
+import { LocalEmbeddingService } from '@/services/ingestion/localEmbedding.service.js';
 
+const app = express();
+
+app.disable('x-powered-by');
+app.use(cors({ origin: env.CORS_ORIGINS.split(',').map((origin) => origin.trim()) })); // cors policy
+app.use(requestLogger);
+app.use(express.json({ limit: '1mb' }));
+
+// embedding model config load
 await LocalEmbeddingService.validateConfiguration();
+
+// database config:postgres
 await connectDatabase();
-await redis.ping();
-await LLMFactory.initialize();
 
-const server = createServer(createApp());
+// current live apis
+app.use('/health', healthRouter);
+app.use('/api/chat', chatRouter);
+app.use('/api/ingest', ingestRouter);
 
-server.listen(env.PORT, () => logger.info({ port: env.PORT }, 'MovieChat API listening'));
-let shuttingDown = false;
+// error handling
+app.use(notFound);
+app.use(errorHandler);
 
-const shutdown = (signal: string) => {
-  if (shuttingDown) return;
-  shuttingDown = true;
-  logger.info({ signal }, 'Graceful shutdown');
-  server.close(() => {
-    void Promise.all([disconnectDatabase(), redis.quit()]).finally(() => process.exit(0));
-  });
-  setTimeout(() => process.exit(1), 10_000).unref();
-};
+// current llm provider and subsquent fallback options
+logger.info({ models: GenerationService.endpoints.map(({ model }) => model) }, 'LLM endpoints');
 
-process.on('SIGTERM', () => shutdown('SIGTERM'));
-process.on('SIGINT', () => shutdown('SIGINT'));
-process.on('uncaughtException', (error) => {
-  logger.fatal({ error }, 'Uncaught exception');
-  shutdown('uncaughtException');
-});
-process.on('unhandledRejection', (error) => {
-  logger.fatal({ error }, 'Unhandled rejection');
-  shutdown('unhandledRejection');
-});
+// server process entry
+app.listen(env.PORT, () => logger.info({ port: env.PORT }, 'MovieChat API listening'));

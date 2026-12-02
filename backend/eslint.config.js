@@ -1,16 +1,31 @@
 import js from '@eslint/js';
-import prettier from 'eslint-config-prettier';
+import stylistic from '@stylistic/eslint-plugin';
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
-  { ignores: ['dist', 'coverage', 'src/generated', 'eslint.config.js'] },
+  { ignores: ['dist', 'coverage', 'eslint.config.js'] },
   js.configs.recommended,
   ...tseslint.configs.recommendedTypeChecked,
-  prettier,
+  // Formatting (replaces Prettier, which strips the blank lines below).
+  stylistic.configs.customize({
+    indent: 2,
+    quotes: 'single',
+    semi: true,
+    commaDangle: 'always-multiline',
+    braceStyle: '1tbs',
+    arrowParens: true,
+  }),
+  {
+    rules: {
+      // Room to breathe: a blank line at the top and bottom of every class and block body.
+      '@stylistic/padded-blocks': ['error', { blocks: 'always', classes: 'always', switches: 'never' }],
+      '@stylistic/max-len': ['error', { code: 120, ignoreStrings: true, ignoreTemplateLiterals: true, ignoreRegExpLiterals: true, ignoreComments: true }],
+    },
+  },
   {
     languageOptions: {
       parserOptions: {
-        projectService: { allowDefaultProject: ['scripts/*.mjs'] },
+        projectService: true,
         tsconfigRootDir: import.meta.dirname,
       },
     },
@@ -60,38 +75,16 @@ export default tseslint.config(
         },
         {
           selector:
-            'NewExpression[callee.name=/^(AuthRepository|ConversationRepository|VectorRepository|AuthService|TokenService|ChatService|OpenAiChatService|PromptService|ConversationService|OpenAiEmbeddingService|ChatRetrievalService|EtlService|WikipediaService|LiveMovieSyncService|CsvDocumentSource|JsonDocumentSource|MarkdownDocumentSource|TmdbDocumentSource|TmdbGateway)$/]',
+            'NewExpression[callee.name=/^(AuthRepository|ConversationRepository|MovieChunkRepository|AuthService|TokenService|ChatService|OpenAiChatService|PromptService|ConversationService|OpenAiEmbeddingService|ChatRetrievalService|EtlService|WikipediaService|LiveMovieSyncService|CsvDocumentSource|JsonDocumentSource|MarkdownDocumentSource|TmdbDocumentSource|TmdbGateway)$/]',
           message: 'Application-owned classes must only be used statically.',
         },
       ],
     },
   },
   {
-    files: ['scripts/**/*.mjs'],
-    languageOptions: {
-      globals: {
-        process: 'readonly',
-        URL: 'readonly',
-      },
-    },
-    rules: {
-      '@typescript-eslint/no-unsafe-assignment': 'off',
-      '@typescript-eslint/no-unsafe-argument': 'off',
-      '@typescript-eslint/prefer-promise-reject-errors': 'off',
-    },
-  },
-  {
-    files: ['tests/**/*.ts'],
-    rules: {
-      'no-restricted-syntax': [
-        'error',
-        {
-          selector:
-            'NewExpression[callee.name=/^(AuthRepository|ConversationRepository|VectorRepository|AuthService|TokenService|ChatService|OpenAiChatService|PromptService|ConversationService|OpenAiEmbeddingService|ChatRetrievalService|EtlService|WikipediaService|LiveMovieSyncService|CsvDocumentSource|JsonDocumentSource|MarkdownDocumentSource|TmdbDocumentSource|TmdbGateway)$/]',
-          message: 'Application-owned classes must only be used statically.',
-        },
-      ],
-    },
+    // node:test's describe/it return promises the runner awaits itself.
+    files: ['**/*.test.ts'],
+    rules: { '@typescript-eslint/no-floating-promises': 'off' },
   },
   {
     files: ['src/routes/**/*.routes.ts'],

@@ -1,4 +1,4 @@
-export * from "./ChatHeader";
+export * from "./AppFooter";
+export * from "./AppHeader";
 export * from "./MessageList";
-export * from "./MessageRow";
-export * from "./Sidebar";
+export * from "./Welcome";

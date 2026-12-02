@@ -1,0 +1,72 @@
+@import "tailwindcss";
+
+/*
+ * Design tokens. Every colour, font, radius, shadow and easing in the app comes from here;
+ * components use the generated utilities (bg-surface, text-ink-muted, border-line, …), never raw values.
+ * Spacing and the type scale are Tailwind's defaults (4 px grid; text-xs … text-6xl).
+ */
+@theme {
+  /* Surfaces, darkest to lightest */
+  --color-canvas: #050507;
+  --color-surface: #141418;
+  --color-surface-raised: #1d1d22;
+  --color-surface-hover: #26262c;
+
+  /* Lines */
+  --color-line: rgb(255 255 255 / 0.08);
+  --color-line-strong: rgb(255 255 255 / 0.16);
+
+  /* Text */
+  --color-ink: #f5f5f7;
+  --color-ink-muted: #a1a1a8;
+  --color-ink-faint: #6e6e76;
+
+  /* The only accent: links, citations and focus rings */
+  --color-accent: #6ea8fe;
+  --color-danger: #ff6b61;
+
+  --font-sans:
+    var(--font-inter), -apple-system, BlinkMacSystemFont, "SF Pro Text",
+    system-ui, sans-serif;
+
+  --radius-pill: 9999px;
+  --shadow-float: 0 12px 40px rgb(0 0 0 / 0.45);
+  --ease-standard: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  --breakpoint-sm: 40rem;
+  --breakpoint-md: 48rem;
+}
+
+@layer base {
+  html,
+  body {
+    height: 100%;
+  }
+
+  body {
+    background-color: var(--color-canvas);
+    /* One soft light source near the top, as in the reference design. */
+    background-image: radial-gradient(
+      ellipse 80% 60% at 50% 0%,
+      rgb(255 255 255 / 0.05),
+      transparent 70%
+    );
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      transition-duration: 0ms !important;
+      animation-duration: 0ms !important;
+    }
+  }
+}
