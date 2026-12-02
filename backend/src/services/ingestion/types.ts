@@ -15,6 +15,8 @@ export interface WikipediaPage {
   sourceUrl: string;
   wikitext: string;
   html: string;
+  aliases: string[];
+  series: string | null;
 }
 
 export interface ExtractedSection {
@@ -44,6 +46,7 @@ export interface WikipediaMovie {
   country: string | null;
   certification: string | null;
   collection: string | null;
+  aliases: string[];
   budget: bigint | null;
   boxOffice: bigint | null;
   wikipediaUrl: string;

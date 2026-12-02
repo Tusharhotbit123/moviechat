@@ -1,4 +1,4 @@
-import { and, asc, count, countDistinct, desc, eq, gt, gte, ilike, inArray, isNotNull, lt, lte, notInArray, type SQL, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, gte, ilike, inArray, isNotNull, lt, lte, notInArray, type SQL, sql } from 'drizzle-orm';
 import { db } from '@/config';
 import { Genre, KnowledgeChunk, KnowledgeDocument, Movie, MovieAlias, MovieGenre, MoviePerson, Person } from '@drizzle/schema.js';
 import { MovieChunkRepository } from '@/repositories/movieChunks';
@@ -248,31 +248,30 @@ export class MovieMetadataRepository {
             cast: (crew.ACTOR ?? []).slice(0, depth < 2 ? 5 : 15),
           });
           if (depth < 2) return node;
-          const sharedGenres = countDistinct(MovieGenre.genreId);
-          const sharedDirectors = countDistinct(MoviePerson.personId);
-          const related = await db
-            .select({ id: Movie.id, name: Movie.title })
-            .from(Movie)
-            .leftJoin(MovieGenre, and(
-              eq(MovieGenre.movieId, Movie.id),
-              inArray(MovieGenre.genreId, db
-                .select({ id: MovieGenre.genreId })
-                .from(MovieGenre)
-                .where(eq(MovieGenre.movieId, key))),
-            ))
-            .leftJoin(MoviePerson, and(
-              eq(MoviePerson.movieId, Movie.id),
-              eq(MoviePerson.role, 'DIRECTOR'),
-              inArray(MoviePerson.personId, db
-                .select({ id: MoviePerson.personId })
-                .from(MoviePerson)
-                .where(and(eq(MoviePerson.role, 'DIRECTOR'), eq(MoviePerson.movieId, key)))),
-            ))
-            .where(notInArray(Movie.id, [key]))
-            .groupBy(Movie.id)
-            .having(gt(sql`${sharedGenres} + ${sharedDirectors}`, 0))
-            .orderBy(desc(sql`3 * ${sharedDirectors} + ${sharedGenres}`), Movie.title)
-            .limit(10);
+          const related = (await db.execute(sql`
+            with seed_genres as (select genre_id from movie_genres where movie_id = ${key}),
+            credits as (
+              select mp.movie_id, mp.role, regexp_replace(pe.name, '^[*[:space:]]+', '') as name
+              from movie_people mp join people pe on pe.id = mp.person_id where mp.role in ('DIRECTOR', 'ACTOR')
+            ),
+            seed_people as (select name, role from credits where movie_id = ${key}),
+            scored as (
+              select m.id, m.title, m.release_year,
+                (select count(*) from credits c join seed_people s using (name, role)
+                  where c.movie_id = m.id and c.role = 'DIRECTOR') as directors,
+                (select count(*) from credits c join seed_people s using (name, role)
+                  where c.movie_id = m.id and c.role = 'ACTOR') as actors,
+                (select count(*) from movie_genres g join seed_genres using (genre_id) where g.movie_id = m.id) as shared_genres,
+                (select count(*) from movie_genres g where g.movie_id = m.id) as genres
+              from movies m where m.id <> ${key}
+            )
+            select id, title as name from scored
+            where directors + actors + shared_genres > 0
+            order by 3 * directors + 2 * least(actors, 3)
+              + shared_genres::float / nullif(genres + (select count(*) from seed_genres) - shared_genres, 0) desc nulls last,
+              abs(coalesce(release_year, 0) - ${movie.releaseYear ?? 0}),
+              title
+            limit 10`)).rows as { id: string; name: string }[];
           Object.assign(node, {
             writers: crew.WRITER ?? [],
             producers: crew.PRODUCER ?? [],
@@ -375,7 +374,7 @@ export class MovieMetadataRepository {
 
         const { where: filters } = operation;
         const conditions: (SQL | undefined)[] = [];
-        for (const [key, column] of [['language', Movie.language], ['country', Movie.country]] as const)
+        for (const [key, column] of [['language', Movie.language], ['country', Movie.country], ['collection', Movie.collection]] as const)
           if (filters[key] !== undefined) conditions.push(ilike(column, `%${filters[key]}%`));
         for (const [key, column] of [['year', Movie.releaseYear], ['runtime', Movie.runtimeMinutes]] as const) {
 

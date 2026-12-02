@@ -73,6 +73,7 @@ export class WikipediaIngestionService {
           if (unchanged) {
 
             ids.push(unchanged);
+            await WikipediaPersistenceService.saveExtras(unchanged, page);
             const message = `Skipped unchanged page ${page.title} (revision ${page.revisionId})`;
             logger.info({ pageId: page.pageId, revisionId: page.revisionId }, message);
             await log?.(message);

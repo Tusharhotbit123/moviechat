@@ -27,6 +27,7 @@ const operationSchema = z
         genre: name,
         language: name,
         country: name,
+        collection: name,
         director: name,
         actor: name,
         composer: name,

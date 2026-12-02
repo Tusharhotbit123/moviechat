@@ -12,8 +12,11 @@ export class WikipediaContentExtractor {
     nbsp: ' ',
   };
 
-  static extractInfobox(wikitext: string): Record<string, string> {
+  static extractInfobox(rawWikitext: string): Record<string, string> {
 
+    const wikitext = rawWikitext
+      .replace(/<!--[\s\S]*?-->/gu, ' ')
+      .replace(/<ref\b[^>]*\/\s*>|<ref\b[^>]*>[\s\S]*?<\/ref>/giu, ' ');
     const start = wikitext.search(/\{\{\s*infobox film\b/i);
     if (start < 0) return {};
     let depth = 0;
@@ -101,6 +104,7 @@ export class WikipediaContentExtractor {
   private static plainText(value: string): string {
 
     return value
+      .replace(/<div\b[^>]*class="[^"]*\b(?:hatnote|navbox|shortdescription)\b[^"]*"[^>]*>[\s\S]*?<\/div>/gi, ' ')
       .replace(/<(script|style|table|figure|sup)\b[\s\S]*?<\/\1>/gi, ' ')
       .replace(/<br\s*\/?>/gi, '\n')
       .replace(/<\/p>|<\/li>|<\/div>/gi, '\n')
@@ -135,7 +139,8 @@ export class WikipediaContentExtractor {
         .replace(/\[\[(?:[^\]|]+\|)?([^\]]+)\]\]/g, '$1')
         .replace(/\[https?:\/\/\S+\s+([^\]]+)\]/g, '$1')
         .replace(/'{2,5}/g, '')
-        .replace(/\{\{(?:nowrap|plainlist|ubl|unbulleted list)\|([^{}]*)\}\}/gi, '$1')
+        .replace(/\{\{\s*(?:nowrap|plain\s*list|flat\s*list|hlist|ubl|unbulleted\s*list|bulleted\s*list)\s*\|([^{}]*)\}\}/gi, '$1')
+        .replace(/^[ \t]*[*#:;]+[ \t]*/gmu, '')
         .replace(/\{\{[^{}]*\}\}/g, ' '),
     );
 

@@ -41,7 +41,6 @@ const assemble = (fields: Partial<PromptInput>) => {
     question: 'Who directed Inception?',
     chunks: [],
     facts: [],
-    related: [],
     history: [],
     ...fields,
   });
@@ -70,15 +69,13 @@ describe('PromptAssemblyEngine.assemble: evidence', () => {
 
   });
 
-  it('writes facts, related movies and sources as tagged sections in that order', () => {
+  it('writes facts before sources', () => {
 
-    const prompt = assemble({ facts: [inception], related: [tenet], chunks: [chunk({ id: 'c1' })] });
+    const prompt = assemble({ facts: [inception], chunks: [chunk({ id: 'c1' })] });
     const factsAt = prompt.userPrompt.indexOf('<facts>');
-    const relatedAt = prompt.userPrompt.indexOf('<related_movies>');
     const sourcesAt = prompt.userPrompt.indexOf('<sources>');
 
-    assert.ok(factsAt >= 0 && factsAt < relatedAt && relatedAt < sourcesAt);
-    assert.match(prompt.userPrompt, /<related_movies>\nCatalog movies that share a director or genres/u);
+    assert.ok(factsAt >= 0 && factsAt < sourcesAt);
 
   });
 
@@ -87,7 +84,6 @@ describe('PromptAssemblyEngine.assemble: evidence', () => {
     const prompt = assemble({ facts: [inception] });
 
     assert.ok(prompt.userPrompt.includes('<facts>'));
-    assert.ok(!prompt.userPrompt.includes('<related_movies>'));
     assert.ok(!prompt.userPrompt.includes('<sources>'));
 
   });
@@ -96,11 +92,10 @@ describe('PromptAssemblyEngine.assemble: evidence', () => {
 
 describe('PromptAssemblyEngine.assemble: references', () => {
 
-  it('numbers facts and related movies F1, F2… and chunks 1, 2…', () => {
+  it('numbers facts F1, F2… and chunks 1, 2…', () => {
 
     const prompt = assemble({
-      facts: [inception],
-      related: [tenet],
+      facts: [inception, tenet],
       chunks: [chunk({ id: 'c1' }), chunk({ id: 'c2', section: 'Cast' })],
     });
 

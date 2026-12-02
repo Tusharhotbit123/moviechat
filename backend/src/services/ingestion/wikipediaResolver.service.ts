@@ -3,6 +3,17 @@ import { env } from '@/config';
 import { MediaWikiGateway } from './mediawiki.gateway.js';
 import type { MovieCsvRow, WikipediaPage } from './types.js';
 
+const WIKIDATA_API_URL = 'https://www.wikidata.org/w/api.php';
+const PART_OF_SERIES = 'P179';
+const INSTANCE_OF = 'P31';
+const LIST_ARTICLE = 'Q13406463';
+const ARTICLES = new Set(['the', 'a', 'an', 'of', 'and', 'part', 'film', 'movie']);
+
+export type Extras = Pick<WikipediaPage, 'aliases' | 'series'>;
+type Claim = { mainsnak?: { datavalue?: { value?: { id?: string } } } };
+type Entity = { claims?: Record<string, Claim[]>; labels?: { en?: { value?: string } } };
+type Entities = { entities?: Record<string, Entity> };
+
 export class WikipediaResolver {
 
   static async resolve(movie: MovieCsvRow, onFetching?: () => Promise<void>): Promise<WikipediaPage> {
@@ -24,7 +35,14 @@ export class WikipediaResolver {
 
       await onFetching?.();
       const page = await WikipediaResolver.fetchPage(candidate.title);
-      if (WikipediaResolver.matches(page, movie)) return page;
+      if (WikipediaResolver.matches(page, movie)) {
+
+        const extras = await WikipediaResolver.extras(page.pageId, page.title);
+        const resolved: WikipediaPage = { ...page, ...extras };
+
+        return resolved;
+
+      }
       logger.info({ input: movie.title, candidate: candidate.title }, 'Skipped mismatched Wikipedia candidate');
 
     }
@@ -32,17 +50,28 @@ export class WikipediaResolver {
 
   }
 
-  private static async fetchPage(title: string): Promise<WikipediaPage> {
+  static async byPageId(pageId: number): Promise<WikipediaPage> {
 
+    const page = await WikipediaResolver.fetchPage(pageId);
+    const extras = await WikipediaResolver.extras(page.pageId, page.title);
+    const refreshed: WikipediaPage = { ...page, ...extras };
+
+    return refreshed;
+
+  }
+
+  private static async fetchPage(titleOrId: string | number): Promise<WikipediaPage> {
+
+    const target = typeof titleOrId === 'number' ? { pageid: titleOrId } : { page: titleOrId };
     const result = await MediaWikiGateway.get({
       action: 'parse',
-      page: title,
+      ...target,
       redirects: 1,
       prop: 'text|wikitext|sections|revid|displaytitle',
     });
     const parsed = result.parse as
       { pageid: number; revid: number; title: string; text: string; wikitext: string } | undefined;
-    if (!parsed?.pageid || !parsed.revid) throw new Error(`Wikipedia page could not be parsed: ${title}`);
+    if (!parsed?.pageid || !parsed.revid) throw new Error(`Wikipedia page could not be parsed: ${titleOrId}`);
 
     const sourceUrl = new URL(`/?curid=${parsed.pageid}`, env.MEDIAWIKI_API_URL).toString();
 
@@ -53,7 +82,67 @@ export class WikipediaResolver {
       sourceUrl,
       wikitext: parsed.wikitext ?? '',
       html: parsed.text ?? '',
+      aliases: [],
+      series: null,
     };
+
+  }
+
+  static async extras(pageId: number, title: string): Promise<Extras> {
+
+    const result = await MediaWikiGateway.get({ prop: 'redirects|pageprops', rdlimit: 'max', ppprop: 'wikibase_item', pageids: pageId });
+    type Page = { redirects?: { title: string }[]; pageprops?: { wikibase_item?: string } };
+    const [page] = ((result.query as { pages?: Page[] } | undefined)?.pages ?? []);
+    const aliases = WikipediaResolver.aliases(title, (page?.redirects ?? []).map((redirect) => redirect.title));
+    const item = page?.pageprops?.wikibase_item;
+    const series = item ? await WikipediaResolver.series(item) : null;
+    const extras: Extras = { aliases, series };
+
+    return extras;
+
+  }
+
+  private static async series(item: string): Promise<string | null> {
+
+    const film = (await MediaWikiGateway.get({ action: 'wbgetentities', ids: item, props: 'claims' }, WIKIDATA_API_URL)) as Entities;
+    const seriesClaims = film.entities?.[item]?.claims?.[PART_OF_SERIES] ?? [];
+    const ids = seriesClaims.flatMap((claim) => claim.mainsnak?.datavalue?.value?.id ?? []);
+    if (!ids.length) return null;
+    const params = { action: 'wbgetentities', ids: ids.join('|'), props: 'claims|labels', languages: 'en' };
+    const series = (await MediaWikiGateway.get(params, WIKIDATA_API_URL)) as Entities;
+    const real = ids.find((id) => {
+
+      const claims = series.entities?.[id]?.claims?.[INSTANCE_OF] ?? [];
+      const types = claims.map((claim) => claim.mainsnak?.datavalue?.value?.id);
+
+      return !types.includes(LIST_ARTICLE);
+
+    });
+    const label = real ? series.entities?.[real]?.labels?.en?.value ?? null : null;
+
+    return label;
+
+  }
+
+  private static aliases(title: string, redirects: string[]): string[] {
+
+    const words = (text: string) => text.toLocaleLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+    const titleWords = new Set(words(title).filter((word) => !ARTICLES.has(word)));
+    const seen = new Set([words(title).join(' ')]);
+    const aliases = redirects
+      .map((redirect) => redirect.replace(/\s*\([^)]*\)\s*$/u, '').trim())
+      .filter((alias) => {
+
+        const key = words(alias).join(' ');
+        const related = words(alias).some((word) => titleWords.has(word));
+        const fresh = key.length > 0 && !seen.has(key);
+        seen.add(key);
+
+        return related && fresh;
+
+      });
+
+    return aliases;
 
   }
 

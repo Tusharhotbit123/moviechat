@@ -11,5 +11,6 @@ Numbered in the order they were written. Each one traces every smoke-test failur
 | 05 | [Model instruction-following, with target services](05-model-instruction-following-89pct.md) | + model-decided follow-ups, typo guard, few-shots | 82/92 (89%) → 88/92 (96%) with reasoning on | E1–E5 |
 | 06 | [Conversation service vs chat pipeline](06-conversation-vs-pipeline-audit.md) | read-only code audit at `66fb3183` (stale and redundant code) | — | C1–C8, P1–P8 |
 | 07 | [Batch 1 failures](07-batch-01-failures-87pct.md) | benchmark batch 1 (756 cases), 146 lost to Sarvam credits | 533/610 valid (87%) | F1–F6 |
+| 08 | [Agent walk-through of 100 cases](08-agent-walkthrough-95pct.md) | retrieval + prompt read by Claude as the model, no live LLM (`dd2ee293`) | 95/100 by judgment; live run pending | W1–W6 |
 
 Old copies of removed code are in [`archive/`](archive/).

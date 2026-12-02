@@ -18,8 +18,6 @@ const FACT_LIKE = /\d|"[^"\n]{2,80}"|“[^”\n]{2,80}”|\*\*[^*\n]{2,80}\*\*/u
 const RETRIEVE_ROUNDS = 3;
 /** Movies whose catalog facts go in the prompt: matched movies first, then the chunks' movies. */
 const FACT_MOVIES = 3;
-/** Related catalog movies offered as recommendation candidates. */
-const RELATED_MOVIES = 6;
 
 type Grounding = Readonly<{ answer: string; grounded: boolean }>;
 type Refs = readonly Readonly<{ ref: string }>[];
@@ -50,9 +48,8 @@ export interface TurnOutcome {
 export class ChatService {
 
   /**
-   * The prompt for one turn: when retrieval is relevant, the retrieved chunks,
-   * catalog facts (matched movies first, then the chunks' movies) and related
-   * movies from the database; always the question and earlier turns.
+   * The prompt for one turn: when retrieval is relevant, the retrieved chunks and
+   * catalog facts (matched movies first, then the chunks' movies); always the question and earlier turns.
    */
   static async buildPrompt(
     question: string,
@@ -71,15 +68,11 @@ export class ChatService {
     const facts = (await Promise.all(movieIds.map((id) =>
       MovieMetadataRepository.lookup({ kind: 'node', id: `movie:${id}`, depth: 2 }))))
       .filter((node) => node !== null);
-    const related = (await Promise.all((facts[0]?.related ?? []).slice(0, RELATED_MOVIES).map(({ id }) =>
-      MovieMetadataRepository.lookup({ kind: 'node', id, depth: 2 }))))
-      .filter((node) => node !== null);
 
     return PromptAssemblyEngine.assemble({
       question,
       chunks: retrieval.relevant ? retrieval.chunks : [],
       facts,
-      related,
       history,
     });
 
@@ -201,14 +194,14 @@ export class ChatService {
     generation: Generation;
   }> {
 
-    const previousUser = input.history.findLast(({ role }) => role === 'user');
-    const previousQuestion = previousUser?.content ?? null;
+    const userMessages = input.history.filter(({ role }) => role === 'user');
+    const previousQuestions = userMessages.map(({ content }) => content).reverse();
     const retrieval = await RetrievalService.retrieve({
       question: input.query,
       searchText: requested ? `${requested.title} ${normalizedQuery}` : normalizedQuery,
       requested: requested ? [requested] : [],
       section,
-      previousQuestion,
+      previousQuestions,
     });
     const prompt = await ChatService.buildPrompt(input.query, retrieval, input.history);
     const generation = await GenerationService.reply(prompt);

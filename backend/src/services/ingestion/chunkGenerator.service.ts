@@ -13,6 +13,7 @@ export class ChunkGenerator {
   private static readonly limit = 700;
   private static readonly maxOverlap = 200;
   private static readonly minTail = 120;
+  private static readonly minLetters = 25;
   private static readonly excludedInfoboxFields
     = /^(?:name|image|image[_ ]size|image[_ ]upright|alt|caption|border|italic[_ ]title|module|embed|qid)$/iu;
 
@@ -44,24 +45,27 @@ export class ChunkGenerator {
       ...movie.sections.filter(({ name }) => name !== 'Infobox' && !ChunkGenerator.excludedSections.test(name.trim())),
     ];
 
-    return sections.flatMap((section) =>
-      ChunkGenerator.pack(ChunkGenerator.clean(section.content)).map((content) => ({
-        content,
-        metadata: {
-          movieTitle: movie.title,
-          canonicalTitle: movie.title,
-          movieYear: movie.releaseYear,
-          imdbId: movie.imdbId,
-          section: section.name,
-          sectionOrder: section.order,
-          sourceUrl: movie.wikipediaUrl,
-          pageId: movie.pageId,
-          revisionId: movie.revisionId,
-          chunkIndex: chunkIndex++,
-          contextHeader: `${movie.title}${movie.releaseYear ? ` (${movie.releaseYear})` : ''} — ${section.name}`,
-          infobox: movie.infobox,
-        },
-      })));
+    const pieces = sections.flatMap((section) => ChunkGenerator.pack(ChunkGenerator.clean(section.content))
+      .filter((content) => (content.match(/\p{L}/gu) ?? []).length >= ChunkGenerator.minLetters)
+      .map((content) => ({ section, content })));
+
+    return pieces.map(({ section, content }) => ({
+      content,
+      metadata: {
+        movieTitle: movie.title,
+        canonicalTitle: movie.title,
+        movieYear: movie.releaseYear,
+        imdbId: movie.imdbId,
+        section: section.name,
+        sectionOrder: section.order,
+        sourceUrl: movie.wikipediaUrl,
+        pageId: movie.pageId,
+        revisionId: movie.revisionId,
+        chunkIndex: chunkIndex++,
+        contextHeader: `${movie.title}${movie.releaseYear ? ` (${movie.releaseYear})` : ''} — ${section.name}`,
+        infobox: movie.infobox,
+      },
+    }));
 
   }
 
@@ -76,7 +80,7 @@ export class ChunkGenerator {
 
     return text
       .split('\n')
-      .filter((line) => !ChunkGenerator.captionLine.test(line))
+      .filter((line) => !ChunkGenerator.captionLine.test(line) && (!line.trim() || /[\p{L}\p{N}]/u.test(line)))
       .join('\n')
       .replace(/\[\s*edit(?:\s*\|\s*edit source)?\s*\]/giu, '')
       .replace(/[ \t]+([.,;:!?])/gu, '$1')

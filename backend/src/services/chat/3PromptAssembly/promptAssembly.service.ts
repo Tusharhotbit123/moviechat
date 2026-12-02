@@ -5,7 +5,6 @@ import { SYSTEM_PROMPT } from './systemPrompt.js';
 const SOURCE_TOKEN_BUDGET = 3_000;
 const HISTORY_TOKEN_BUDGET = 1_500;
 const HISTORY_MESSAGE_CHARACTERS = 1_200;
-const RELATED_NOTE = 'Catalog movies that share a director or genres with the movies above.';
 
 export type Message = Readonly<{ role: 'user' | 'assistant'; content: string }>;
 
@@ -30,7 +29,6 @@ export type PromptInput = Readonly<{
   question: string;
   chunks: readonly RetrievedChunk[];
   facts: readonly GraphNode[];
-  related: readonly GraphNode[];
   history: readonly Message[];
 }>;
 
@@ -223,18 +221,16 @@ export class PromptAssemblyEngine {
   static assemble(promptInput: PromptInput): Prompt {
 
     // Number the citable evidence: catalog facts as F1, F2…, then the chunks that fit the budget as 1, 2…
-    const { question, chunks, facts, related } = promptInput;
-    const factReferences = [...facts, ...related].map((node, index) => PromptAssemblyEngine.factReference(node, index));
+    const { question, chunks, facts } = promptInput;
+    const factReferences = facts.map((node, index) => PromptAssemblyEngine.factReference(node, index));
     const shownChunks = PromptAssemblyEngine.withinBudget(chunks);
     const chunkReferences = shownChunks.map((chunk, index) => PromptAssemblyEngine.chunkReference(chunk, index));
     const references = [...factReferences, ...chunkReferences];
 
-    // Write the evidence as tagged sections: <facts>, <related_movies> and <sources>.
+    // Write the evidence as tagged sections: <facts> and <sources>.
     const factLines = factReferences.map(({ ref, text }) => `[${ref}] ${PromptAssemblyEngine.safe(text)}`);
-    const relatedLines = factLines.slice(facts.length);
     const evidenceSections = [
-      PromptAssemblyEngine.wrap('facts', factLines.slice(0, facts.length)),
-      PromptAssemblyEngine.wrap('related_movies', relatedLines.length ? [RELATED_NOTE, ...relatedLines] : []),
+      PromptAssemblyEngine.wrap('facts', factLines),
       PromptAssemblyEngine.wrap('sources', PromptAssemblyEngine.movieBlocks(shownChunks, chunkReferences)),
     ].filter(Boolean);
     const evidence = evidenceSections.join('\n\n') || '<sources>none</sources>';

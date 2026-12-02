@@ -10,7 +10,7 @@ export class LocalEmbeddingService {
   static readonly model = LocalEmbeddingService.relativeModelPath(env.LOCAL_EMBEDDING_MODEL);
   static readonly dimensions = env.EMBEDDING_DIMENSIONS;
   /** How stored vectors were made; bump the `ctx` suffix when the embedded chunk text changes. */
-  static readonly fingerprint = `${LocalEmbeddingService.model}@${LocalEmbeddingService.dimensions}+ctx2`;
+  static readonly fingerprint = `${LocalEmbeddingService.model}@${LocalEmbeddingService.dimensions}+ctx3`;
   private static extractor: Promise<FeatureExtractionPipeline> | undefined;
 
   static async validateConfiguration(): Promise<void> {

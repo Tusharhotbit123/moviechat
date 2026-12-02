@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
-import { Award, Genre, KnowledgeChunk, KnowledgeDocument, Movie, MovieAward, MovieGenre, MoviePerson, Person } from '@drizzle/schema.js';
+import { Award, Genre, KnowledgeChunk, KnowledgeDocument, Movie, MovieAlias, MovieAward, MovieGenre, MoviePerson, Person } from '@drizzle/schema.js';
 import { db, type Transaction } from '@/config';
 import { ChunkGenerator } from './chunkGenerator.service.js';
 import { LocalEmbeddingService } from './localEmbedding.service.js';
-import type { WikipediaChunk, WikipediaMovie } from './types.js';
+import type { WikipediaChunk, WikipediaMovie, WikipediaPage } from './types.js';
 
 /** Writes one ingested movie: catalog rows, its knowledge document and its embedded chunks, in one transaction. */
 export class WikipediaPersistenceService {
@@ -82,6 +82,34 @@ export class WikipediaPersistenceService {
 
   }
 
+  /** For an unchanged page: refreshes only its movie's aliases and series. */
+  static async saveExtras(documentId: string, page: Pick<WikipediaPage, 'aliases' | 'series'>): Promise<void> {
+
+    const byId = eq(KnowledgeDocument.id, documentId);
+    const [document] = await db.select({ movieId: KnowledgeDocument.movieId }).from(KnowledgeDocument).where(byId);
+    const movieId = document?.movieId;
+    if (!movieId) return;
+    await db.transaction(async (transaction) => {
+
+      const series = { collection: page.series, updatedAt: new Date() };
+      if (page.series) await transaction.update(Movie).set(series).where(eq(Movie.id, movieId));
+      await WikipediaPersistenceService.saveAliases(movieId, page.aliases, transaction);
+
+    });
+
+  }
+
+  private static async saveAliases(movieId: string, aliases: string[], transaction: Transaction): Promise<void> {
+
+    await transaction.delete(MovieAlias).where(eq(MovieAlias.movieId, movieId));
+    if (aliases.length)
+      await transaction
+        .insert(MovieAlias)
+        .values(aliases.map((alias) => ({ movieId, alias: alias.slice(0, 500) })))
+        .onConflictDoNothing();
+
+  }
+
   /** Writes one ingested movie and its genres, people and awards (inside the caller's transaction). */
   static async saveMovie(movie: WikipediaMovie, transaction: Transaction): Promise<string> {
 
@@ -109,6 +137,7 @@ export class WikipediaPersistenceService {
     await transaction.delete(MovieGenre).where(eq(MovieGenre.movieId, movieId));
     await transaction.delete(MoviePerson).where(eq(MoviePerson.movieId, movieId));
     await transaction.delete(MovieAward).where(eq(MovieAward.movieId, movieId));
+    await WikipediaPersistenceService.saveAliases(movieId, movie.aliases, transaction);
     for (const name of movie.genres) {
 
       const [genre] = await transaction.insert(Genre).values({ name }).onConflictDoUpdate({ target: Genre.name, set: { name: sql`excluded.name` } }).returning({ id: Genre.id });

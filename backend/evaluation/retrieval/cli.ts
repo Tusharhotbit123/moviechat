@@ -28,7 +28,7 @@ class RetrievalEvaluation {
         searchText: QueryNormalizer.normalize(evalCase.question),
         requested: [],
         section: null,
-        previousQuestion: evalCase.previous ?? null,
+        previousQuestions: evalCase.previous ? [evalCase.previous] : [],
       });
       const verdict = RetrievalEvaluation.judge(evalCase, result);
       verdicts.push(verdict);

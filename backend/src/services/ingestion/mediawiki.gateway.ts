@@ -18,9 +18,9 @@ export class MediaWikiGateway {
 
   }
 
-  static get(params: Record<string, string | number>): Promise<ApiValue> {
+  static get(params: Record<string, string | number>, apiUrl = env.MEDIAWIKI_API_URL): Promise<ApiValue> {
 
-    const url = new URL(env.MEDIAWIKI_API_URL);
+    const url = new URL(apiUrl);
     for (const [key, value] of Object.entries({
       action: 'query',
       format: 'json',

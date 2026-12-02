@@ -8,11 +8,13 @@ import {
   CHUNK_FLOOR,
   GLOBAL_CANDIDATES,
   INTRO_CHUNKS,
+  KEYWORD_CHECK_CHUNKS,
   KEYWORD_CANDIDATES,
   MAX_MATCHED,
   PER_MOVIE_CANDIDATES,
   PER_MOVIE_KEYWORD_CANDIDATES,
   PINNED_INTRO,
+  PRONOUNS,
   REFERENCE_WORDS,
   RELEVANCE_FLOOR,
   RRF_K,
@@ -38,7 +40,7 @@ export type RetrievalQuery = Readonly<{
   searchText: string;
   requested: readonly MovieMatch[];
   section: string | null;
-  previousQuestion: string | null;
+  previousQuestions: readonly string[];
 }>;
 
 export type RetrievalResult = Readonly<{
@@ -254,16 +256,32 @@ export class RetrievalService {
 
   }
 
+  // Walks back through earlier questions, newest first, to the most recent one that names a movie.
+  private static async lastNamedMovies(questions: readonly string[]): Promise<MovieMatch[]> {
+
+    for (const text of questions) {
+
+      const movies = await MovieMetadataRepository.lookup({ kind: 'match', text });
+      if (movies.length) return movies;
+
+    }
+
+    const none: MovieMatch[] = [];
+
+    return none;
+
+  }
+
   static async retrieve(query: RetrievalQuery): Promise<RetrievalResult> {
 
     // Find the movies the question is about (or, for a follow-up like "who directed it?",
     // the movies of the previous question, whose titles are then added to the search text) and embed it.
-    const { question, searchText, requested, previousQuestion } = query;
+    const { question, searchText, requested, previousQuestions } = query;
     const questionWords = question.toLocaleLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
     const refersBack = questionWords.some((word) => REFERENCE_WORDS.has(word));
-    const mayFollowUp = refersBack && !requested.length && previousQuestion !== null;
+    const mayFollowUp = refersBack && !requested.length && previousQuestions.length > 0;
     const titleLookup = MovieMetadataRepository.lookup({ kind: 'match', text: question });
-    const previousLookup = mayFollowUp ? MovieMetadataRepository.lookup({ kind: 'match', text: previousQuestion }) : [];
+    const previousLookup = mayFollowUp ? RetrievalService.lastNamedMovies(previousQuestions) : [];
     const [namedMovies, previousLookupMovies] = await Promise.all([titleLookup, previousLookup]);
     const previousMovies = namedMovies.length ? [] : previousLookupMovies;
     const allMovies = [...requested, ...namedMovies, ...previousMovies];
@@ -308,13 +326,19 @@ export class RetrievalService {
     const rankedChunks = RetrievalService.rank(keywordWords.join(' '), unpinnedChunks, focusMovieIds);
     const topRankedChunks = RetrievalService.spreadAcrossMovies(rankedChunks, focusMovieIds);
 
-    // Assemble the result: pinned chunks first, then the top ranked ones.
+    // Decide relevance and assemble the result. Without a focus movie, evidence counts only when the best match
+    // is close enough and shares a real word with the question, and never for "it" with nothing to refer back to.
     const topSimilarity = Math.max(0, ...fetched.global.map(({ score }) => score));
+    const bestMatches = fetched.global.slice(0, KEYWORD_CHECK_CHUNKS);
+    const matchWords = new Set(bestMatches.flatMap((chunk) => RetrievalService.keywords(`${RetrievalService.heading(chunk)} ${chunk.text}`)));
+    const keywordHit = keywordWords.some((word) => matchWords.has(word));
+    const danglingPronoun = !previousQuestions.length && questionWords.some((word) => PRONOUNS.has(word));
+    const relevantWithoutMovie = topSimilarity >= RELEVANCE_FLOOR && keywordHit && !danglingPronoun;
     const result: RetrievalResult = {
       chunks: [...pinned, ...topRankedChunks],
       matched: focusMovies,
       topSimilarity,
-      relevant: focusMovies.length > 0 || topSimilarity >= RELEVANCE_FLOOR,
+      relevant: focusMovies.length > 0 || relevantWithoutMovie,
       candidates: unpinnedChunks.length + pinned.length,
       droppedByFloor: unpinnedChunks.length - rankedChunks.length,
     };

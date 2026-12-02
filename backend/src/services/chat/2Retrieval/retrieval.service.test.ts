@@ -44,7 +44,7 @@ const query = (fields: Partial<RetrievalQuery>): RetrievalQuery => {
     searchText: 'who directed inception',
     requested: [],
     section: null,
-    previousQuestion: null,
+    previousQuestions: [],
     ...fields,
   };
 
@@ -208,7 +208,7 @@ describe('RetrievalService.retrieve', () => {
     const result = await RetrievalService.retrieve(query({
       question: 'Who directed it?',
       searchText: 'who directed it',
-      previousQuestion: 'Tell me about Interstellar.',
+      previousQuestions: ['Tell me about Interstellar.'],
     }));
 
     assert.deepEqual(result.matched, [interstellar]);
@@ -222,7 +222,7 @@ describe('RetrievalService.retrieve', () => {
     await RetrievalService.retrieve(query({
       question: 'Who directed it?',
       searchText: 'who directed it',
-      previousQuestion: 'Tell me about Interstellar.',
+      previousQuestions: ['Tell me about Interstellar.'],
     }));
 
     assert.deepEqual(embed.mock.calls[0]?.arguments[0], ['Interstellar who directed it']);
@@ -233,9 +233,22 @@ describe('RetrievalService.retrieve', () => {
 
     titleMatches['Who directed Inception?'] = [inception];
     const embed = mock.method(LocalEmbeddingService, 'embed', async () => [[0.1, 0.2]]);
-    await RetrievalService.retrieve(query({ previousQuestion: 'Tell me about Interstellar.' }));
+    await RetrievalService.retrieve(query({ previousQuestions: ['Tell me about Interstellar.'] }));
 
     assert.deepEqual(embed.mock.calls[0]?.arguments[0], ['who directed inception']);
+
+  });
+
+  it('walks back past a message without a movie to the last one that names one', async () => {
+
+    titleMatches['Tell me about Inception.'] = [inception];
+    const result = await RetrievalService.retrieve(query({
+      question: 'Who composed the music for it?',
+      searchText: 'who composed the music for it',
+      previousQuestions: ['Thanks!', 'Tell me about Inception.'],
+    }));
+
+    assert.deepEqual(result.matched, [inception]);
 
   });
 
@@ -245,7 +258,7 @@ describe('RetrievalService.retrieve', () => {
     const result = await RetrievalService.retrieve(query({
       question: 'Recommend a space movie',
       searchText: 'recommend a space movie',
-      previousQuestion: 'Tell me about Interstellar.',
+      previousQuestions: ['Tell me about Interstellar.'],
     }));
 
     assert.deepEqual(result.matched, []);
@@ -258,7 +271,7 @@ describe('RetrievalService.retrieve', () => {
     titleMatches['Tell me about Interstellar.'] = [interstellar];
     const result = await RetrievalService.retrieve(query({
       question: 'Who directed Inception then?',
-      previousQuestion: 'Tell me about Interstellar.',
+      previousQuestions: ['Tell me about Interstellar.'],
     }));
 
     assert.deepEqual(result.matched, [inception]);
