@@ -6,8 +6,8 @@ const dataset = resolve('smoke/scenarios.json');
 
 try {
 
-  await runSmokeSuite(await loadSmokeScenarios(dataset));
-  process.exit(0);
+  const failed = await runSmokeSuite(await loadSmokeScenarios(dataset));
+  process.exit(failed > 0 ? 1 : 0);
 
 } catch {
 

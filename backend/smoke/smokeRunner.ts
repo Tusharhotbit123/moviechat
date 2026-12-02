@@ -77,7 +77,10 @@ const validate = (expect: SmokeExpectation, turn: SmokeTurn): void => {
 
 };
 
-export const runSmokeSuite = async (scenarios: SmokeScenario[]): Promise<void> => {
+/** Runs every scenario, even after a failure, and returns how many failed. */
+export const runSmokeSuite = async (scenarios: SmokeScenario[]): Promise<number> => {
+
+  let failed = 0;
 
   for (const [index, scenario] of scenarios.entries()) {
 
@@ -92,12 +95,15 @@ export const runSmokeSuite = async (scenarios: SmokeScenario[]): Promise<void> =
 
     } catch (error) {
 
-      process.stderr.write(`✗ ${scenario.id}: ${error instanceof Error ? error.message : String(error)}\n`);
-      throw error;
+      failed++;
+      process.stderr.write(`✗ ${index + 1}/${scenarios.length} ${scenario.id}: ${error instanceof Error ? error.message : String(error)}\n`);
+      if (finalTurn) process.stderr.write(`  answer: ${finalTurn.answer.replace(/\s+/gu, ' ').slice(0, 300)}\n`);
 
     }
 
   }
-  process.stdout.write(`\n${scenarios.length} smoke scenarios passed\n`);
+  process.stdout.write(`\n${scenarios.length - failed}/${scenarios.length} smoke scenarios passed\n`);
+
+  return failed;
 
 };
