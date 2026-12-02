@@ -4,7 +4,7 @@ import tseslint from "typescript-eslint";
 import prettier from "eslint-config-prettier";
 
 export default tseslint.config(
-  { ignores: ["dist", "eslint.config.js", "vite.config.ts"] },
+  { ignores: [".next", "next-env.d.ts", "eslint.config.js", "next.config.ts", "postcss.config.mjs"] },
   js.configs.recommended,
   ...tseslint.configs.recommendedTypeChecked,
   {

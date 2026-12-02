@@ -1,87 +1,58 @@
+"use client";
+
 import { useState } from "react";
-import {
-  Bookmark,
-  Check,
-  Copy,
-  RefreshCw,
-  Share2,
-  ThumbsDown,
-  ThumbsUp,
-} from "lucide-react";
-import { Button } from "@/components/atoms";
-import { cn } from "@/utils";
-const active = "bg-[#1a1e25] text-[#d6dbe3]";
+import { Check, Copy, RotateCcw } from "lucide-react";
+import { IconButton } from "@/components/atoms";
+
+type Props = {
+  content: string;
+  latencyMs?: number;
+  disabled: boolean;
+  onRetry: () => void;
+};
+
+const seconds = (ms: number) =>
+  ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`;
+
+/** Copy and retry for an answer, plus how long it took. */
 export const MessageActions = ({
   content,
-  busy,
-  onRegenerate,
-}: {
-  content: string;
-  busy: boolean;
-  onRegenerate: () => void;
-}) => {
+  latencyMs,
+  disabled,
+  onRetry,
+}: Props) => {
   const [copied, setCopied] = useState(false);
-  const [bookmarked, setBookmarked] = useState(false);
-  const [rating, setRating] = useState<"up" | "down" | null>(null);
+
   const copy = async () => {
-    await navigator.clipboard.writeText(content);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1200);
+    try {
+      await navigator.clipboard.writeText(content);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // Clipboard can be blocked; nothing else to do.
+    }
   };
-  const share = async () => {
-    if (navigator.share)
-      await navigator.share({ title: "MovieChat answer", text: content });
-    else await navigator.clipboard.writeText(content);
-  };
+
   return (
-    <div className="mt-3 flex min-h-[30px] items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 max-[760px]:opacity-100">
-      <Button
-        variant="icon"
+    <div className="-ml-2 flex items-center gap-1 text-ink-faint">
+      <IconButton
+        label={copied ? "Copied" : "Copy answer"}
+        className="size-8 [&_svg]:size-4"
         onClick={() => void copy()}
-        aria-label="Copy answer"
       >
         {copied ? <Check /> : <Copy />}
-      </Button>
-      <Button
-        variant="icon"
-        onClick={onRegenerate}
-        disabled={busy}
-        aria-label="Regenerate answer"
+      </IconButton>
+      <IconButton
+        label="Ask again"
+        className="size-8 [&_svg]:size-4"
+        disabled={disabled}
+        onClick={onRetry}
       >
-        <RefreshCw />
-      </Button>
-      <Button
-        variant="icon"
-        onClick={() => void share()}
-        aria-label="Share answer"
-      >
-        <Share2 />
-      </Button>
-      <Button
-        variant="icon"
-        className={cn(bookmarked && active)}
-        onClick={() => setBookmarked(!bookmarked)}
-        aria-label="Bookmark answer"
-      >
-        <Bookmark />
-      </Button>
-      <span className="flex-1" />
-      <Button
-        variant="icon"
-        className={cn(rating === "up" && active)}
-        onClick={() => setRating(rating === "up" ? null : "up")}
-        aria-label="Good answer"
-      >
-        <ThumbsUp />
-      </Button>
-      <Button
-        variant="icon"
-        className={cn(rating === "down" && active)}
-        onClick={() => setRating(rating === "down" ? null : "down")}
-        aria-label="Bad answer"
-      >
-        <ThumbsDown />
-      </Button>
+        <RotateCcw />
+      </IconButton>
+      {latencyMs !== undefined && (
+        <span className="ml-1 text-xs">{seconds(latencyMs)}</span>
+      )}
     </div>
   );
 };

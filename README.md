@@ -6,7 +6,7 @@ backend is a small, stateless chat API: one question plus earlier messages in, o
 | Folder     | What it is                                                                          |
 | ---------- | ----------------------------------------------------------------------------------- |
 | `backend`  | Express + TypeScript chat API, the answer pipeline and Wikipedia ingestion        |
-| `frontend` | React + Vite chat client (still written for the old `/api/v1` API)                 |
+| `frontend` | Next.js (App Router) chat client; calls `POST /api/chat` directly, conversations kept in the browser |
 | `docs`     | Design notes; [`docs/message-response-cycle.md`](docs/message-response-cycle.md) describes the pipeline |
 
 ## Backend

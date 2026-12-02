@@ -1,49 +1,29 @@
+/** A source the answer cites. `[n]` in an answer refers to `sources[n - 1]`. */
 export type Source = {
   id: string;
   title: string;
   sourceUri?: string;
-  uri?: string;
-  score: number;
-  layer?: string | number;
 };
-export type StructuredBlock = {
-  type: string;
-  data?: Record<string, unknown>;
-  [key: string]: unknown;
-};
+
+export type Role = "user" | "assistant";
+
 export type ChatMessage = {
   id: string;
-  role: "user" | "assistant";
+  role: Role;
   content: string;
+  /** The question an assistant message answers, used to retry it. */
   question?: string;
   sources?: Source[];
-  blocks?: StructuredBlock[];
+  /** Pending: the answer is still being fetched. */
+  pending?: boolean;
   error?: boolean;
-  cached?: boolean;
   latencyMs?: number;
 };
+
+/** A conversation kept in this browser. */
 export type Conversation = {
   id: string;
   title: string;
-  messages: Array<{
-    id: string;
-    role: "USER" | "ASSISTANT";
-    content: string;
-    sources?: Source[];
-    blocks?: StructuredBlock[];
-    metadata?: {
-      latencyMs?: number;
-      [key: string]: unknown;
-    };
-  }>;
-};
-export type CachedExchange = {
-  question: string;
-  answer: string;
-  retrievalLayers: string[];
-  citations: Source[];
-  movieIds: Array<string | number>;
-  blocks: StructuredBlock[];
-  timestamp: number;
-  latencyMs?: number;
+  updatedAt: number;
+  messages: ChatMessage[];
 };
