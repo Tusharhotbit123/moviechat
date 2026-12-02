@@ -15,7 +15,7 @@ It runs inside the API: send the CSV to `POST /api/ingest` and it ingests in the
 
 | What | How |
 | --- | --- |
-| Database ready | `DATABASE_URL` in `backend/.env` points at PostgreSQL with PGVector, and `cd backend && pnpm db:migrate` has run |
+| Database ready | `DATABASE_URL` in `backend/.env.local` points at PostgreSQL with PGVector, and `cd backend && pnpm db:migrate` has run |
 | Local embedding model | The model files are under `backend/models/` (`MODEL_ROOT`, `LOCAL_EMBEDDING_MODEL`) |
 | A backup (recommended) | `pg_dump -Fc "$DATABASE_URL" > before-ingest.dump` |
 
@@ -51,7 +51,7 @@ A bad CSV is rejected with `400` and every problem listed by row. Otherwise the 
 - **Wikidata fills the gaps.** Each film's Wikidata item supplies studios (`companies`) and themes (`subjects`). It also fills the release date, runtime, budget, box office, directors and cast when the infobox has nothing usable. Genres come from the article's first sentence, plus the broad genre each one implies (a heist film is also Crime, a space opera Science fiction, a romantic comedy Romance). Wikidata adds only the broad genres it states reliably and first sentences often leave out: War, Drama, Family, Biographical, Historical, Western and Documentary. It never adds War to a science fiction film, because there the war is fictional. Its other genres are used only when the first sentence names none.
 - **Titles in two scripts** ("Солярис" over "Solaris") keep the line that matches the page title.
 - **People are matched without accents**, so "Andy García" and "Andy Garcia" are one person (`people.name_key`).
-- **Rate limits.** Ingestion throttles itself against Wikipedia (`MEDIAWIKI_*` settings in `.env`) and retries on errors, so 100 movies take a few minutes.
+- **Rate limits.** Ingestion throttles itself against Wikipedia (`MEDIAWIKI_*` settings in `.env.local`) and retries on errors, so 100 movies take a few minutes.
 - **Wrong article.** If a title is ambiguous and the run picks the wrong article (it searches "title year film"), check the year in the CSV first; it's the main disambiguator.
 
 ## 5. Check the result

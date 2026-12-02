@@ -4,6 +4,7 @@ node_modules/
 
 # Build and test output
 dist/
+public/
 coverage/
 evaluation-output/
 *.tsbuildinfo
@@ -13,6 +14,8 @@ evaluation-output/
 .env.*
 !.env.example
 !.env.*.example
+prod.env
+*.env
 
 # Local models (downloaded, too large for git)
 models/

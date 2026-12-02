@@ -1,4 +1,7 @@
-import 'dotenv/config';
+import { config } from 'dotenv';
+
+// Local settings; in production the host provides the environment and this file doesn't exist.
+config({ path: '.env.local', quiet: true });
 import { defineConfig } from 'drizzle-kit';
 
 export default defineConfig({

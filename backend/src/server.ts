@@ -1,38 +1,6 @@
-import cors from 'cors';
-import express from 'express';
-import { connectDatabase, env } from '@/config';
-import { errorHandler, notFound } from '@/config/errors';
-import { logger, requestLogger } from '@/config/logger';
-import { chatRouter } from '@/routes/chat';
-import { healthRouter } from '@/routes/health';
-import { ingestRouter } from '@/routes/ingest';
-import { GenerationService } from '@/services/chat/4Generation/index.js';
-import { LocalEmbeddingService } from '@/services/ingestion/localEmbedding.service.js';
+import app from '@/app.js';
+import { env } from '@/config';
+import { logger } from '@/config/logger';
 
-const app = express();
-
-app.disable('x-powered-by');
-app.use(cors({ origin: env.CORS_ORIGINS.split(',').map((origin) => origin.trim()) })); // cors policy
-app.use(requestLogger);
-app.use(express.json({ limit: '1mb' }));
-
-// embedding model config load
-await LocalEmbeddingService.validateConfiguration();
-
-// database config:postgres
-await connectDatabase();
-
-// current live apis
-app.use('/health', healthRouter);
-app.use('/api/chat', chatRouter);
-app.use('/api/ingest', ingestRouter);
-
-// error handling
-app.use(notFound);
-app.use(errorHandler);
-
-// current llm provider and subsquent fallback options
-logger.info({ models: GenerationService.endpoints.map(({ model }) => model) }, 'LLM endpoints');
-
-// server process entry
+// server process entry (local and any long-running host; Vercel uses api/index.js instead)
 app.listen(env.PORT, () => logger.info({ port: env.PORT }, 'MovieChat API listening'));

@@ -4,7 +4,9 @@ import * as schema from '@drizzle/schema.js';
 import { env } from '@/config/env.js';
 import { logger } from '@/config/logger';
 
-const pool = new pg.Pool({ connectionString: env.DATABASE_URL.replace(/[?&]schema=[^&]*/u, ''), max: 10 });
+// Serverless instances each hold their own pool, so production keeps it small for the Supabase pooler.
+const max = env.NODE_ENV === 'production' ? 3 : 10;
+const pool = new pg.Pool({ connectionString: env.DATABASE_URL.replace(/[?&]schema=[^&]*/u, ''), max });
 
 export const db = drizzle(pool, { schema });
 

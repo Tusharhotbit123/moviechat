@@ -1,4 +1,7 @@
-import 'dotenv/config';
+import { config } from 'dotenv';
+
+// Local settings; in production the host provides the environment and this file doesn't exist.
+config({ path: '.env.local', quiet: true });
 import { z } from 'zod';
 
 const optional = <T extends z.ZodTypeAny>(schema: T) => z.preprocess((value) => (value === '' ? undefined : value), schema.optional());

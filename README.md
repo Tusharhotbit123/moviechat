@@ -21,7 +21,7 @@ You need Node.js 22+, pnpm 11 and a running PostgreSQL with the PGVector extensi
 
 ```bash
 cd backend
-cp .env.example .env   # set DATABASE_URL and the answer provider's API key
+cp .env.example .env.local   # set DATABASE_URL and the answer provider's API key
 pnpm install
 pnpm dev               # runs migrations, then starts the API on http://localhost:4000
 ```
