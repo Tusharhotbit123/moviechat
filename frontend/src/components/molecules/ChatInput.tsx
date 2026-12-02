@@ -10,11 +10,10 @@ type Props = {
   busy: boolean;
   onSend: (question: string) => void;
   onStop: () => void;
-  onNewChat: () => void;
 };
 
-/** The pill-shaped composer: new chat, the question, and send or stop. */
-export const ChatInput = ({ busy, onSend, onStop, onNewChat }: Props) => {
+/** The pill-shaped composer: a "+" placeholder, the question, and send or stop. */
+export const ChatInput = ({ busy, onSend, onStop }: Props) => {
   const [value, setValue] = useState("");
   const ref = useRef<HTMLTextAreaElement>(null);
   useAutoResize(ref, value);
@@ -42,13 +41,23 @@ export const ChatInput = ({ busy, onSend, onStop, onNewChat }: Props) => {
       onSubmit={submit}
       className="flex items-end gap-3 rounded-[2rem] border border-line-strong bg-surface/90 p-2 md:rounded-[2.5rem] md:p-4 shadow-float backdrop-blur-xl transition-colors duration-200 ease-standard focus-within:border-ink-faint"
     >
-      <IconButton
-        label="New chat"
-        onClick={onNewChat}
-        className="bg-surface-raised text-ink md:size-12 md:[&_svg]:size-6"
-      >
-        <Plus />
-      </IconButton>
+      {/* Not wired up yet: announced as disabled, with a "Coming soon" tooltip on hover and focus. */}
+      <span className="group relative shrink-0">
+        <IconButton
+          label="Coming soon"
+          title={undefined}
+          aria-disabled="true"
+          className="cursor-not-allowed bg-surface-raised text-ink-faint hover:bg-surface-raised hover:text-ink-faint md:size-12 md:[&_svg]:size-6"
+        >
+          <Plus />
+        </IconButton>
+        <span
+          role="tooltip"
+          className="pointer-events-none absolute bottom-full left-1/2 mb-2 -translate-x-1/2 rounded-lg bg-surface-raised px-2.5 py-1 text-xs whitespace-nowrap text-ink opacity-0 shadow-float transition-opacity duration-150 group-focus-within:opacity-100 group-hover:opacity-100"
+        >
+          Coming soon
+        </span>
+      </span>
       <Separator vertical className="mb-2 md:mb-1 md:h-8" />
       <textarea
         ref={ref}

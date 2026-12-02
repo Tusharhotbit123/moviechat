@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { askChat, questionProblem, type HistoryMessage } from "@/lib/chatApi";
-import { conversationStore } from "@/lib/conversationStore";
-import type { ChatMessage, Conversation } from "@/types/chat";
+import type { ChatMessage } from "@/types/chat";
 
 const newId = () => crypto.randomUUID();
 
@@ -11,29 +10,11 @@ const historyOf = (messages: ChatMessage[]): HistoryMessage[] =>
     .filter((message) => message.content && !message.error && !message.pending)
     .map(({ role, content }) => ({ role, content }));
 
-/** Owns the current conversation: sending, stopping, retrying, and the saved conversation list. */
+/** Owns the current conversation in memory: sending, stopping, and retrying. */
 export function useChat() {
-  const [conversations, setConversations] = useState<Conversation[]>([]);
-  const [conversationId, setConversationId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [busy, setBusy] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
-
-  // localStorage only exists in the browser, so load after mount.
-  useEffect(() => setConversations(conversationStore.list()), []);
-
-  const save = useCallback((id: string, items: ChatMessage[]) => {
-    const firstQuestion = items.find(
-      (message) => message.role === "user",
-    )?.content;
-    conversationStore.save({
-      id,
-      title: (firstQuestion ?? "New chat").slice(0, 70),
-      updatedAt: Date.now(),
-      messages: items,
-    });
-    setConversations(conversationStore.list());
-  }, []);
 
   /** Sends a question; `base` replaces the current messages (used by retry). */
   const send = useCallback(
@@ -41,7 +22,6 @@ export function useChat() {
       const question = rawQuestion.trim();
       if (busy || questionProblem(question)) return;
 
-      const id = conversationId ?? newId();
       const earlier = base ?? messages;
       const asked: ChatMessage = {
         id: newId(),
@@ -55,7 +35,6 @@ export function useChat() {
         question,
         pending: true,
       };
-      setConversationId(id);
       setMessages([...earlier, asked, pending]);
       setBusy(true);
 
@@ -90,11 +69,9 @@ export function useChat() {
         setBusy(false);
       }
 
-      const items = [...earlier, asked, answer];
-      setMessages(items);
-      save(id, items);
+      setMessages([...earlier, asked, answer]);
     },
-    [busy, conversationId, messages, save],
+    [busy, messages],
   );
 
   /** Asks an answered question again, replacing that question and its answer. */
@@ -109,39 +86,5 @@ export function useChat() {
 
   const stop = useCallback(() => abortRef.current?.abort(), []);
 
-  const startNew = useCallback(() => {
-    abortRef.current?.abort();
-    setConversationId(null);
-    setMessages([]);
-  }, []);
-
-  const open = useCallback((id: string) => {
-    const conversation = conversationStore.get(id);
-    if (!conversation) return;
-    abortRef.current?.abort();
-    setConversationId(id);
-    setMessages(conversation.messages);
-  }, []);
-
-  const remove = useCallback(
-    (id: string) => {
-      conversationStore.remove(id);
-      setConversations(conversationStore.list());
-      if (id === conversationId) startNew();
-    },
-    [conversationId, startNew],
-  );
-
-  return {
-    conversations,
-    conversationId,
-    messages,
-    busy,
-    send,
-    retry,
-    stop,
-    startNew,
-    open,
-    remove,
-  };
+  return { messages, busy, send, retry, stop };
 }

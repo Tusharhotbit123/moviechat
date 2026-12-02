@@ -5,7 +5,6 @@ export const config = {
     process.env.NEXT_PUBLIC_CHAT_URL?.trim() || "http://localhost:4000"
   ).replace(/\/+$/, ""),
   maxQuestionLength: 10_000,
-  maxConversations: 30,
   composerMaxHeight: 200,
   scrollThreshold: 96,
 } as const;

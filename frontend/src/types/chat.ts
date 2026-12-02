@@ -19,11 +19,3 @@ export type ChatMessage = {
   error?: boolean;
   latencyMs?: number;
 };
-
-/** A conversation kept in this browser. */
-export type Conversation = {
-  id: string;
-  title: string;
-  updatedAt: number;
-  messages: ChatMessage[];
-};
