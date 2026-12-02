@@ -217,3 +217,15 @@ npx tsx scripts/question-tests/run.ts --report                       # combine t
 ```
 
 Each case records pass/fail, the reply, the model, latency and output tokens. `--report` writes `evaluation-output/question-tests/benchmark-summary.json`: batches run, overall and per-group accuracy, empty replies, errors, latency p50/p95/max and which models answered.
+
+## Gap batch
+
+`batches/gaps-01.jsonl` holds 500 cases (8–9 each) for the 59 categories that no earlier batch or smoke case covers. Examples are co-directors, cameos, filmography counts, settings, production stories, release history, quotes, themes and moods, exclusions, superlatives, comparisons, follow-up turns, nicknames and misspellings, and style requests. Ids look like `B2-G001`, and every case has `"variant": "gap"`.
+
+Answers that can be worked out from the data come from `ground-truth.json`, such as counts, rankings, cast, directors and settings. Plot descriptions, quotes, themes and multi-turn conversations are written by hand in the generator. Counts and superlatives are marked `"scope": "pool"`, because they only hold for the 100-movie pool.
+
+Regenerate with:
+
+```
+python3 docs/test-cases/generateGapBatch.py
+```
